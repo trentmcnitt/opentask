@@ -101,6 +101,74 @@ final class NotificationChecklistTests: XCTestCase {
         XCTAssertEqual(state.markedCount, 0)
     }
 
+    // MARK: - NCL-9 check all
+
+    func testNCL9_checkAllMarksEveryPageAndThenReadsUncheckAll() {
+        var state = list(7, held: 1)  // two pages, the held row checked
+        XCTAssertEqual(state.headerCount(noun: "overdue"), "1 of 7 checked")
+        XCTAssertEqual(state.checkAllWord, "Check all")
+        state.checkAllOrNone()
+        XCTAssertEqual(state.markedCount, 7, "every row on every page")
+        XCTAssertEqual(state.page, 0, "the page stays where it was")
+        XCTAssertTrue(state.marked.allSatisfy { $0.mark == .check })
+        XCTAssertEqual(state.headerCount(noun: "overdue"), "7 of 7 checked")
+        XCTAssertEqual(state.checkAllWord, "Uncheck all")
+        state.checkAllOrNone()
+        XCTAssertEqual(state.markedCount, 0, "Uncheck all clears the held row too")
+        XCTAssertEqual(state.checkAllWord, "Check all")
+    }
+
+    func testNCL9_aSquareStaysAPerRowChoice() {
+        var state = list(3)
+        state.choose("k2", .did)
+        state.checkAllOrNone()
+        XCTAssertEqual(state.mark(of: "k1"), .check)
+        XCTAssertEqual(state.mark(of: "k2"), .did, "Check all fills only unmarked rows")
+        XCTAssertEqual(state.mark(of: "k3"), .check)
+        XCTAssertEqual(state.checkAllWord, "Uncheck all", "a square counts as marked")
+    }
+
+    func testNCL9_unmarkingOneRowBringsCheckAllBack() {
+        var state = list(4)
+        state.checkAllOrNone()
+        state.toggle("k3")
+        XCTAssertEqual(state.checkAllWord, "Check all")
+        state.checkAllOrNone()
+        XCTAssertEqual(state.markedCount, 4)
+    }
+
+    func testNCL9_onlyOnceLoadedWithTwoOrMoreRows() {
+        let loading = ChecklistState<Plain>(rows: [Plain(n: 1)], marks: ["k1": .check], load: .loading, heldKey: "k1")
+        XCTAssertNil(loading.checkAllWord, "before the fetch only the payload's row is listed")
+        var failed = loading
+        failed.fetchFailed()
+        XCTAssertNil(failed.checkAllWord)
+        XCTAssertNil(list(1).checkAllWord, "one row: its own circle is the same tap")
+        XCTAssertNil(list(0).checkAllWord)
+        XCTAssertEqual(list(2).checkAllWord, "Check all")
+    }
+
+    func testNCL9_theAllMarkedStateComesBackFromMemory() {
+        var state = list(8)
+        state.checkAllOrNone()
+        var reopened = ChecklistState<Plain>(rows: [], load: .loading)
+        reopened.restore(marks: state.marks, page: 1)
+        reopened.apply(fetched: (0 ..< 8).map { Plain(n: $0 + 1) })
+        XCTAssertEqual(reopened.markedCount, 8)
+        XCTAssertEqual(reopened.checkAllWord, "Uncheck all")
+    }
+
+    func testNCL9_periodCheckAllIsConsiderForEveryRow() {
+        var state = PeriodChecklist.opening()
+        state.apply(fetched: PeriodChecklist.items(group(reminders: [1, 2, 3], prompts: ["qa", "qb"])))
+        state.choose("qb", .did)
+        state.checkAllOrNone()
+        XCTAssertEqual(titles(PeriodChecklist.actions(for: state)), ["Log (5)", "Consider all", "Cancel"])
+        state.choose("qb", .did)  // the square off again
+        state.checkAllOrNone()
+        XCTAssertEqual(titles(PeriodChecklist.actions(for: state)), ["Consider (5)", "Consider all", "Cancel"])
+    }
+
     // MARK: - Words (Trent, 2026-11-21: imperative)
 
     func testWords_theCommitVerbIsNamedForTheMarks() {

@@ -1423,6 +1423,11 @@ export const RULE_REGISTRY = {
     symbol: 'static func showsPeriodLabels',
     pins: ['ios/Tests/Logic/NagChecklistTests.swift#NCL-8'],
   },
+  'NCL-9': {
+    home: 'ios/Shared/NotificationChecklist.swift',
+    symbol: 'var checkAllWord:',
+    pins: ['ios/Tests/Logic/NotificationChecklistTests.swift#NCL-9'],
+  },
 } as const satisfies Record<string, RuleEntry>
 
 export type RuleId = keyof typeof RULE_REGISTRY

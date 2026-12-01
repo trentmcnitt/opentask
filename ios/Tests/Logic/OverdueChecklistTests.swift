@@ -187,6 +187,24 @@ final class OverdueChecklistTests: XCTestCase {
         ])
     }
 
+    /// NCL-9 on the overdue list: Check all, then the ordinary actions act
+    /// on every overdue task, off-page ones included.
+    func testTNC4_checkAllActsOnEveryOverdueTask() {
+        var state = held()
+        state.apply(fetched: overdue(7))
+        state.checkAllOrNone()
+        XCTAssertEqual(state.checked, Set(1...7))
+        XCTAssertEqual(titles(actions(state)), [
+            "Done (7)",
+            "Midday \u{00B7} \(clock(local(12))) (7)",
+            "+1 hour \u{00B7} \(clock(local(11))) (7)",
+            "Afternoon \u{00B7} \(clock(local(15))) (7)",
+            "Evening \u{00B7} \(clock(local(20, 30))) (7)",
+            "Cancel",
+        ])
+        XCTAssertEqual(ids(state.checkedRows), [1, 2, 3, 4, 5, 6, 7])
+    }
+
     func testTNC4_aPickedTimeIsDoneThatTimeAndCancel() {
         var state = held()
         state.apply(fetched: overdue(3))

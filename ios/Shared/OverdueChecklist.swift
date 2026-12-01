@@ -127,6 +127,8 @@ enum OverdueChecklist {
         var checked: Set<Int> { Set(list.marked.map(\.item.id)) }
         func isChecked(_ id: Int) -> Bool { list.mark(of: Row.key(id)) != nil }
         mutating func toggle(_ id: Int) { list.toggle(Row.key(id)) }
+        /// The header's Check all / Uncheck all (NCL-9, the shared state's).
+        mutating func checkAllOrNone() { list.checkAllOrNone() }
 
         /// Every checked row, in list order, on any page.
         var checkedRows: [Row] { list.marked.map(\.item) }
