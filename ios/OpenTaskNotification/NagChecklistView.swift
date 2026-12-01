@@ -39,6 +39,7 @@ struct NagChecklistView: View {
             failedText: "Couldn\u{2019}t load today\u{2019}s reminders",
             onShowLess: { model.update { $0.showLess() } },
             onShowMore: { model.update { $0.showMore() } },
+            onCheckAll: { model.update { $0.checkAllOrNone() } },
             row: { item in
                 let key = item.checklistKey
                 let held = key == state.heldKey

@@ -21,6 +21,9 @@ struct ChecklistFrame<Item: ChecklistItem, RowView: View, SpacerRow: View>: View
     let failedText: String
     let onShowLess: () -> Void
     let onShowMore: () -> Void
+    /// The header's Check all / Uncheck all (NCL-9); the words come from
+    /// `state.checkAllWord`, nil leaves the link out.
+    let onCheckAll: () -> Void
     @ViewBuilder let row: (Item) -> RowView
     /// A one-line row, drawn hidden, that pads a short page (NCL-2).
     @ViewBuilder let spacerRow: () -> SpacerRow
@@ -49,8 +52,34 @@ struct ChecklistFrame<Item: ChecklistItem, RowView: View, SpacerRow: View>: View
                 Text(count)
                     .font(.caption)
                     .foregroundColor(.secondary)
+                    .lineLimit(1)
+            }
+            if let word = state.checkAllWord {
+                Text("\u{00B7}")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                checkAllLink(word)
             }
         }
+    }
+
+    /// "Check all" / "Uncheck all" right of the count (NCL-9): the pager's
+    /// blue, at the count's size. Its finger-sized target bleeds into the
+    /// header's padding, so the header keeps its height.
+    private func checkAllLink(_ word: String) -> some View {
+        Button(action: onCheckAll) {
+            Text(word)
+                .font(.caption.weight(.medium))
+                .foregroundColor(.blue)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.vertical, 8)
+                .padding(.horizontal, 6)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.vertical, -8)
+        .padding(.horizontal, -6)
     }
 
     @ViewBuilder

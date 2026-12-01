@@ -40,6 +40,7 @@ struct OverdueChecklistView: View {
             failedText: "Couldn\u{2019}t load the other \(TaskWording.overdueLower) tasks",
             onShowLess: { model.update { $0.showLess() } },
             onShowMore: { model.update { $0.showMore() } },
+            onCheckAll: { model.update { $0.checkAllOrNone() } },
             row: { rowView($0) },
             spacerRow: { rowView(OverdueChecklist.Row(id: -1, title: " ", priority: 0, dueAt: nil)) }
         )

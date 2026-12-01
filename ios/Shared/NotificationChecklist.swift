@@ -16,7 +16,7 @@ import Foundation
 /// (`pageSize`), NCL-3 the held row (`apply(fetched:)`), NCL-4 one request
 /// (`marked`), NCL-6 Cancel (`NotificationWords.cancel`); NCL-5 the re-check
 /// and NCL-7 after a success in `PeriodChecklist`, NCL-8 period names in
-/// `NagChecklist`.
+/// `NagChecklist`, NCL-9 Check all (`checkAllWord`).
 enum NotificationChecklist {
     /// RULE NCL-2: PAGES. At most `pageSize` (6) rows on a page. Under the list,
     ///   "Previous" at the left, "Next" at the right and the page ("2 of 3")
@@ -163,6 +163,42 @@ struct ChecklistState<Item: ChecklistItem>: Equatable {
         marks[key] = marks[key] == mark ? nil : mark
     }
 
+    /// RULE NCL-9: CHECK ALL. Once the list has loaded with two or more rows,
+    ///   the header carries a link right of its count ("1 of 7 checked ·
+    ///   Check all"). "Check all" marks every row on every page that has no
+    ///   mark yet with the circle (a task selected, a reminder or prompt
+    ///   considered); a row's square (did) is a per-row choice and stays.
+    ///   Once every row has a mark it reads "Uncheck all", which clears every
+    ///   mark, the held row's too. Then the ordinary actions act on the lot
+    ///   ("Done (7)", "Consider (7)", a time): no action of its own.
+    /// Why: with 7 overdue over two pages, acting on all of them meant
+    ///   checking each row by hand on each page.
+    /// Ruling: Trent 2026-12-01 ("Why aren't there any buttons to just snooze
+    ///   all … It's annoying to have to select every one of the items here,
+    ///   especially on multiple pages"); the link's place and words, the
+    ///   design session, 2026-12-01.
+    var checkAllWord: String? {
+        guard load == .loaded, rows.count >= 2 else { return nil }
+        return everyRowMarked ? NotificationWords.uncheckAll : NotificationWords.checkAll
+    }
+
+    /// Every listed row carries a mark (either kind).
+    var everyRowMarked: Bool {
+        !rows.isEmpty && rows.allSatisfy { marks[$0.checklistKey] != nil }
+    }
+
+    /// The header link (NCL-9): "Check all" fills every unmarked row with the
+    /// circle, "Uncheck all" clears every mark.
+    mutating func checkAllOrNone() {
+        if everyRowMarked {
+            marks = [:]
+        } else {
+            for row in rows where marks[row.checklistKey] == nil {
+                marks[row.checklistKey] = .check
+            }
+        }
+    }
+
     /// RULE NCL-4: ONE REQUEST. Each action covers every marked row, on any
     ///   page, in one request and one undo entry, and titles end in "(N)" from
     ///   two up (`NotificationWords.counted`). Nothing marked: the acting rows
@@ -207,6 +243,9 @@ enum NotificationWords {
     static let previous = "Previous"
     static let next = "Next"
     static func page(_ number: Int, of count: Int) -> String { "\(number) of \(count)" }
+    /// The header's link (NCL-9, 2026-12-01).
+    static let checkAll = "Check all"
+    static let uncheckAll = "Uncheck all"
     /// RULE NCL-6: CANCEL. Always the last row. It closes the view and removes
     ///   that banner; nothing is sent.
     /// Why: a way out that also clears what was seen (as TNC-8).
