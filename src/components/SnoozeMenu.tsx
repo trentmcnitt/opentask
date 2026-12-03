@@ -68,6 +68,12 @@ interface SnoozeMenuProps {
   customPurpose?: 'defer' | 'target'
   /** The targets the Custom… picker should not open before (`customPickerStart`). */
   customFrom?: readonly (string | null | undefined)[]
+  /**
+   * The user's periods when the caller already has them (the dashboard's):
+   * drawn at once, nothing fetched. Without them the menu fetches on open
+   * (`useSlotsWhenOpen`).
+   */
+  slots?: readonly TimeSlot[]
 }
 
 /**
@@ -87,6 +93,7 @@ export function SnoozeMenu({
   triggerClassName,
   customPurpose,
   customFrom = [],
+  slots: knownSlots,
 }: SnoozeMenuProps) {
   const timezone = useTimezone()
   const { morningTime } = useSnoozePreferences()
@@ -98,7 +105,9 @@ export function SnoozeMenu({
   // The Custom… picker opens afresh each time (`key`), on `customPickerStart`.
   const [picker, setPicker] = useState<{ key: number; startAt: string }>({ key: 0, startAt: '' })
 
-  const slots = useSlotsWhenOpen(open)
+  // Fetched while the menu OR its picker is open: tapping Custom… closes the
+  // menu, and the picker still needs the periods.
+  const slots = useSlotsWhenOpen(open || customPickerOpen, knownSlots)
 
   // T1 (Trent, 2026-10-30; `src/lib/target-menu.ts`): Next period, 1 hour, 2
   // hours, Tomorrow, This (or Next) weekend, Next week — then the deadline's

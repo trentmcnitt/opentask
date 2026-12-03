@@ -6,9 +6,11 @@
 
 import { describe, test, expect } from 'vitest'
 import {
+  deferLanding,
   nothingToDeferMessage,
   selectionHeldBackSuffix,
   splitSelectionDefer,
+  sureSweepMovers,
 } from '@/lib/defer-selection'
 import type { Task } from '@/types'
 
@@ -55,5 +57,53 @@ describe('the toast wording', () => {
     expect(nothingToDeferMessage({ later: 1, undated: 2 })).toBe(
       'Nothing to defer: 1 already later, 2 have no target',
     )
+  })
+})
+
+/**
+ * The Defer button draws its move at once (2026-12-01): which overdue rows a
+ * sweep is SURE to move, and where a moved row is drawn until the refetch.
+ */
+describe('sureSweepMovers', () => {
+  const NOW = new Date('2026-10-26T18:00:00.000Z')
+  const due = '2026-10-26T15:00:00.000Z'
+  const row = (id: number, extra: Partial<Task>) =>
+    ({ id, due_at: due, priority: 0, deadline_at: null, ...extra }) as Task
+
+  test('below the High tier only: High, Urgent and a passed deadline wait for moved_ids', () => {
+    const rows = [
+      row(1, { priority: 0 }),
+      row(2, { priority: 2 }),
+      row(3, { priority: 3 }),
+      row(4, { priority: 4 }),
+      row(5, { priority: 1, deadline_at: '2026-10-26T12:00:00.000Z' }),
+      row(6, { priority: 1, deadline_at: '2026-10-30T12:00:00.000Z' }),
+    ]
+    expect(sureSweepMovers(rows, NOW).map((t) => t.id)).toEqual([1, 2, 6])
+  })
+
+  test('never a reminder or a quota', () => {
+    const rows = [
+      row(1, { is_reminder: true }),
+      row(2, { is_tracked: true, progress_target: 3 } as Partial<Task>),
+      row(3, {}),
+    ]
+    expect(sureSweepMovers(rows, NOW).map((t) => t.id)).toEqual([3])
+  })
+})
+
+describe('deferLanding', () => {
+  const NOW = new Date('2026-10-26T18:00:00.000Z')
+
+  test('the defer time, or a deadline still ahead that comes first', () => {
+    expect(deferLanding({ deadline_at: null }, UNTIL, NOW)).toBe(UNTIL)
+    expect(deferLanding({ deadline_at: '2026-10-26T20:00:00.000Z' }, UNTIL, NOW)).toBe(
+      '2026-10-26T20:00:00.000Z',
+    )
+    expect(deferLanding({ deadline_at: '2026-10-28T20:00:00.000Z' }, UNTIL, NOW)).toBe(UNTIL)
+  })
+
+  test('a deadline already passed does not hold the row back', () => {
+    expect(deferLanding({ deadline_at: '2026-10-26T12:00:00.000Z' }, UNTIL, NOW)).toBe(UNTIL)
   })
 })

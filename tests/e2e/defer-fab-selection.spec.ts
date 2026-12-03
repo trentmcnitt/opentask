@@ -214,7 +214,7 @@ test.describe('The Defer FAB with a selection', () => {
       expect(await dueAt(page, p.unselected)).toBe(unselectedBefore)
       expect(millis(unselectedBefore)!).toBeLessThan(PIN.toMillis())
 
-      // The selection clears once the defer went through; the FAB is back to Defer all.
+      // The selection is cleared (at once since 2026-12-01); the FAB is back to Defer all.
       await expect(bar(page)).toHaveCount(0)
       await expect(fab(page).locator('[data-snooze-selected-count]')).toHaveCount(0)
 
