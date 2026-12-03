@@ -723,6 +723,7 @@ export function TaskRow({
             onOpenChange={setSnoozeMenuOpen}
             onSnooze={(until) => onSnooze(task.id, until)}
             deadlineAt={task.deadline_at}
+            slots={timeSlots}
           >
             <Button
               variant="ghost"

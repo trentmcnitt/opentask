@@ -1,7 +1,7 @@
 'use client'
 
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { NumberBox } from '@/components/quick-panel/NumberBox'
 import { PeriodRowForFields } from '@/components/PeriodChipRow'
 import type { TimeSlot } from '@/lib/time-slot-assign'
 
@@ -9,10 +9,12 @@ import type { TimeSlot } from '@/lib/time-slot-assign'
  * Two digits at whatever size the text is (the iOS app runs at 119%): text
  * fields with the numeric keypad (`inputMode`), no number spinners — a spinner
  * in a fixed `w-14` with `px-3` cut "00" to "0" at 375 (Trent, 2026-10-30) —
- * and the width in `ch` of the field's own font. The values are clamped on
- * change, as before.
+ * and the width in `ch` of the field's own font. The fields are `NumberBox`
+ * (2026-12-01): empty while typing, select-all on focus, an empty or
+ * out-of-range value goes back on blur. They clamped on every keystroke
+ * before, so an emptied box became "1" or "00" before the next digit landed.
  */
-const TIME_FIELD = 'h-8 w-[calc(2ch+1.25rem)] px-2 text-center text-sm'
+const TIME_FIELD = 'w-[calc(2ch+1.25rem)] px-2 text-sm'
 
 /**
  * A custom picker's time: 12-hour hour and minute fields with an AM/PM
@@ -38,26 +40,23 @@ export function PickerTimeFields({
     <>
       <div className="flex items-center gap-2">
         <label className="text-muted-foreground text-xs">Time:</label>
-        <Input
-          type="text"
+        <NumberBox
           value={hour12}
-          onChange={(e) =>
-            onSet(Math.min(12, Math.max(1, parseInt(e.target.value) || 1)), minute, period)
-          }
-          inputMode="numeric"
+          min={1}
+          max={12}
+          onChange={(h) => onSet(h, minute, period)}
+          label="Hour"
           className={TIME_FIELD}
-          aria-label="Hour"
         />
         <span className="text-muted-foreground text-sm">:</span>
-        <Input
-          type="text"
-          value={minute.toString().padStart(2, '0')}
-          onChange={(e) =>
-            onSet(hour12, Math.min(59, Math.max(0, parseInt(e.target.value) || 0)), period)
-          }
-          inputMode="numeric"
+        <NumberBox
+          value={minute}
+          min={0}
+          max={59}
+          pad={2}
+          onChange={(m) => onSet(hour12, m, period)}
+          label="Minute"
           className={TIME_FIELD}
-          aria-label="Minute"
         />
         <Button
           type="button"

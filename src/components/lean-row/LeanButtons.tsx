@@ -200,6 +200,7 @@ function LeanDeferButton({
       onOpenChange={setMenuOpen}
       onSnooze={(until) => onSnooze(task.id, until)}
       deadlineAt={task.deadline_at}
+      slots={timeSlots}
     >
       <button
         type="button"

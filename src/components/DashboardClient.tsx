@@ -1662,7 +1662,10 @@ function HomeContent({
       displayTasks,
       selectedTasks,
       onSelectedDone: selection.clear,
+      onSelectedRestore: selection.selectAll,
       fetchTasks: refreshAll,
+      setTasks,
+      pending,
       handleUndo: actions.handleUndo,
       onUndoCountBump: actions.bumpUndoCount,
       timezone,
@@ -3272,6 +3275,7 @@ function DashboardView({
           hasPeriods={timeSlots.length > 0}
           onSnoozeOverdue={onSnoozeOverdue}
           onSnoozeSelected={onSnoozeSelected}
+          slots={timeSlots}
         />
       </DashboardFabStack>
 

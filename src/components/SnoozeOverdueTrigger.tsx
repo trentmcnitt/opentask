@@ -9,6 +9,7 @@ import { useSnoozePreferences } from '@/components/PreferencesProvider'
 import { useSimpleLongPress } from '@/hooks/useLongPress'
 import { bulkSnoozeCompactLabel } from '@/lib/snooze'
 import { cn } from '@/lib/utils'
+import type { TimeSlot } from '@/lib/time-slot-assign'
 
 interface SnoozeOverdueTriggerProps {
   /**
@@ -37,6 +38,8 @@ interface SnoozeOverdueTriggerProps {
   onSnoozeOverdue: (until?: string) => void
   /** The same, for the selection (`useSnoozeOverdue`'s `snoozeSelected`). */
   onSnoozeSelected?: (until?: string) => void
+  /** The user's periods, already loaded: the hold menu draws them at once. */
+  slots?: readonly TimeSlot[]
 }
 
 /**
@@ -79,6 +82,7 @@ export function SnoozeOverdueTrigger({
   hasPeriods,
   onSnoozeOverdue,
   onSnoozeSelected,
+  slots,
 }: SnoozeOverdueTriggerProps) {
   const [menuOpen, setMenuOpen] = useState(false)
   const { defaultSnoozeOption, bulkSnoozeDefault } = useSnoozePreferences()
@@ -115,7 +119,12 @@ export function SnoozeOverdueTrigger({
   const badgeAttrs = selecting ? { 'data-snooze-selected-count': '' } : {}
 
   return (
-    <SnoozeMenu open={menuOpen} onOpenChange={setMenuOpen} onSnooze={(u) => snooze(u)}>
+    <SnoozeMenu
+      open={menuOpen}
+      onOpenChange={setMenuOpen}
+      onSnooze={(u) => snooze(u)}
+      slots={slots}
+    >
       {variant === 'header' ? (
         <Button
           variant="ghost"
