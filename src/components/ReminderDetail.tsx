@@ -710,7 +710,17 @@ export function ReminderDetail({
             <button
               type="button"
               data-share-item
-              onClick={() => shareTask(single, timezone)}
+              onClick={() =>
+                shareTask(
+                  {
+                    ...single,
+                    period: single.anchor_time
+                      ? (slotAtMinutes(parseHHMM(single.anchor_time), timeSlots)?.label ?? null)
+                      : null,
+                  },
+                  timezone,
+                )
+              }
               className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 transition-colors"
             >
               <Share className="size-3" />

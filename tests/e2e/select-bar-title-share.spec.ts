@@ -13,6 +13,7 @@
  * Its own user (`queue@opentask.local`, as qr-select-detail): the switch on,
  * lean rows, at 375. Unique titles; every task trashed in `finally`.
  */
+import fs from 'fs'
 import path from 'path'
 import Database from 'better-sqlite3'
 import { test, expect, uniqueTitle, withPreferences } from './fixtures'
@@ -264,7 +265,9 @@ test('Share: the task’s text to the share sheet, the selection kept; with no s
     )
     expect(shared).toHaveLength(1)
     // Title, then the notes without their machine line (dates: share-task.test.ts).
-    expect(shared[0].text).toBe(`${title}\n\nAsk which shelf it goes on.`)
+    // Kind, number and title, then the notes quoted, without their machine line
+    // (the format: share-task.test.ts).
+    expect(shared[0].text).toBe(`Task #${id} \u2014 ${title}\n> Ask which shelf it goes on.`)
     expect(Object.keys(shared[0])).toEqual(['text'])
     // Nothing changed: the hold's selection is still up.
     await expect(bar).toBeVisible()
@@ -334,9 +337,154 @@ test('Share with three picked: one text, a block per task in the list’s order,
         () => (window as unknown as { __shared: { text: string }[] }).__shared,
       )
       expect(shared).toHaveLength(1)
-      // The notes close up inside their block, and lose their machine line.
-      const blocks = [t1, `${t2}\nBring the receipt.\nAsk about the warranty.`, t3]
+      // Each item's notes quoted, a bare ">" for their blank line; machine line gone.
+      const blocks = [
+        `Task #${ids[0]} \u2014 ${t1}`,
+        `Task #${ids[1]} \u2014 ${t2}\n> Bring the receipt.\n>\n> Ask about the warranty.`,
+        `Task #${ids[2]} \u2014 ${t3}`,
+      ]
       expect(shared[0].text).toBe(order.map((i) => blocks[i]).join('\n\n'))
+      await expect(bar).toBeVisible()
+    })
+  } finally {
+    await trash(page, ids)
+  }
+})
+
+/**
+ * The card (2026-12-04, `share-card.ts`): where the share sheet takes images,
+ * the share carries one PNG of the items, 1080 px wide, alongside the text.
+ * The PNGs are saved for a look (`.tmp/screens/share-card-*.png`).
+ */
+test('Share with images: the payload carries a 1080 px PNG card beside the text', async ({
+  page,
+}) => {
+  const note = Array.from(
+    { length: 11 },
+    (_, i) => `Step ${i + 1}: the spare key is under the third flowerpot by the gate.`,
+  ).join('\n')
+  const one = uniqueTitle('TE card one')
+  const ids = [
+    await daysTask(page, one, {
+      notes: note,
+      deadline_at: new Date(Date.now() + 4 * 864e5).toISOString(),
+    }),
+    await daysTask(page, uniqueTitle('TE card two'), { notes: 'Bring the receipt.' }),
+    await daysTask(page, uniqueTitle('TE card three')),
+  ]
+  try {
+    await page.addInitScript(() => {
+      const w = window as unknown as { __shared: { text: string; files?: File[] }[] }
+      w.__shared = []
+      Object.defineProperty(navigator, 'canShare', {
+        configurable: true,
+        value: (data: { files?: File[] }) =>
+          (data.files ?? []).every((f) => f.type === 'image/png'),
+      })
+      Object.defineProperty(navigator, 'share', {
+        configurable: true,
+        value: (data: { text: string; files?: File[] }) => {
+          w.__shared.push(data)
+          return Promise.resolve()
+        },
+      })
+    })
+    await withPreferences(page, { default_grouping: 'new' }, async () => {
+      await page.goto('/')
+      const bar = page.locator('[data-selection-sheet]:not([data-queue-selection-bar])')
+      const pick = (id: number) =>
+        page
+          .locator(`#task-row-${id}`)
+          .getByText(/^TE card/)
+          .click({ modifiers: ['ControlOrMeta'] })
+      /** The last share's PNGs: their sizes, saved to `.tmp/screens/<name>-<n>.png`. */
+      const lastCard = async (name: string) => {
+        const pngs = await page.evaluate(async () => {
+          const w = window as unknown as { __shared: { text: string; files?: File[] }[] }
+          const last = w.__shared.at(-1)!
+          return Promise.all(
+            (last.files ?? []).map(async (f) => {
+              const bmp = await createImageBitmap(f)
+              const bytes = new Uint8Array(await f.arrayBuffer())
+              let bin = ''
+              for (const b of bytes) bin += String.fromCharCode(b)
+              return {
+                name: f.name,
+                type: f.type,
+                w: bmp.width,
+                h: bmp.height,
+                b64: btoa(bin),
+                text: last.text,
+              }
+            }),
+          )
+        })
+        pngs.forEach((png, i) =>
+          fs.writeFileSync(`.tmp/screens/${name}-${i + 1}.png`, Buffer.from(png.b64, 'base64')),
+        )
+        return pngs
+      }
+      fs.mkdirSync('.tmp/screens', { recursive: true })
+
+      await pick(ids[0])
+      await shareButton(bar).click()
+      const single = await lastCard('share-card-1')
+      expect(single).toHaveLength(1)
+      expect(single[0]).toMatchObject({ name: 'OpenTask.png', type: 'image/png', w: 1080 })
+      // The text rides with it: the title, the deadline, all eleven steps.
+      expect(single[0].text).toContain(`Task #${ids[0]} \u2014 ${one}`)
+      expect(single[0].text).toContain('> Step 11:')
+
+      await pick(ids[1])
+      await pick(ids[2])
+      await expect(bar).toContainText('3 selected')
+      await shareButton(bar).click()
+      const three = await lastCard('share-card-3')
+      expect(three).toHaveLength(1)
+      expect(three[0].w).toBe(1080)
+      expect(three[0].h).toBeLessThan(single[0].h + 2000)
+    })
+  } finally {
+    await trash(page, ids)
+  }
+})
+
+test('⋯ → Copy: the very text a Share sends, to the clipboard, for two picked', async ({
+  page,
+  context,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'clipboard read needs Chromium')
+  const a = uniqueTitle('TE copy one')
+  const b = uniqueTitle('TE copy two')
+  const ids = [await daysTask(page, a, { notes: 'Left shelf.' }), await daysTask(page, b)]
+  try {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await withPreferences(page, { default_grouping: 'new' }, async () => {
+      await page.goto('/')
+      const bar = page.locator('[data-selection-sheet]:not([data-queue-selection-bar])')
+      const tops = await Promise.all(
+        ids.map(async (id) => (await page.locator(`#task-row-${id}`).boundingBox())!.y),
+      )
+      const order = [0, 1].sort((x, y) => tops[x] - tops[y])
+      for (const i of order) {
+        await page
+          .locator(`#task-row-${ids[i]}`)
+          .getByText(/^TE copy/)
+          .click({ modifiers: ['ControlOrMeta'] })
+      }
+      await expect(bar).toContainText('2 selected')
+      await bar.locator('[data-bar-more]').click()
+      await page
+        .getByRole('menuitem', { name: 'Copy' })
+        .or(page.getByRole('button', { name: 'Copy' }))
+        .first()
+        .click()
+      await expect(page.getByText('Copied', { exact: true })).toBeVisible()
+      const blocks = [`Task #${ids[0]} \u2014 ${a}\n> Left shelf.`, `Task #${ids[1]} \u2014 ${b}`]
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+        order.map((i) => blocks[i]).join('\n\n'),
+      )
       await expect(bar).toBeVisible()
     })
   } finally {
@@ -386,7 +534,7 @@ test('desktop: right after a rename, with its toast up, Share can be pressed', a
       const shared = await page.evaluate(
         () => (window as unknown as { __shared: { text: string }[] }).__shared,
       )
-      expect(shared.map((s) => s.text)).toEqual([renamed])
+      expect(shared.map((s) => s.text)).toEqual([`Task #${id} \u2014 ${renamed}`])
     })
   } finally {
     await trash(page, [id])
@@ -427,17 +575,21 @@ test('Share in the editors: a reminder’s link (title and notes only), a task�
     // A reminder's editor has no ⋯: Share is one of its links.
     await page.goto(`/tasks/${id}`)
     await page.locator('[data-share-item]').click()
-    expect(await shared()).toEqual([`${title}\n\nBring the lantern.`])
+    // A reminder: its period as the when line where the editor knows it.
+    const [reminderText] = await shared()
+    expect(reminderText).toMatch(
+      new RegExp(`^Reminder #${id} \u2014 ${title}\\n(?:[^>\\n]+\\n)?> Bring the lantern\\.$`),
+    )
     // A task's details: Share is in ⋯.
     await page.goto(`/tasks/${taskId}`)
     await page.getByRole('button', { name: 'More options' }).click()
     await page.locator('[data-share-item]').click()
-    expect(await shared()).toEqual([taskTitle])
+    expect((await shared()).at(-1)).toBe(`Task #${taskId} \u2014 ${taskTitle}`)
     // A quota's editor: a Share button; the count and period follow the title.
     await page.goto(`/quotas?quota=${quotaId}`)
     await page.getByRole('button', { name: /^TE quota .* Open its details\.$/ }).click()
     await page.locator('[data-share-item]').click()
-    expect(await shared()).toEqual([`${quotaTitle}\n2 a week`])
+    expect((await shared()).at(-1)).toBe(`Quota #${quotaId} \u2014 ${quotaTitle}\n2 a week`)
   } finally {
     await trash(page, [id, taskId, quotaId])
   }

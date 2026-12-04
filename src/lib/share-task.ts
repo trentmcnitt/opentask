@@ -3,27 +3,43 @@ import { queueMarked } from '@/lib/queue-tomorrow'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { isTracked, quotaPeriodOf, type QuotaFreq } from '@/lib/track'
 import type { Task } from '@/types'
+import { WHEN_LABEL, type ShareItem } from '@/lib/share-card'
+import { drawShareCardFiles, shareCardFiles } from '@/lib/share-card-draw'
 
 /**
  * SHARE A TASK (Trent, 2026-11-18: wanting someone's opinion on a task; "just
- * the ability to quickly attach this to a message"). What is shared is
- * plain text someone with no OpenTask account can read: the title; then, each
- * only when the task has it, its deadline, its target and its notes. No link
- * (nobody else can open the task), no ids, no labels, no project.
+ * the ability to quickly attach this to a message"), and since 2026-12-04
+ * several at once, a card image beside the text (`share-card.ts`), and Copy.
  *
- * - A reminder or a quota shares its title and notes only (a reminder's time
- *   of day is not a target), a quota with its count first: "2 a week".
- * - The target is printed only when the user picked it: not an automatic
- *   target and not the queue's "tomorrow" mark, which are the app's own.
- * - Dates are absolute, in the sharer's timezone ("Fri Nov 20, 5:00 PM", the
- *   year added when it is not this year): "tomorrow" means nothing in a
- *   message read a day later.
+ * THE TEXT (2026-12-04, one format for Share and Copy — Trent: "if we are
+ * going to have two, we need to justify it"; and of the first draft, "There's
+ * no indication where the note starts"). Per item:
+ *
+ *     Task #36363 — Return the borrowed drill
+ *     Target Sat Dec 5, 10:00 AM · Deadline Tue Dec 8, 5:00 PM
+ *     > It is in the garage, left shelf.
+ *     > Call first.
+ *
+ * - Line 1: "<Kind> #<id> — <title>": Task, Reminder or Quota (one `tasks`
+ *   table, so the number is unique across the three), the title untouched.
+ * - Line 2, the when, left out when there is none: a task's "Target …" and
+ *   "Deadline …", only those the user set, joined by " · " — not an automatic
+ *   target, not the queue's "tomorrow" mark; a reminder's period name; a
+ *   quota's count ("3 a week"). Dates are absolute in the sharer's timezone
+ *   ("Fri Nov 20, 5:00 PM", the year when not this year): "tomorrow" means
+ *   nothing in a message read a day later.
+ * - The notes, every line after "> " (a blank line in them a bare ">"), their
+ *   machine lines stripped, nothing cut.
+ * - Items are separated by one blank line.
  */
 export type ShareableTask = Pick<
   Task,
   'title' | 'notes' | 'due_at' | 'deadline_at' | 'rrule' | 'progress_target'
 > &
-  Partial<Pick<Task, 'target_auto' | 'is_reminder' | 'is_tracked' | 'queue_mark'>>
+  Partial<Pick<Task, 'id' | 'target_auto' | 'is_reminder' | 'is_tracked' | 'queue_mark'>> & {
+    /** A reminder's period today ("Morning"), where the surface knows it. */
+    period?: string | null
+  }
 
 const FREQ_WORD: Record<QuotaFreq, string> = {
   DAILY: 'day',
@@ -91,23 +107,70 @@ export function stripMachineLines(notes: string): string {
     .trim()
 }
 
-/** A task's first lines: its title, then its count or its when (see the header). */
-function headLines(task: ShareableTask, timezone: string, now: Date): string[] {
-  const lines = [task.title.trim()]
+/** A task as a shared item (`ShareItem`), the text's and the card's (see the header). */
+export function shareItem(
+  task: ShareableTask,
+  timezone: string,
+  now: Date = new Date(),
+): ShareItem {
   const quota = isTracked({
     progress_target: task.progress_target,
     is_tracked: task.is_tracked ?? false,
   })
-  if (quota) {
-    const words = quotaShareWords(task)
-    if (words) lines.push(words)
-  } else if (!task.is_reminder) {
-    if (task.deadline_at) lines.push(`Deadline ${shareMoment(task.deadline_at, timezone, now)}`)
+  const kind = quota ? 'Quota' : task.is_reminder ? 'Reminder' : 'Task'
+  const whens: ShareItem['whens'] = []
+  if (kind === 'Task') {
     if (task.due_at && !task.target_auto && !queueMarked(task)) {
-      lines.push(`Target ${shareMoment(task.due_at, timezone, now)}`)
+      whens.push({ kind: 'target', words: shareMoment(task.due_at, timezone, now) })
+    }
+    if (task.deadline_at) {
+      whens.push({ kind: 'deadline', words: shareMoment(task.deadline_at, timezone, now) })
     }
   }
-  return lines
+  return {
+    kind,
+    id: task.id ?? null,
+    title: task.title.trim(),
+    whens,
+    period: kind === 'Reminder' ? (task.period ?? null) : null,
+    count: quota ? quotaShareWords(task) : null,
+    notes: stripMachineLines(task.notes ?? ''),
+  }
+}
+
+/** "Task #36363 — Return the borrowed drill" (no number when there is none). */
+export function itemHeading(item: Pick<ShareItem, 'kind' | 'id'>): string {
+  return item.id === null ? item.kind : `${item.kind} #${item.id}`
+}
+
+/** The when line: a task's labelled dates, a reminder's period, a quota's count; null for none. */
+export function itemWhen(item: ShareItem): string | null {
+  if (item.kind === 'Reminder') return item.period
+  if (item.kind === 'Quota') return item.count
+  if (item.whens.length === 0) return null
+  return item.whens.map((w) => `${WHEN_LABEL[w.kind]} ${w.words}`).join(' · ')
+}
+
+/** The notes, quoted: every line after "> ", a blank one a bare ">". */
+export function quoteNotes(notes: string): string {
+  return notes
+    .split('\n')
+    .map((line) => (line === '' ? '>' : `> ${line}`))
+    .join('\n')
+}
+
+/** The text of shared items, Share's and Copy's alike (see the header). */
+export function shareItemsText(items: readonly ShareItem[]): string {
+  return items
+    .map((item) => {
+      const when = itemWhen(item)
+      return [
+        `${itemHeading(item)} \u2014 ${item.title}`,
+        ...(when ? [when] : []),
+        ...(item.notes ? [quoteNotes(item.notes)] : []),
+      ].join('\n')
+    })
+    .join('\n\n')
 }
 
 /** The text a Share hands over (see the header). */
@@ -116,31 +179,16 @@ export function taskShareText(
   timezone: string,
   now: Date = new Date(),
 ): string {
-  const lines = headLines(task, timezone, now)
-  const notes = stripMachineLines(task.notes ?? '')
-  return notes ? `${lines.join('\n')}\n\n${notes}` : lines.join('\n')
+  return shareItemsText([shareItem(task, timezone, now)])
 }
 
-/**
- * SEVERAL AT ONCE (Trent, 2026-12-04: "I'd also want to be able to share
- * multiple things"): one text, one block per item in the bar's order — its
- * title, its when, its notes, each on its own line — and a blank line
- * between blocks. Inside a block the notes follow the when directly and a
- * blank line in them closes up, so a blank line only ever separates items.
- * One item: `taskShareText`, as before.
- */
+/** Several at once: one text, an item after another (`shareItemsText`). */
 export function tasksShareText(
   tasks: readonly ShareableTask[],
   timezone: string,
   now: Date = new Date(),
 ): string {
-  if (tasks.length === 1) return taskShareText(tasks[0], timezone, now)
-  return tasks
-    .map((task) => {
-      const notes = stripMachineLines(task.notes ?? '').replace(/\n\s*\n/g, '\n')
-      return [...headLines(task, timezone, now), ...(notes ? [notes] : [])].join('\n')
-    })
-    .join('\n\n')
+  return shareItemsText(tasks.map((t) => shareItem(t, timezone, now)))
 }
 
 /**
@@ -149,12 +197,14 @@ export function tasksShareText(
  * there are some.
  */
 export function promptShareable(prompt: {
+  task_id: number
   title: string
   target: number
   period: string | null
   period_interval: number | null
 }): ShareableTask {
   return {
+    id: prompt.task_id,
     title: prompt.title,
     notes: null,
     due_at: null,
@@ -179,9 +229,9 @@ export function promptShareable(prompt: {
  *    and copies nothing;
  * 2. else the clipboard, with a "Copied" toast.
  */
-export function shareText(text: string): void {
+export function shareText(text: string, files?: File[] | null): void {
   if (typeof navigator.share === 'function') {
-    navigator.share({ text }).catch((err: unknown) => {
+    navigator.share(files ? { files, text } : { text }).catch((err: unknown) => {
       // Closed without sharing: nothing to say. Anything else: the clipboard.
       if (err instanceof DOMException && err.name === 'AbortError') return
       copyText(text)
@@ -191,7 +241,7 @@ export function shareText(text: string): void {
   copyText(text)
 }
 
-function copyText(text: string): void {
+export function copyText(text: string): void {
   if (!navigator.clipboard) {
     showErrorToast("Couldn't copy")
     return
@@ -202,13 +252,54 @@ function copyText(text: string): void {
   )
 }
 
-/** Share one task: its text. */
+/** Share one task: its card and its text (`shareTasks`). */
 export function shareTask(task: ShareableTask, timezone: string): void {
-  shareText(taskShareText(task, timezone))
+  shareTasks([task], timezone)
 }
 
-/** Share a selection: one text, one block per item (`tasksShareText`). */
+/**
+ * Share a selection: its card (`share-card.ts`, where the share sheet takes
+ * images) and its text, one block per item. Everything is made inside the
+ * tap, so the share sheet is still allowed to open.
+ */
 export function shareTasks(tasks: readonly ShareableTask[], timezone: string): void {
   if (tasks.length === 0) return
-  shareText(tasksShareText(tasks, timezone))
+  const now = new Date()
+  const items = tasks.map((t) => shareItem(t, timezone, now))
+  shareText(shareItemsText(items), shareCardFiles(items))
+}
+
+/**
+ * COPY (Trent, 2026-12-04: to paste shared tasks into a chat or Claude Code):
+ * the very text a Share sends, to the clipboard, with a "Copied" toast; no
+ * image. Every bar's ⋯ and the task editor's ⋯ offer it, for 1..N items.
+ */
+export function copyTasks(tasks: readonly ShareableTask[], timezone: string): void {
+  if (tasks.length === 0) return
+  copyText(tasksShareText(tasks, timezone))
+}
+
+/**
+ * COPY IMAGE (2026-12-04): the card (`share-card.ts`) to the clipboard as a
+ * PNG, where the clipboard takes images (`canCopyImage`; the ⋯ leaves it out
+ * elsewhere). The clipboard holds one image: a card split for its height
+ * copies its first part and says so.
+ */
+export function copyTasksImage(tasks: readonly ShareableTask[], timezone: string): void {
+  if (tasks.length === 0) return
+  const now = new Date()
+  const files = drawShareCardFiles(tasks.map((t) => shareItem(t, timezone, now)))
+  if (!files || files.length === 0) {
+    showErrorToast("Couldn't copy the image")
+    return
+  }
+  navigator.clipboard.write([new ClipboardItem({ 'image/png': files[0] })]).then(
+    () =>
+      showSuccessToast(
+        files.length > 1
+          ? `Copied image 1 of ${files.length}; Share sends all of them`
+          : 'Copied image',
+      ),
+    () => showErrorToast("Couldn't copy the image"),
+  )
 }

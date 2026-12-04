@@ -1,7 +1,16 @@
 'use client'
 
 import { useState } from 'react'
-import { Clock3, Eye, EyeOff, MoreHorizontal, SkipForward, XCircle } from 'lucide-react'
+import {
+  Clock3,
+  Copy,
+  Eye,
+  EyeOff,
+  Image as ImageIcon,
+  MoreHorizontal,
+  SkipForward,
+  XCircle,
+} from 'lucide-react'
 import { BarAction } from '@/components/SelectionBarShell'
 import { SnoozeMenu } from '@/components/SnoozeMenu'
 import { DeckMenu } from '@/components/OnDeckButton'
@@ -14,6 +23,8 @@ import { isTracked } from '@/lib/track'
 import { REMOVE_TARGET } from '@/lib/task-model-words'
 import { taskWord } from '@/lib/utils'
 import type { Task } from '@/types'
+import { copyTasks, copyTasksImage } from '@/lib/share-task'
+import { canCopyImage } from '@/lib/share-card-draw'
 
 /**
  * THE VERBS THE LIST'S AND THE QUEUE'S SELECTION BARS SHARE (the U1 bar,
@@ -89,6 +100,8 @@ export function DeckVerb({
 
 const SKIP = 'skip-until'
 const REMOVE = 'remove-target'
+const COPY = 'copy'
+const COPY_IMAGE = 'copy-image'
 const HEADS_UP = 'heads-up'
 
 /**
@@ -135,6 +148,10 @@ export function MoreVerb({
   const headsUp = onHeadsUp ? headsUpChoice(selectedTasks) : null
   const of = (n: number) => (n < selectedTasks.length ? ` (${n})` : '')
   const options = [
+    // Copy and Copy image (2026-12-04): the selection's text, or its card,
+    // to the clipboard (`copyTasks`, `copyTasksImage`).
+    { label: 'Copy', option: COPY, icon: <Copy /> },
+    ...(canCopyImage() ? [{ label: 'Copy image', option: COPY_IMAGE, icon: <ImageIcon /> }] : []),
     ...(repeating.length > 0
       ? [{ label: `Skip until…${of(repeating.length)}`, option: SKIP, icon: <SkipForward /> }]
       : []),
@@ -160,7 +177,9 @@ export function MoreVerb({
         options={options}
         onSelect={(option) => {
           setOpen(false)
-          if (option === SKIP) setSkipOpen(true)
+          if (option === COPY) copyTasks(selectedTasks, timezone)
+          else if (option === COPY_IMAGE) copyTasksImage(selectedTasks, timezone)
+          else if (option === SKIP) setSkipOpen(true)
           else if (option === REMOVE) onRemoveTargets(removable)
           else if (option === HEADS_UP && headsUp) onHeadsUp?.(headsUp.ids, headsUp.on)
         }}
@@ -194,5 +213,50 @@ export function MoreVerb({
         />
       )}
     </>
+  )
+}
+
+/**
+ * ⋯ on a bar whose items have no more verbs (Reminders, Quotas; 2026-12-04):
+ * Copy — the selection as text to the clipboard, the text a Share sends
+ * (`copyTasks`) — and Copy image where the clipboard takes one, so every
+ * bar's ⋯ offers both.
+ */
+export function CopyMoreVerb({
+  onCopy,
+  onCopyImage,
+}: {
+  onCopy: () => void
+  onCopyImage?: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  return (
+    <OptionMenu
+      open={open}
+      onOpenChange={setOpen}
+      title="More"
+      options={[
+        { label: 'Copy', option: COPY, icon: <Copy /> },
+        ...(onCopyImage && canCopyImage()
+          ? [{ label: 'Copy image', option: COPY_IMAGE, icon: <ImageIcon /> }]
+          : []),
+      ]}
+      onSelect={(option) => {
+        setOpen(false)
+        if (option === COPY_IMAGE) onCopyImage?.()
+        else onCopy()
+      }}
+    >
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-label="More"
+        title="More"
+        data-bar-more
+        className="flex size-[30px] items-center justify-center rounded-full bg-white/10 transition-colors hover:bg-white/20 active:bg-white/20"
+      >
+        <MoreHorizontal className="size-4" />
+      </button>
+    </OptionMenu>
   )
 }

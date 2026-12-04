@@ -13,6 +13,8 @@ import {
   Trash2,
   MoreHorizontal,
   Share,
+  Copy,
+  Image as ImageIcon,
   Info,
   Check,
   X,
@@ -80,7 +82,8 @@ import { IconButton } from '@/components/ui/icon-button'
 import { AutoSnoozePicker, formatAutoSnoozeLabel } from '@/components/AutoSnoozePicker'
 import { computeCommonLabels, computeCommonPriority, hasLabelVariations } from '@/lib/bulk-utils'
 import { isPickedReschedule } from '@/lib/picked-reschedule'
-import { shareTask } from '@/lib/share-task'
+import { copyTasks, copyTasksImage, shareTask } from '@/lib/share-task'
+import { canCopyImage } from '@/lib/share-card-draw'
 import { isTracked } from '@/lib/track'
 import { GridButton } from '@/components/quick-panel/GridButton'
 import { SinceAge } from '@/components/quick-panel/SinceAge'
@@ -2193,6 +2196,31 @@ export function QuickActionPanel({
                         >
                           <Share className="mr-2 size-4" />
                           Share
+                        </DropdownMenuItem>
+                      )}
+                      {/* Copy (2026-12-04): the same text, to the clipboard. */}
+                      {isSingleTask && effectiveTask && (
+                        <DropdownMenuItem
+                          inset
+                          disabled={isDirty}
+                          title={isDirty ? 'Save or reset your changes first' : undefined}
+                          onClick={() => copyTasks([effectiveTask], timezone)}
+                          data-copy-item
+                        >
+                          <Copy className="mr-2 size-4" />
+                          Copy
+                        </DropdownMenuItem>
+                      )}
+                      {isSingleTask && effectiveTask && canCopyImage() && (
+                        <DropdownMenuItem
+                          inset
+                          disabled={isDirty}
+                          title={isDirty ? 'Save or reset your changes first' : undefined}
+                          onClick={() => copyTasksImage([effectiveTask], timezone)}
+                          data-copy-image-item
+                        >
+                          <ImageIcon className="mr-2 size-4" />
+                          Copy image
                         </DropdownMenuItem>
                       )}
                       {isSingleTask && onNavigateToDetail && (

@@ -40,7 +40,7 @@ import { InlinePriorityTab } from '@/components/RowCorner'
 import { usePriorityRowStyles } from '@/hooks/usePriorityRowStyles'
 import { SlotHairline } from '@/components/reminders/ReminderSlotGroup'
 import { QuotaSelectionBar } from '@/components/QuotaSelectionBar'
-import { shareTasks } from '@/lib/share-task'
+import { copyTasks, copyTasksImage, shareTasks } from '@/lib/share-task'
 import { useQuotaChipSelection, type QuotaChipSelection } from '@/hooks/useQuotaChipSelection'
 import { usePromptSetup } from '@/components/QuotaPromptField'
 import { useDayStart, useLabelConfig, useWeekStart } from '@/components/PreferencesProvider'
@@ -648,6 +648,8 @@ function TrackSelectionBar({
       }}
       onDelete={() => void detail.deleteQuotas(selected)}
       onShare={() => shareTasks(selected, timezone)}
+      onCopy={() => copyTasks(selected, timezone)}
+      onCopyImage={() => copyTasksImage(selected, timezone)}
       onClear={selection.clear}
     />
   )
