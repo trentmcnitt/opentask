@@ -278,7 +278,9 @@ for (const [name, viewport] of [
         const bar = page.locator('[data-selection-sheet]')
         await expect(bar).toContainText('2 selected')
 
-        await bar.locator('[data-bar-later]').click()
+        // The hold's menu (a right-click opens the same; a tap goes straight
+        // to the next period since 2026-12-04, next-period.spec.ts).
+        await bar.locator('[data-bar-later]').click({ button: 'right' })
         const menu = name === 'phone' ? page.getByRole('dialog') : page.getByRole('menu')
         await expect(menu).toBeVisible()
         const choices = name === 'phone' ? menu.getByRole('button') : menu.getByRole('menuitem')
@@ -374,7 +376,7 @@ for (const [name, viewport] of [
   })
 }
 
-test('/reminders: with an Anytime reminder selected, Today is off, and says why', async ({
+test('/reminders: with an Anytime reminder selected, Next period is off, and says why', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 })
@@ -403,9 +405,85 @@ test('/reminders: with an Anytime reminder selected, Today is off, and says why'
     await expect(bar).toContainText('2 selected')
     await expect(bar.locator('[data-bar-later]')).toBeDisabled()
     await expect(bar.locator('[data-selection-hint]')).toHaveText(
-      'Today: no one period fits all of them',
+      'Next period: no one period fits all of them',
     )
   } finally {
     await trash(page, ids)
   }
+})
+
+/**
+ * NEXT PERIOD (RULE RM-MOVE-NEXT, Trent 2026-12-04): on the select bar a tap
+ * moves the selection to the next period (at 10:00, Morning's next is
+ * Midday), one Undo puts it back; a hold or a right-click opens the period
+ * menu, titled Today.
+ */
+test.describe('Next period', () => {
+  test.use({ viewport: { width: 390, height: 844 } })
+
+  test('the select bar: a tap moves the selection to Midday; one Undo puts it back', async ({
+    page,
+  }) => {
+    const ids: number[] = []
+    try {
+      const s = await slots(page)
+      const a = await morningReminder(page, uniqueTitle('Water the fern'))
+      const b = await morningReminder(page, uniqueTitle('Sort the post'))
+      ids.push(a, b)
+      await page.goto('/reminders')
+      const morning = page.locator(`[data-slot-key="${s.Morning.id}"]`)
+      const rowA = morning.locator(`li[data-reminder-id="${a}"]`)
+      const rowB = morning.locator(`li[data-reminder-id="${b}"]`)
+      await rowA.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+      await holdUntil(rowA, () => expect(rowA).toHaveAttribute('aria-selected', 'true'))
+      await rowB.click()
+      const bar = page.locator('[data-selection-sheet]')
+      await expect(bar).toContainText('2 selected')
+      const verb = bar.locator('[data-bar-later]')
+      await expect(verb).toHaveText('Next period')
+      await expect(verb).toHaveAccessibleName('Move to Midday for today (hold for other periods)')
+
+      await verb.click()
+      await expect(bar).toHaveCount(0)
+      const t = toast(page, 'Moved 2 to Midday for today')
+      await expect(t).toBeVisible()
+      await expect.poll(() => periodOf(page, a)).toBe('Midday')
+      await expect.poll(() => periodOf(page, b)).toBe('Midday')
+
+      await t.getByRole('button', { name: 'Undo' }).click()
+      await expect.poll(() => periodOf(page, a)).toBe('Morning')
+      await expect.poll(() => periodOf(page, b)).toBe('Morning')
+    } finally {
+      await trash(page, ids)
+    }
+  })
+
+  test('the select bar: a hold opens the period menu, titled Today, and moves nothing', async ({
+    page,
+  }) => {
+    const ids: number[] = []
+    try {
+      const s = await slots(page)
+      const a = await morningReminder(page, uniqueTitle('Check the gutters'))
+      ids.push(a)
+      await page.goto('/reminders')
+      const row = page.locator(`[data-slot-key="${s.Morning.id}"] li[data-reminder-id="${a}"]`)
+      await row.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+      await holdUntil(row, () => expect(row).toHaveAttribute('aria-selected', 'true'))
+      const verb = page.locator('[data-selection-sheet] [data-bar-later]')
+      await holdUntil(verb, () => expect(page.getByRole('dialog', { name: 'Today' })).toBeVisible())
+      const menu = page.getByRole('dialog', { name: 'Today' })
+      await expect(menu.getByRole('button')).toHaveText([
+        /^Early morning/,
+        /^Midday/,
+        /^Afternoon/,
+        /^Evening/,
+      ])
+      await page.keyboard.press('Escape')
+      await expect(menu).toBeHidden()
+      expect(await periodOf(page, a)).toBe('Morning')
+    } finally {
+      await trash(page, ids)
+    }
+  })
 })

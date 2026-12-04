@@ -1076,6 +1076,11 @@ export const RULE_REGISTRY = {
       'tests/behavioral/qn-prompt-pushes.test.ts#QN-P-MOVE',
     ],
   },
+  'RM-MOVE-NEXT': {
+    home: 'src/lib/reminder-move.ts',
+    symbol: 'export function nextPeriodForAll',
+    pins: ['tests/behavioral/rm-move-later.test.ts#RM-ML-06'],
+  },
   'RM-MOVE-COMMIT': {
     home: 'src/core/tasks/reminder-move.ts',
     symbol: 'dismissNotificationsForTasks(userId, ids)',
