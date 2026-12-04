@@ -91,12 +91,8 @@ export function stripMachineLines(notes: string): string {
     .trim()
 }
 
-/** The text a Share hands over (see the header). */
-export function taskShareText(
-  task: ShareableTask,
-  timezone: string,
-  now: Date = new Date(),
-): string {
+/** A task's first lines: its title, then its count or its when (see the header). */
+function headLines(task: ShareableTask, timezone: string, now: Date): string[] {
   const lines = [task.title.trim()]
   const quota = isTracked({
     progress_target: task.progress_target,
@@ -111,8 +107,64 @@ export function taskShareText(
       lines.push(`Target ${shareMoment(task.due_at, timezone, now)}`)
     }
   }
+  return lines
+}
+
+/** The text a Share hands over (see the header). */
+export function taskShareText(
+  task: ShareableTask,
+  timezone: string,
+  now: Date = new Date(),
+): string {
+  const lines = headLines(task, timezone, now)
   const notes = stripMachineLines(task.notes ?? '')
   return notes ? `${lines.join('\n')}\n\n${notes}` : lines.join('\n')
+}
+
+/**
+ * SEVERAL AT ONCE (Trent, 2026-12-04: "I'd also want to be able to share
+ * multiple things"): one text, one block per item in the bar's order — its
+ * title, its when, its notes, each on its own line — and a blank line
+ * between blocks. Inside a block the notes follow the when directly and a
+ * blank line in them closes up, so a blank line only ever separates items.
+ * One item: `taskShareText`, as before.
+ */
+export function tasksShareText(
+  tasks: readonly ShareableTask[],
+  timezone: string,
+  now: Date = new Date(),
+): string {
+  if (tasks.length === 1) return taskShareText(tasks[0], timezone, now)
+  return tasks
+    .map((task) => {
+      const notes = stripMachineLines(task.notes ?? '').replace(/\n\s*\n/g, '\n')
+      return [...headLines(task, timezone, now), ...(notes ? [notes] : [])].join('\n')
+    })
+    .join('\n\n')
+}
+
+/**
+ * A quota prompt (a row of the Reminders surface) as something to share: its
+ * quota's title and count ("2 a week"). A prompt carries no notes, only that
+ * there are some.
+ */
+export function promptShareable(prompt: {
+  title: string
+  target: number
+  period: string | null
+  period_interval: number | null
+}): ShareableTask {
+  return {
+    title: prompt.title,
+    notes: null,
+    due_at: null,
+    deadline_at: null,
+    rrule: prompt.period
+      ? `FREQ=${prompt.period}${prompt.period_interval && prompt.period_interval > 1 ? `;INTERVAL=${prompt.period_interval}` : ''}`
+      : null,
+    progress_target: prompt.target,
+    is_tracked: true,
+  }
 }
 
 /**
@@ -153,4 +205,10 @@ function copyText(text: string): void {
 /** Share one task: its text. */
 export function shareTask(task: ShareableTask, timezone: string): void {
   shareText(taskShareText(task, timezone))
+}
+
+/** Share a selection: one text, one block per item (`tasksShareText`). */
+export function shareTasks(tasks: readonly ShareableTask[], timezone: string): void {
+  if (tasks.length === 0) return
+  shareText(tasksShareText(tasks, timezone))
 }

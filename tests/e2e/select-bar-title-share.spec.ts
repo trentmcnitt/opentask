@@ -66,9 +66,8 @@ async function holdRow(page: Page, title: Locator, shown: () => Promise<void>) {
 const card = (page: Page) => page.locator('[data-tasks-panel]')
 const row = (page: Page, id: number) => card(page).locator(`[data-segment-task="${id}"]`)
 const queueBar = (page: Page) => page.locator('[data-queue-selection-bar]')
-/** ⋯'s Share: a button in the phone's sheet (a menu item on a desktop). */
-const shareItem = (page: Page) =>
-  page.getByRole('dialog', { name: 'More' }).getByRole('button', { name: 'Share' })
+/** The bar's Share: its own button beside ⋯ (2026-12-04; under ⋯ before). */
+const shareButton = (bar: Locator) => bar.locator('[data-bar-share]')
 const field = (bar: Locator) => bar.locator('[data-selection-title-field]')
 
 /** Every request that writes a task, counted. */
@@ -177,7 +176,7 @@ test('the Select button’s mode keeps the pick after a title save; a pasted lin
   }
 })
 
-test('the list’s bar: pressing ⋯ or clicking away saves and keeps the selection; a press on Done saves before it completes', async ({
+test('the list’s bar: pressing Share or clicking away saves and keeps the selection; a press on Done saves before it completes', async ({
   page,
 }) => {
   const id = await daysTask(page, uniqueTitle('TE list'))
@@ -194,12 +193,16 @@ test('the list’s bar: pressing ⋯ or clicking away saves and keeps the select
       await bar.locator('[data-selection-title]').click()
       const first = uniqueTitle('TE list one')
       await field(bar).fill(first)
-      // ⋯ takes the focus: the title is saved, and ⋯'s menu is the action.
-      await bar.locator('[data-bar-more]').click()
+      // Share takes the focus: the title is saved first, and the selection stays.
+      await page.evaluate(() =>
+        Object.defineProperty(navigator, 'share', {
+          configurable: true,
+          value: () => Promise.resolve(),
+        }),
+      )
+      await shareButton(bar).click()
       await expect.poll(() => titleOf(page, id)).toBe(first)
-      await expect(shareItem(page)).toBeVisible()
       await expect(bar).toBeVisible()
-      await page.keyboard.press('Escape')
       await expect(bar.locator('[data-selection-title]')).toContainText(first)
 
       // A click away from the bar saves too, and the selection stays.
@@ -253,9 +256,9 @@ test('Share: the task’s text to the share sheet, the selection kept; with no s
     await page.goto('/')
     const bar = queueBar(page)
     await holdRow(page, row(page, id).getByText(/^TE shared/), () => expect(bar).toBeVisible())
-    await bar.locator('[data-bar-more]').click()
-    await page.screenshot({ path: '.tmp/screens/share-menu-375.png', animations: 'disabled' })
-    await shareItem(page).click()
+    await expect(shareButton(bar)).toHaveAccessibleName('Share')
+    await page.screenshot({ path: '.tmp/screens/share-bar-375.png', animations: 'disabled' })
+    await shareButton(bar).click()
     const shared = await page.evaluate(
       () => (window as unknown as { __shared: { text: string }[] }).__shared,
     )
@@ -272,8 +275,7 @@ test('Share: the task’s text to the share sheet, the selection kept; with no s
       await page.evaluate(() =>
         Object.defineProperty(navigator, 'share', { configurable: true, value: undefined }),
       )
-      await bar.locator('[data-bar-more]').click()
-      await shareItem(page).click()
+      await shareButton(bar).click()
       await expect(page.getByText('Copied', { exact: true })).toBeVisible()
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(shared[0].text)
     }
@@ -282,9 +284,67 @@ test('Share: the task’s text to the share sheet, the selection kept; with no s
   }
 })
 
-test('desktop: right after a rename, with its toast up, ⋯ → Share is on top and can be pressed', async ({
+test('Share with three picked: one text, a block per task in the list’s order, a blank line between', async ({
   page,
 }) => {
+  const t1 = uniqueTitle('TE multi one')
+  const t2 = uniqueTitle('TE multi two')
+  const t3 = uniqueTitle('TE multi three')
+  const ids = [
+    await daysTask(page, t1),
+    await daysTask(page, t2, {
+      notes: 'Bring the receipt.\n\nAsk about the warranty.\n[relay fetch <abc123@example.test>]',
+    }),
+    await daysTask(page, t3),
+  ]
+  try {
+    await page.addInitScript(() => {
+      const w = window as unknown as { __shared: unknown[] }
+      w.__shared = []
+      Object.defineProperty(navigator, 'share', {
+        configurable: true,
+        value: (data: unknown) => {
+          w.__shared.push(data)
+          return Promise.resolve()
+        },
+      })
+    })
+    await withPreferences(page, { default_grouping: 'new' }, async () => {
+      await page.goto('/')
+      const bar = page.locator('[data-selection-sheet]:not([data-queue-selection-bar])')
+      // The list's order, as drawn (the three share a backdated time).
+      const tops = await Promise.all(
+        ids.map(async (id) => (await page.locator(`#task-row-${id}`).boundingBox())!.y),
+      )
+      const order = [0, 1, 2].sort((a, b) => tops[a] - tops[b])
+      for (const i of order) {
+        await page
+          .locator(`#task-row-${ids[i]}`)
+          .getByText(/^TE multi/)
+          .click({ modifiers: ['ControlOrMeta'] })
+      }
+      await expect(bar).toContainText('3 selected')
+      await expect(shareButton(bar)).toHaveAccessibleName('Share 3')
+      await page.screenshot({
+        path: '.tmp/screens/share-bar-3-selected.png',
+        animations: 'disabled',
+      })
+      await shareButton(bar).click()
+      const shared = await page.evaluate(
+        () => (window as unknown as { __shared: { text: string }[] }).__shared,
+      )
+      expect(shared).toHaveLength(1)
+      // The notes close up inside their block, and lose their machine line.
+      const blocks = [t1, `${t2}\nBring the receipt.\nAsk about the warranty.`, t3]
+      expect(shared[0].text).toBe(order.map((i) => blocks[i]).join('\n\n'))
+      await expect(bar).toBeVisible()
+    })
+  } finally {
+    await trash(page, ids)
+  }
+})
+
+test('desktop: right after a rename, with its toast up, Share can be pressed', async ({ page }) => {
   const id = await daysTask(page, uniqueTitle('TE toast'))
   try {
     await page.addInitScript(() => {
@@ -320,11 +380,9 @@ test('desktop: right after a rename, with its toast up, ⋯ → Share is on top 
           return toastBox.y + toastBox.height - barBox.y
         })
         .toBeLessThanOrEqual(0)
-      // …and the menu that opens into its place is drawn over it.
-      await bar.locator('[data-bar-more]').click()
-      const share = page.getByRole('menuitem', { name: 'Share' })
+      // …and Share, on the bar's top line, is pressed with the toast still up.
       await expect(toast).toBeVisible()
-      await share.click()
+      await shareButton(bar).click()
       const shared = await page.evaluate(
         () => (window as unknown as { __shared: { text: string }[] }).__shared,
       )

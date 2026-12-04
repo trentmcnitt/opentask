@@ -10,6 +10,7 @@ import { requestShowInList } from '@/lib/show-in-list'
 import type { HorizonValue } from '@/lib/task-segments'
 import { NOT_TODAY } from '@/lib/task-model-words'
 import { useBulkDeck } from '@/hooks/useBulkDeck'
+import { shareTasks } from '@/lib/share-task'
 import type { TaskSegmentActions } from '@/hooks/useTaskSegments'
 import type { Task } from '@/types'
 
@@ -339,6 +340,7 @@ export function QueueSelectionBar({
         )
       }
       aside={!one && <BarHorizonControl tasks={selectedTasks} onChange={onHorizon} />}
+      onShare={() => shareTasks(selectedTasks, timezone)}
       more={
         <MoreVerb
           selectedTasks={selectedTasks}

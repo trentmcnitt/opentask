@@ -62,6 +62,8 @@ interface ReminderSelectionBarProps {
   timezone: string
   /** Today's pick: move the whole selection to `to` for today. */
   onMoveForToday: (to: TimeSlot) => void
+  /** Share the selection (`SelectionBarShell`'s `onShare`). */
+  onShare?: () => void
   onClear: () => void
 }
 
@@ -87,6 +89,7 @@ export function ReminderSelectionBar({
   timeSlots,
   timezone,
   onMoveForToday,
+  onShare,
   onClear,
 }: ReminderSelectionBarProps) {
   const mixed = reminderCount > 0 && promptCount > 0
@@ -112,6 +115,7 @@ export function ReminderSelectionBar({
     <SelectionBarShell
       count={selectedCount}
       onClear={onClear}
+      onShare={onShare}
       onDoubleClickIntent={canDetails ? onDetails : undefined}
       hint={hints.length > 0 ? hints.join(' · ') : undefined}
     >

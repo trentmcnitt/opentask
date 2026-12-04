@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'vitest'
-import { quotaShareWords, shareMoment, stripMachineLines, taskShareText } from '@/lib/share-task'
+import {
+  promptShareable,
+  quotaShareWords,
+  shareMoment,
+  stripMachineLines,
+  taskShareText,
+  tasksShareText,
+} from '@/lib/share-task'
 
 /**
  * The text a Share hands over (`src/lib/share-task.ts`): the title, the
@@ -121,6 +128,57 @@ describe('stripMachineLines', () => {
   test('SH-13: blank runs left behind are tidied', () => {
     expect(stripMachineLines('One.\n\n[relay fetch <a@example.test>]\n\nTwo.\n')).toBe(
       'One.\n\nTwo.',
+    )
+  })
+})
+
+describe('tasksShareText (several at once, 2026-12-04)', () => {
+  test('SH-M1: one text, a block per item in order, a blank line between', () => {
+    const text = tasksShareText(
+      [
+        task({ title: 'Synthetic gutter quote', deadline_at: '2026-11-20T23:00:00Z' }),
+        task({
+          title: 'Synthetic lantern wick',
+          notes: 'First thought.\n\nSecond thought.\nkeep-alive: ref=abc123',
+        }),
+        task({
+          title: 'Synthetic rowing log',
+          is_tracked: true,
+          progress_target: 3,
+          rrule: 'FREQ=WEEKLY',
+        }),
+      ],
+      TZ,
+      NOW,
+    )
+    expect(text).toBe(
+      'Synthetic gutter quote\nDeadline Fri Nov 20, 5:00 PM\n\n' +
+        'Synthetic lantern wick\nFirst thought.\nSecond thought.\n\n' +
+        'Synthetic rowing log\n3 a week',
+    )
+  })
+
+  test('SH-M2: one item is the single share, its notes after a blank line', () => {
+    expect(tasksShareText([task({ notes: 'A note.' })], TZ, NOW)).toBe(
+      'Synthetic fern voucher\n\nA note.',
+    )
+  })
+
+  test('SH-M3: a quota prompt shares its quota’s title and count', () => {
+    const weekly = promptShareable({
+      title: 'Synthetic scales',
+      target: 2,
+      period: 'WEEKLY',
+      period_interval: 1,
+    })
+    const fortnight = promptShareable({
+      title: 'Synthetic tune-up',
+      target: 1,
+      period: 'WEEKLY',
+      period_interval: 2,
+    })
+    expect(tasksShareText([weekly, fortnight], TZ, NOW)).toBe(
+      'Synthetic scales\n2 a week\n\nSynthetic tune-up\n1 every 2 weeks',
     )
   })
 })

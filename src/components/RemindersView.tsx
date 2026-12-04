@@ -32,6 +32,7 @@ import { useScrollToNextSection } from '@/hooks/useScrollToNextSection'
 import { retapOrder } from '@/lib/retap-walk'
 import { segmentKey } from '@/components/TaskSegmentRow'
 import { usePromptRows } from '@/components/QuotaPromptRow'
+import { promptShareable, shareTasks } from '@/lib/share-task'
 import { ReminderDetailModal } from '@/components/ReminderDetailModal'
 import type { ReminderRowHandlers } from '@/components/reminders/ReminderRow'
 import {
@@ -805,6 +806,9 @@ export function RemindersView({
           clear()
           void moveForToday(selectedTasks, selectedPrompts, to)
         }}
+        onShare={() =>
+          shareTasks([...selectedTasks, ...selectedPrompts.map(promptShareable)], timezone)
+        }
         onClear={clear}
       />
       {/* A task-segment row's editor: its peek bubble's Open (task queue PR 3). */}

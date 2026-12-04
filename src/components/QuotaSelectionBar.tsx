@@ -28,17 +28,21 @@ export function QuotaSelectionBar({
   count,
   onDetails,
   onDelete,
+  onShare,
   onClear,
 }: {
   count: number
   onDetails: () => void
   onDelete: () => void
+  /** Share the selected quotas (`SelectionBarShell`'s `onShare`). */
+  onShare?: () => void
   onClear: () => void
 }) {
   return (
     <SelectionBarShell
       count={count}
       onClear={onClear}
+      onShare={onShare}
       onDoubleClickIntent={onDetails}
       testAttr="data-quota-selection-bar"
     >

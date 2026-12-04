@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { Share } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 /** The hint line's id, for the `aria-describedby` of the verb it explains. */
@@ -72,6 +73,7 @@ export function SelectionBarShell({
   testAttr,
   hint,
   more,
+  onShare,
   title,
   onTitleSave,
   detail,
@@ -105,6 +107,14 @@ export function SelectionBarShell({
    */
   more?: ReactNode
   /**
+   * SHARE (Trent, 2026-12-04: "add a share button"): the selection as text to
+   * the system share sheet, or the clipboard (`src/lib/share-task.ts`). A
+   * round button on the count's line, left of ⋯, the same on every bar — out
+   * of the verbs' row, which holds seven on the task queue's bar already and
+   * has no room for an eighth at a 375 phone and the app's 119% text.
+   */
+  onShare?: () => void
+  /**
    * ONE TASK PICKED (2026-10-30, `SelectionDetail.tsx`): its title in place
    * of "1 selected" (one line, truncated; "1 selected" stays for screen
    * readers), and `detail` — its meta line, notes, Open · Show in list —
@@ -131,6 +141,7 @@ export function SelectionBarShell({
       testAttr={testAttr}
       hint={hint}
       more={more}
+      onShare={onShare}
       title={title}
       onTitleSave={onTitleSave}
       detail={detail}
@@ -187,6 +198,7 @@ function BarPanel({
   testAttr,
   hint,
   more,
+  onShare,
   title,
   onTitleSave,
   detail,
@@ -199,6 +211,7 @@ function BarPanel({
   testAttr?: string
   hint?: string
   more?: ReactNode
+  onShare?: () => void
   title?: string
   onTitleSave?: TitleSave
   detail?: ReactNode
@@ -269,7 +282,21 @@ function BarPanel({
                 truncates before ⋯ or Cancel moves (a 375 phone at a 20px root). */}
           <div className={cn('flex items-center gap-1.5', title ? 'shrink-0' : 'min-w-0')}>
             {aside && <span className="flex min-w-0">{aside}</span>}
-            <span className="flex shrink-0 items-center gap-1.5">{more}</span>
+            <span className="flex shrink-0 items-center gap-1.5">
+              {onShare && (
+                <button
+                  type="button"
+                  onClick={onShare}
+                  aria-label={count === 1 ? 'Share' : `Share ${count}`}
+                  title="Share"
+                  data-bar-share
+                  className="flex size-[30px] items-center justify-center rounded-full bg-white/10 transition-colors hover:bg-white/20 active:bg-white/20"
+                >
+                  <Share className="size-4" />
+                </button>
+              )}
+              {more}
+            </span>
             <button
               type="button"
               onClick={onClear}
