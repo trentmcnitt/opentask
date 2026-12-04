@@ -42,6 +42,7 @@ import { taskWord } from '@/lib/utils'
 import { DirtyCard } from '@/components/DirtyCard'
 import { BarAction, SelectionBarShell, type TitleSave } from '@/components/SelectionBarShell'
 import { DeckVerb, MoreVerb, TargetVerb } from '@/components/SelectionBarVerbs'
+import { shareTasks } from '@/lib/share-task'
 import type { Task, Project } from '@/types'
 
 interface SnoozeCategories {
@@ -667,6 +668,7 @@ function ListSelectionBar({
         )
       }
       aside={!one && <BarHorizonControl tasks={selectedTasks} onChange={onHorizon} />}
+      onShare={() => shareTasks(selectedTasks, timezone)}
       more={
         <MoreVerb
           selectedTasks={selectedTasks}

@@ -33,6 +33,7 @@ import { useScrollToNextSection } from '@/hooks/useScrollToNextSection'
 import { retapOrder } from '@/lib/retap-walk'
 import { segmentKey } from '@/components/TaskSegmentRow'
 import { usePromptRows } from '@/components/QuotaPromptRow'
+import { copyTasks, copyTasksImage, promptShareable, shareTasks } from '@/lib/share-task'
 import { ReminderDetailModal } from '@/components/ReminderDetailModal'
 import type { ReminderRowHandlers } from '@/components/reminders/ReminderRow'
 import {
@@ -516,6 +517,11 @@ export function RemindersView({
   })
 
   const selectedPeriods = useSelectedPeriods(groups, selectedTasks, selectedPrompts)
+  // What Share and Copy send: each reminder with its period today, then the prompts.
+  const shareables = () => [
+    ...selectedTasks.map((t, i) => ({ ...t, period: selectedPeriods[i]?.label ?? 'Anytime' })),
+    ...selectedPrompts.map(promptShareable),
+  ]
   const actions = useReminderActions({
     selection,
     orderedIds,
@@ -815,6 +821,9 @@ export function RemindersView({
           clear()
           void moveForToday(selectedTasks, selectedPrompts, to)
         }}
+        onShare={() => shareTasks(shareables(), timezone)}
+        onCopy={() => copyTasks(shareables(), timezone)}
+        onCopyImage={() => copyTasksImage(shareables(), timezone)}
         onClear={clear}
       />
       {/* A task-segment row's editor: its peek bubble's Open (task queue PR 3). */}

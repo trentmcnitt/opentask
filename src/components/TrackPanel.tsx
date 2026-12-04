@@ -40,6 +40,7 @@ import { InlinePriorityTab } from '@/components/RowCorner'
 import { usePriorityRowStyles } from '@/hooks/usePriorityRowStyles'
 import { SlotHairline } from '@/components/reminders/ReminderSlotGroup'
 import { QuotaSelectionBar } from '@/components/QuotaSelectionBar'
+import { copyTasks, copyTasksImage, shareTasks } from '@/lib/share-task'
 import { useQuotaChipSelection, type QuotaChipSelection } from '@/hooks/useQuotaChipSelection'
 import { usePromptSetup } from '@/components/QuotaPromptField'
 import { useDayStart, useLabelConfig, useWeekStart } from '@/components/PreferencesProvider'
@@ -625,6 +626,7 @@ function TrackSelectionBar({
   selection: QuotaChipSelection
   detail: ReturnType<typeof useTrackChipDetail>
 }) {
+  const timezone = useTimezone()
   const selected = quotas.filter((q) => selection.selectedIds.has(q.id))
   const orphaned = selected.length === 0 && selection.isSelectionMode
   // Every selected quota went (trashed on another device, a create undone):
@@ -645,6 +647,9 @@ function TrackSelectionBar({
         }
       }}
       onDelete={() => void detail.deleteQuotas(selected)}
+      onShare={() => shareTasks(selected, timezone)}
+      onCopy={() => copyTasks(selected, timezone)}
+      onCopyImage={() => copyTasksImage(selected, timezone)}
       onClear={selection.clear}
     />
   )

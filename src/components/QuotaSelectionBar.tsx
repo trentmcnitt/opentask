@@ -2,6 +2,7 @@
 
 import { FileText, Trash2 } from 'lucide-react'
 import { BarAction, SelectionBarShell } from '@/components/SelectionBarShell'
+import { CopyMoreVerb } from '@/components/SelectionBarVerbs'
 
 /**
  * The Quotas page's verbs inside the shared selection bar (2026-10-16, Trent:
@@ -28,17 +29,27 @@ export function QuotaSelectionBar({
   count,
   onDetails,
   onDelete,
+  onShare,
+  onCopy,
+  onCopyImage,
   onClear,
 }: {
   count: number
   onDetails: () => void
   onDelete: () => void
+  /** Share the selected quotas (`SelectionBarShell`'s `onShare`). */
+  onShare?: () => void
+  /** Copy the selected quotas as text, or their card (⋯ → Copy, Copy image). */
+  onCopy?: () => void
+  onCopyImage?: () => void
   onClear: () => void
 }) {
   return (
     <SelectionBarShell
       count={count}
       onClear={onClear}
+      onShare={onShare}
+      more={onCopy && <CopyMoreVerb onCopy={onCopy} onCopyImage={onCopyImage} />}
       onDoubleClickIntent={onDetails}
       testAttr="data-quota-selection-bar"
     >

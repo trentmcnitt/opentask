@@ -3,6 +3,7 @@
 import { useMemo } from 'react'
 import { CheckCheck, ClockArrowDown, FileText, Trash2 } from 'lucide-react'
 import { BarAction, SELECTION_BAR_HINT_ID, SelectionBarShell } from '@/components/SelectionBarShell'
+import { CopyMoreVerb } from '@/components/SelectionBarVerbs'
 import {
   NEXT_PERIOD_WORD,
   NextPeriodMenu,
@@ -62,6 +63,11 @@ interface ReminderSelectionBarProps {
   timezone: string
   /** Today's pick: move the whole selection to `to` for today. */
   onMoveForToday: (to: TimeSlot) => void
+  /** Share the selection (`SelectionBarShell`'s `onShare`). */
+  onShare?: () => void
+  /** Copy the selection as text, or its card (⋯ → Copy, Copy image; `CopyMoreVerb`). */
+  onCopy?: () => void
+  onCopyImage?: () => void
   onClear: () => void
 }
 
@@ -87,6 +93,9 @@ export function ReminderSelectionBar({
   timeSlots,
   timezone,
   onMoveForToday,
+  onShare,
+  onCopy,
+  onCopyImage,
   onClear,
 }: ReminderSelectionBarProps) {
   const mixed = reminderCount > 0 && promptCount > 0
@@ -112,6 +121,8 @@ export function ReminderSelectionBar({
     <SelectionBarShell
       count={selectedCount}
       onClear={onClear}
+      onShare={onShare}
+      more={onCopy && <CopyMoreVerb onCopy={onCopy} onCopyImage={onCopyImage} />}
       onDoubleClickIntent={canDetails ? onDetails : undefined}
       hint={hints.length > 0 ? hints.join(' · ') : undefined}
     >

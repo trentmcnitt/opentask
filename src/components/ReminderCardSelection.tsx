@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSelectionMode } from '@/hooks/useSelectionMode'
 import { useReminderActions } from '@/hooks/useReminderSelection'
 import { ReminderSelectionBar } from '@/components/ReminderSelectionBar'
+import { copyTasks, copyTasksImage, promptShareable, shareTasks } from '@/lib/share-task'
 import { DeleteQuotasDialog } from '@/components/DeleteQuotasDialog'
 import { promptWaiting, type QuotaPrompt } from '@/lib/quota-prompts'
 import type { ReminderGroup, UseRemindersReturn } from '@/hooks/useReminders'
@@ -136,6 +137,12 @@ export function useReminderCardSelection({
   })
 
   const { clear } = selection
+  // What Share and Copy send: the page's reminders with its period, then its prompts.
+  const period = group?.slot?.label ?? 'Anytime'
+  const shareables = () => [
+    ...selectedTasks.map((t) => ({ ...t, period })),
+    ...selectedPrompts.map(promptShareable),
+  ]
   const bar = (
     <>
       <ReminderSelectionBar
@@ -155,6 +162,9 @@ export function useReminderCardSelection({
           clear()
           void reminders.moveForToday(selectedTasks, selectedPrompts, to)
         }}
+        onShare={() => shareTasks(shareables(), timezone)}
+        onCopy={() => copyTasks(shareables(), timezone)}
+        onCopyImage={() => copyTasksImage(shareables(), timezone)}
         onClear={clear}
       />
       <DeleteQuotasDialog
