@@ -29,6 +29,7 @@ import {
   movePeriodsForAll,
   movePeriodsToday,
   moveMessage,
+  nextPeriodForAll,
 } from '@/lib/reminder-move'
 import type { TimeSlot } from '@/lib/time-slot-assign'
 import type { QuotaPrompt } from '@/lib/quota-prompts'
@@ -123,6 +124,25 @@ describe('RM-ML-02 movePeriodsForAll: the periods every selected item can go to'
       'Afternoon',
       'Evening',
     ])
+  })
+})
+
+describe('RM-ML-06 nextPeriodForAll: the select bar’s tap (RULE RM-MOVE-NEXT)', () => {
+  test('after now and after every item’s own period', () => {
+    expect(nextPeriodForAll([MORNING], SLOTS, at(10), tz, '00:00')?.label).toBe('Midday')
+    // Before Morning opens, an item already in Morning still goes forward from it.
+    expect(nextPeriodForAll([MORNING], SLOTS, at(8), tz, '00:00')?.label).toBe('Midday')
+    // A selection spanning periods: after the latest one, never into either.
+    expect(nextPeriodForAll([MORNING, MIDDAY], SLOTS, at(10), tz, '00:00')?.label).toBe('Afternoon')
+    // Now past Midday's start: Afternoon, even for a Morning item.
+    expect(nextPeriodForAll([MORNING], SLOTS, at(13), tz, '00:00')?.label).toBe('Afternoon')
+  })
+
+  test('none left today, or one in Anytime: null (the tap opens the menu)', () => {
+    expect(nextPeriodForAll([EVENING], SLOTS, at(21), tz, '00:00')).toBeNull()
+    expect(nextPeriodForAll([AFTERNOON], SLOTS, at(21), tz, '00:00')).toBeNull()
+    expect(nextPeriodForAll([MORNING, null], SLOTS, at(10), tz, '00:00')).toBeNull()
+    expect(nextPeriodForAll([], SLOTS, at(10), tz, '00:00')).toBeNull()
   })
 })
 

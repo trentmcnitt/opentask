@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react'
 import { createPortal } from 'react-dom'
@@ -475,6 +476,17 @@ function BarTitle({
  * at full size where equal shares (49px) cut it. `tone`: Done's green; a destructive verb is plain
  * until hovered (red), as before.
  */
+/** A tap-and-hold verb's handlers (`BarAction`'s `press`). */
+export interface BarPress {
+  onClick: () => void
+  onPointerDown: (e: ReactPointerEvent) => void
+  onPointerUp: (e: ReactPointerEvent) => void
+  onPointerLeave: () => void
+  onPointerMove: (e: ReactPointerEvent) => void
+  onPointerCancel: () => void
+  onContextMenu: () => void
+}
+
 export function BarAction({
   icon,
   label,
@@ -483,6 +495,7 @@ export function BarAction({
   disabled = false,
   ariaLabel,
   describedBy,
+  press,
   ...data
 }: {
   icon: ReactNode
@@ -493,11 +506,30 @@ export function BarAction({
   /** A fuller name than the word ("Move 3 to Trash"). */
   ariaLabel?: string
   describedBy?: string
+  /**
+   * A verb with a tap and a hold (the reminders bar's Next period,
+   * 2026-12-04): `useSimpleLongPress`'s handlers, plus what a right-click
+   * opens. Its `onClick` replaces the plain one.
+   */
+  press?: BarPress
 } & { [key: `data-${string}`]: string | undefined }) {
   return (
     <button
       type="button"
-      onClick={onClick}
+      onClick={press ? press.onClick : onClick}
+      onPointerDown={press?.onPointerDown}
+      onPointerUp={press?.onPointerUp}
+      onPointerLeave={press?.onPointerLeave}
+      onPointerMove={press?.onPointerMove}
+      onPointerCancel={press?.onPointerCancel}
+      onContextMenu={
+        press
+          ? (e) => {
+              e.preventDefault()
+              press.onContextMenu()
+            }
+          : undefined
+      }
       disabled={disabled}
       aria-label={ariaLabel}
       aria-describedby={describedBy}

@@ -1,12 +1,15 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { CheckCheck, ClockArrowDown, FileText, Trash2 } from 'lucide-react'
 import { BarAction, SELECTION_BAR_HINT_ID, SelectionBarShell } from '@/components/SelectionBarShell'
-import { OptionMenu } from '@/components/OptionMenu'
+import {
+  NEXT_PERIOD_WORD,
+  NextPeriodMenu,
+  useNextPeriodMove,
+} from '@/components/reminders/NextPeriodMove'
 import { useDayStart } from '@/components/PreferencesProvider'
 import { movePeriodsForAll, movePeriodsToday } from '@/lib/reminder-move'
-import { formatClockTime } from '@/lib/time-utils'
 import type { TimeSlot } from '@/lib/time-slot-assign'
 
 /**
@@ -36,9 +39,11 @@ import type { TimeSlot } from '@/lib/time-slot-assign'
  *   so the surface asks first, once (`DeleteQuotasDialog`): all of it, the
  *   reminders only, or cancel. This replaced the 2026-09-25 rule that Trash
  *   was not offered while a prompt was selected.
- * - Today (the one-day move; "Later today" 2026-11-21 to 11-27, when Trent
- *   allowed earlier periods) covers both: reminders and prompts move
- *   together, to a period every one of them can go to.
+ * - Next period (the one-day move; "Later today" 2026-11-21 to 11-27, when
+ *   Trent allowed earlier periods, then "Today" to 2026-12-04) covers both:
+ *   reminders and prompts move together. A tap goes to the next period, a
+ *   hold opens the menu of every period all of them can go to (RULE
+ *   RM-MOVE-NEXT).
  */
 interface ReminderSelectionBarProps {
   selectedCount: number
@@ -69,7 +74,7 @@ export const MIXED_DETAILS_HINT = 'Details: pick only reminders or only quotas'
  * period). Not shown when none of it could move: there the disabled verb
  * says enough.
  */
-export const LATER_NONE_HINT = 'Today: no one period fits all of them'
+export const LATER_NONE_HINT = 'Next period: no one period fits all of them'
 
 export function ReminderSelectionBar({
   selectedCount,
@@ -118,12 +123,11 @@ export function ReminderSelectionBar({
         disabled={!canDetails}
         describedBy={mixed ? SELECTION_BAR_HINT_ID : undefined}
       />
-      <LaterTodayVerb
+      <NextPeriodVerb
         count={selectedCount}
         currents={currents}
         timeSlots={timeSlots}
         timezone={timezone}
-        dayStart={dayStart}
         disabled={later.length === 0}
         describedBy={laterBlocked ? SELECTION_BAR_HINT_ID : undefined}
         onPick={onMoveForToday}
@@ -140,18 +144,18 @@ export function ReminderSelectionBar({
 }
 
 /**
- * Today: a menu of the periods the whole selection can move to for today
- * (`movePeriodsForAll`: every period none of them is in, in day order), each
- * with its start time — the app's hold menu (`OptionMenu`: a sheet on a
- * phone, a dropdown at the verb on a wider screen), opened like the task
- * bars' Target and Deck. The list is worked out again when it opens.
+ * Next period (RULE RM-MOVE-NEXT, Trent 2026-12-04; "Today" before): a tap
+ * moves the whole selection to the next period, a hold or a right-click opens
+ * the menu of the periods it can go to for today (`movePeriodsForAll`: every
+ * period none of them is in, in day order), titled "Today" — the app's hold
+ * menu (`OptionMenu`: a sheet on a phone, a dropdown at the verb on a wider
+ * screen). With no later period left, the tap opens the menu.
  */
-function LaterTodayVerb({
+function NextPeriodVerb({
   count,
   currents,
   timeSlots,
   timezone,
-  dayStart,
   disabled,
   describedBy,
   onPick,
@@ -160,41 +164,30 @@ function LaterTodayVerb({
   currents: (TimeSlot | null)[]
   timeSlots: TimeSlot[]
   timezone: string
-  dayStart: string
   disabled: boolean
   describedBy?: string
   onPick: (to: TimeSlot) => void
 }) {
-  const [openedAt, setOpenedAt] = useState<Date | null>(null)
-  const periods = openedAt
-    ? movePeriodsForAll(currents, timeSlots, openedAt, timezone, dayStart)
-    : []
+  const move = useNextPeriodMove({ currents, timeSlots, timezone, onMove: onPick })
   return (
-    <OptionMenu
-      open={openedAt !== null}
-      onOpenChange={(open) => setOpenedAt(open ? new Date() : null)}
+    <NextPeriodMenu
+      menu={move.menu}
       title={count === 1 ? 'Today' : `Today · ${count}`}
-      options={periods.map((slot) => ({
-        label: slot.label,
-        option: String(slot.id),
-        icon: null,
-        caption: formatClockTime(slot.start_time),
-      }))}
-      onSelect={(option) => {
-        setOpenedAt(null)
-        const to = periods.find((slot) => String(slot.id) === option)
-        if (to) onPick(to)
-      }}
       triggerClassName="flex flex-auto"
     >
       <BarAction
         icon={<ClockArrowDown />}
-        label="Today"
-        onClick={() => setOpenedAt(new Date())}
+        label={NEXT_PERIOD_WORD}
+        press={move.press}
         disabled={disabled}
         describedBy={describedBy}
+        ariaLabel={
+          move.next
+            ? `Move to ${move.next.label} for today (hold for other periods)`
+            : 'Move for today (choose a period)'
+        }
         data-bar-later
       />
-    </OptionMenu>
+    </NextPeriodMenu>
   )
 }

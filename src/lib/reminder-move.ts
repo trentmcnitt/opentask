@@ -77,6 +77,41 @@ export function movePeriodsForAll(
   return common
 }
 
+/**
+ * RULE RM-MOVE-NEXT: "Next period" is the first period of today that opens
+ *   after now AND after the period each item is in now (the native push
+ *   checklist's "→" row, `NagChecklist.moveTarget`). On the reminders select
+ *   bar (/reminders and the dashboard's Reminders card) a TAP on Next period
+ *   moves the selection there, in one request and one Undo (RULE
+ *   RM-MOVE-COMMIT); a HOLD, or a right-click on a desktop, opens the menu of
+ *   every period it can go to, titled "Today". With no such period left today
+ *   the tap opens the menu.
+ * Why: the verb opened the menu on every tap, and the next period is the
+ *   usual pick.
+ * Ruling: Trent 2026-12-04: "If I just tap that clock with the arrow, it
+ *   should go to the next period. If I press and hold it, that would let me
+ *   choose which period it belongs in."
+ */
+export function nextPeriodForAll(
+  currents: readonly (TimeSlot | null)[],
+  slots: readonly TimeSlot[],
+  now: Date,
+  timezone: string,
+  dayStart: string,
+): TimeSlot | null {
+  const date = openTaskDayOf(now, timezone, dayStart)
+  let floor = now.getTime()
+  for (const current of currents) {
+    const own = current ? opensAt(current, date, timezone, dayStart) : null
+    if (own) floor = Math.max(floor, own.getTime())
+  }
+  for (const slot of movePeriodsForAll(currents, slots, now, timezone, dayStart)) {
+    const at = opensAt(slot, date, timezone, dayStart)
+    if (at && at.getTime() > floor) return slot
+  }
+  return null
+}
+
 /** The part of a reminder group a move touches (`ReminderGroup`'s). */
 export interface MovableGroup<
   T extends { id: number; priority?: number | null },
