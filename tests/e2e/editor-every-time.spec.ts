@@ -121,12 +121,21 @@ function weeklyDeadline(page: Page, title = 'Weekly deadline') {
   })
 }
 
-/** Open the task's Quick panel from the dashboard (desktop: a double-click on its row). */
+/**
+ * Open the task's Quick panel from the dashboard (desktop: a double-click on
+ * its row). At the row's neutral spot (`cmdClickRow`'s: 56 px in, just above
+ * its bottom edge), not its centre: what sits at the centre depends on the
+ * time of day — a target a few hours ahead draws as a wide countdown chip
+ * ("In 2h 21m · 12:00 PM") across the middle, and a double-click there opens
+ * the chip's menu, not the editor (CI, 2026-12-04, every run before noon). The
+ * title is no good either: it is a link to the task's page.
+ */
 async function openPanel(page: Page, id: number): Promise<Locator> {
   const row = page.locator(`#task-row-${id}`)
   await waitForPrefsLoaded(page, () => page.goto('/'), row)
   await row.evaluate((el) => el.scrollIntoView({ block: 'center' }))
-  await row.dblclick()
+  const box = (await row.boundingBox())!
+  await row.dblclick({ position: { x: 56, y: box.height - 6 } })
   const dialog = page.getByRole('dialog')
   await expect(dialog.locator('[data-this-one]')).toBeVisible()
   return dialog
