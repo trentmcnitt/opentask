@@ -280,7 +280,9 @@ export function promptShareable(prompt: {
  */
 export function shareText(text: string, files?: File[] | null): void {
   if (typeof navigator.share === 'function') {
-    navigator.share(files ? { files, text } : { text }).catch((err: unknown) => {
+    // The card alone where the sheet takes images (Trent, 12-04: "image only
+    // for iMessage"); the text where it doesn't. Copy gives the text.
+    navigator.share(files ? { files } : { text }).catch((err: unknown) => {
       // Closed without sharing: nothing to say. Anything else: the clipboard.
       if (err instanceof DOMException && err.name === 'AbortError') return
       copyText(text)
@@ -307,9 +309,9 @@ export function shareTask(task: ShareableTask, timezone: string): void {
 }
 
 /**
- * Share a selection: its card (`share-card.ts`, where the share sheet takes
- * images) and its text, one block per item. Everything is made inside the
- * tap, so the share sheet is still allowed to open.
+ * Share a selection: its card alone (`share-card.ts`) where the share sheet
+ * takes images, else its text (Trent, 12-04: "image only for iMessage").
+ * Everything is made inside the tap, so the share sheet may still open.
  */
 export function shareTasks(tasks: readonly ShareableTask[], timezone: string): void {
   if (tasks.length === 0) return

@@ -357,12 +357,10 @@ test('Share with three picked: one text, a block per task in the list’s order,
 
 /**
  * The card (2026-12-04, `share-card.ts`): where the share sheet takes images,
- * the share carries one PNG of the items, 1080 px wide, alongside the text.
+ * the share carries one PNG of the items, 1080 px wide, and nothing else.
  * The PNGs are saved for a look (`.tmp/screens/share-card-*.png`).
  */
-test('Share with images: the payload carries a 1080 px PNG card beside the text', async ({
-  page,
-}) => {
+test('Share with images: the payload is the 1080 px PNG card alone', async ({ page }) => {
   const note = Array.from(
     { length: 11 },
     (_, i) => `Step ${i + 1}: the spare key is under the third flowerpot by the gate.`,
@@ -435,10 +433,8 @@ test('Share with images: the payload carries a 1080 px PNG card beside the text'
       const single = await lastCard('share-card-1')
       expect(single).toHaveLength(1)
       expect(single[0]).toMatchObject({ name: 'OpenTask.png', type: 'image/png', w: 1080 })
-      // The text rides with it: the title, the deadline, all eleven steps.
-      expect(single[0].text).toContain(`${one} (Task #${ids[0]})`)
-      expect(single[0].text).toContain('> Step 1:')
-      expect(single[0].text).toContain('\n> Step 11:')
+      // The card alone: no text beside it ("image only for iMessage").
+      expect(single[0].text).toBeUndefined()
 
       await pick(ids[1])
       await pick(ids[2])
