@@ -1,12 +1,14 @@
 'use client'
 
 import { useState, type ReactNode } from 'react'
+import { ClockArrowDown } from 'lucide-react'
 import { OptionMenu } from '@/components/OptionMenu'
 import type { BarPress } from '@/components/SelectionBarShell'
 import { useDayStart } from '@/components/PreferencesProvider'
 import { useSimpleLongPress } from '@/hooks/useLongPress'
-import { movePeriodsForAll, nextPeriodForAll } from '@/lib/reminder-move'
+import { movePeriodsForAll, nextPeriodForAll, periodSweep } from '@/lib/reminder-move'
 import { formatClockTime } from '@/lib/time-utils'
+import { cn } from '@/lib/utils'
 import type { TimeSlot } from '@/lib/time-slot-assign'
 
 /**
@@ -17,7 +19,9 @@ import type { TimeSlot } from '@/lib/time-slot-assign'
  * the row buttons' (`useSimpleLongPress`, 400 ms, a move past 10 px abandons).
  *
  * Used by the reminders select bar's verb (`ReminderSelectionBar`), on
- * /reminders and the dashboard's Reminders card.
+ * /reminders and the dashboard's Reminders card, and by the period sweep
+ * (`NextPeriodSweep`, RULE RM-MOVE-SWEEP) on the card's actions line and each
+ * /reminders period header.
  */
 
 /** The button's word. */
@@ -101,5 +105,82 @@ export function NextPeriodMenu({
     >
       {children}
     </OptionMenu>
+  )
+}
+
+/**
+ * A period's Next period sweep (RULE RM-MOVE-SWEEP, `periodSweep`): every
+ * waiting reminder and prompt in `slot` to the next period for today — a tap
+ * — or to one picked from the menu — a hold or a right-click — in one
+ * request and one Undo (`onMove`). Not drawn with no later period left
+ * today. `variant`: the card's actions line (`PagerSweep`'s look, with its
+ * word) or a /reminders period header (the header sweeps' look, the word
+ * from `sm` up).
+ */
+export function NextPeriodSweep<T, P extends { considered: boolean; done: boolean }>({
+  group,
+  label,
+  timeSlots,
+  timezone,
+  onMove,
+  variant,
+  className,
+}: {
+  /** The period: its slot, its waiting reminders, its prompts. */
+  group: { slot: TimeSlot | null; reminders: readonly T[]; prompts?: readonly P[] }
+  /** The period's name, for the accessible name. */
+  label: string
+  timeSlots: readonly TimeSlot[]
+  timezone: string
+  /** Move these, for today, to `to`: one request, one Undo. */
+  onMove: (reminders: T[], prompts: P[], to: TimeSlot) => void
+  variant: 'card' | 'header'
+  className?: string
+}) {
+  const dayStart = useDayStart()
+  const sweep = periodSweep(group, timeSlots, new Date(), timezone, dayStart)
+  const move = useNextPeriodMove({
+    currents: [group.slot],
+    timeSlots,
+    timezone,
+    onMove: (to) => {
+      // What waits at the moment of the press, not of the last render.
+      const now = periodSweep(group, timeSlots, new Date(), timezone, dayStart)
+      if (now) onMove(now.reminders, now.prompts, to)
+    },
+  })
+  if (!sweep) return null
+  const count = sweep.reminders.length + sweep.prompts.length
+  const { press } = move
+  return (
+    <NextPeriodMenu menu={move.menu} title="Today" triggerClassName="inline-flex shrink-0">
+      <button
+        type="button"
+        data-next-period-sweep
+        onClick={press.onClick}
+        onPointerDown={press.onPointerDown}
+        onPointerUp={press.onPointerUp}
+        onPointerLeave={press.onPointerLeave}
+        onPointerMove={press.onPointerMove}
+        onPointerCancel={press.onPointerCancel}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          press.onContextMenu()
+        }}
+        aria-label={`Move ${count === 1 ? 'the one' : `all ${count}`} in ${label} to ${sweep.to.label} for today (hold for other periods)`}
+        title={`To ${sweep.to.label} \u00b7 hold for other periods`}
+        className={cn(
+          'touch-manipulation select-none [-webkit-touch-callout:none]',
+          variant === 'card' &&
+            'text-muted-foreground hover:bg-foreground/5 hover:text-foreground inline-flex shrink-0 items-center gap-1 rounded-lg px-1.5 py-1 text-xs font-medium transition-colors',
+          className,
+        )}
+      >
+        <ClockArrowDown className="size-3.5" strokeWidth={2.5} />
+        <span className={variant === 'header' ? 'hidden sm:inline' : undefined}>
+          {NEXT_PERIOD_WORD}
+        </span>
+      </button>
+    </NextPeriodMenu>
   )
 }

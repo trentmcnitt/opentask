@@ -14,6 +14,7 @@ import { onlyWithQueue } from '@/lib/task-segments'
 import { showToast } from '@/lib/toast'
 import { useReminders, type ReminderCreateInput } from '@/hooks/useReminders'
 import { useSelectionMode } from '@/hooks/useSelectionMode'
+import { checkAllNext } from '@/lib/check-all'
 import { useTimeSlots } from '@/hooks/useTimeSlots'
 import { useTimezone } from '@/hooks/useTimezone'
 import { useDayStart, useTaskQueue } from '@/components/PreferencesProvider'
@@ -38,6 +39,7 @@ import {
   hasConsideredRows,
   ReminderSlotGroup,
   useSlotDisclosure,
+  type SlotMove,
 } from '@/components/reminders/ReminderSlotGroup'
 import { RemindersHeadline } from '@/components/reminders/RemindersHeadline'
 import { SearchResults } from '@/components/reminders/SearchResults'
@@ -194,6 +196,13 @@ export function RemindersView({
   const router = useRouter()
   // Reminder ids and quota prompt keys (strings — see `QuotaPromptRow`).
   const selection = useSelectionMode<number | string>()
+  // Each period header's Next period (RULE RM-MOVE-SWEEP) and, selecting, Check all.
+  const slotMove: SlotMove = {
+    onMove: (reminders, prompts, to) => void moveForToday(reminders, prompts, to),
+    onCheckAll: (ids) => selection.selectAll([...checkAllNext(selection.selectedIds, ids)]),
+    timeSlots,
+    timezone,
+  }
   const { selectedIds, clear } = selection
 
   // Searching narrows what is rendered; it deliberately does NOT touch which
@@ -758,6 +767,7 @@ export function RemindersView({
                     highlightId={highlightId}
                     rowHandlers={rowHandlers}
                     onCompleteGroup={considerAll.askSlot}
+                    move={slotMove}
                     onPutBack={putBack}
                     onOpenDetail={openDetail}
                   />

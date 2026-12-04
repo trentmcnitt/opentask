@@ -19,7 +19,7 @@
  */
 import { openTaskDayOf, periodOpensAt } from '@/lib/opentask-day'
 import { byPriorityRank } from '@/lib/priority'
-import { applyPromptMoves, type PromptGroup } from '@/lib/quota-prompts'
+import { applyPromptMoves, promptWaiting, type PromptGroup } from '@/lib/quota-prompts'
 import { parseHHMM, type TimeSlot } from '@/lib/time-slot-assign'
 
 /** When `slot` opens on the OpenTask day `date`; null for an unparseable start. */
@@ -110,6 +110,33 @@ export function nextPeriodForAll(
     if (at && at.getTime() > floor) return slot
   }
   return null
+}
+
+/**
+ * RULE RM-MOVE-SWEEP: A period's "Next period" sweep — on the dashboard's
+ *   Reminders card's actions line, left of Consider all, and on each
+ *   /reminders period header — moves every reminder and quota prompt waiting
+ *   in that period to the next period (RULE RM-MOVE-NEXT's target), in one
+ *   request and one Undo (RULE RM-MOVE-COMMIT); a hold (a right-click on a
+ *   desktop) opens the period menu for them all. With no later period left
+ *   today the sweep is not shown.
+ * Why: after a period ended with leftovers, moving them meant Select, each
+ *   row, then a period; the card stays on the current period, so the
+ *   leftovers only came back once the current page was done.
+ * Ruling: Trent 2026-12-04 ("Any thoughts about moving all the items, maybe a
+ *   button or something?"), the mockup approved the same day.
+ */
+export function periodSweep<T, P extends { considered: boolean; done: boolean }>(
+  group: { slot: TimeSlot | null; reminders: readonly T[]; prompts?: readonly P[] },
+  slots: readonly TimeSlot[],
+  now: Date,
+  timezone: string,
+  dayStart: string,
+): { to: TimeSlot; reminders: T[]; prompts: P[] } | null {
+  const prompts = (group.prompts ?? []).filter(promptWaiting)
+  if (group.reminders.length + prompts.length === 0) return null
+  const to = nextPeriodForAll([group.slot], slots, now, timezone, dayStart)
+  return to ? { to, reminders: [...group.reminders], prompts } : null
 }
 
 /** The part of a reminder group a move touches (`ReminderGroup`'s). */

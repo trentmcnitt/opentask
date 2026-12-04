@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useMemo, useState } from 'react'
 import { Check, CheckCheck, FileText, Forward, Trash2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { checkAllNext } from '@/lib/check-all'
 import { BarAction, SelectionBarShell, type TitleSave } from '@/components/SelectionBarShell'
 import { DeckVerb, MoreVerb, TargetVerb } from '@/components/SelectionBarVerbs'
 import { BarHorizonControl, SelectionDetailLines } from '@/components/SelectionDetail'
@@ -241,6 +242,9 @@ export function useQueueSelectMode({
     ) : null
   return {
     on,
+    selected,
+    /** Check all / Uncheck all over `ids` (RULE SEL-CHECK-ALL). */
+    checkAll: (ids: readonly number[]) => setSelected((prev) => checkAllNext(prev, ids)),
     toggleMode: () => {
       if (on) return leave()
       setHeld(false)
@@ -270,6 +274,45 @@ export function QueueSelectToggle({ on, onToggle }: { on: boolean; onToggle: () 
     >
       Select
     </button>
+  )
+}
+
+/**
+ * The select line's count and Check all (RULE SEL-CHECK-ALL,
+ * `src/lib/check-all.ts`): "2 of 7 · Check all", "7 of 7 · Uncheck all" —
+ * beside the Select pill on both dashboard cards, in a /reminders period's
+ * header while selecting.
+ */
+export function CheckAllLine({
+  checked,
+  total,
+  all,
+  onToggle,
+}: {
+  checked: number
+  total: number
+  all: boolean
+  onToggle: () => void
+}) {
+  if (total === 0) return null
+  return (
+    <span
+      data-check-all-line
+      className="text-muted-foreground flex shrink-0 items-center gap-1 text-xs"
+    >
+      <span className="tabular-nums">
+        {checked} of {total}
+      </span>
+      <span aria-hidden>{'\u00b7'}</span>
+      <button
+        type="button"
+        onClick={onToggle}
+        data-check-all
+        className="hover:text-foreground rounded-md px-1 py-1 font-medium transition-colors"
+      >
+        {all ? 'Uncheck all' : 'Check all'}
+      </button>
+    </span>
   )
 }
 

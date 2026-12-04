@@ -33,7 +33,9 @@ import {
 import { groupConsidered, groupWaiting, promptWaiting, type QuotaPrompt } from '@/lib/quota-prompts'
 import type { QuickActionPanelChanges } from '@/components/QuickActionPanel'
 import { saveReminderDetail, saveReminderDetailMany } from '@/lib/save-reminder-detail'
-import { QueueSelectToggle } from '@/components/QueueSelect'
+import { CheckAllLine, QueueSelectToggle } from '@/components/QueueSelect'
+import { NextPeriodSweep } from '@/components/reminders/NextPeriodMove'
+import { allChecked, checkAllNext, checkedCount } from '@/lib/check-all'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
   useReminderCardSelection,
@@ -260,6 +262,70 @@ interface SlotPage {
   started: boolean
 }
 
+/**
+ * The card's actions line. At rest: Select, Next period (RULE
+ * RM-MOVE-SWEEP: the whole page to the next period, a hold for the others;
+ * none with no later period) and Consider all, while the page has something
+ * waiting. Selecting: "2 of 7 · Check all" (RULE SEL-CHECK-ALL) and the
+ * Select pill, to turn it off — the bar has the verbs, as on the Task queue
+ * card. Nothing when the page is done. The line sits in the header row on a
+ * wide card, on its own line under it on a narrow one (2026-11-27).
+ */
+function CardSweepLine({
+  select,
+  page,
+  timeSlots,
+  timezone,
+  onMove,
+  onConsiderAll,
+}: {
+  select: ReturnType<typeof useReminderCardSelectionState>
+  page: SlotPage
+  timeSlots: TimeSlot[]
+  timezone: string
+  onMove: (reminders: Task[], prompts: QuotaPrompt[], to: TimeSlot) => void
+  onConsiderAll: () => void
+}) {
+  if (select.selecting) {
+    const ids: (number | string)[] = [
+      ...page.group.reminders.map((r) => r.id),
+      ...(page.group.prompts ?? []).filter(promptWaiting).map((p) => p.prompt_key),
+    ]
+    return (
+      <>
+        <CheckAllLine
+          checked={checkedCount(select.selectedIds, ids)}
+          total={ids.length}
+          all={allChecked(select.selectedIds, ids)}
+          onToggle={() => select.selection.selectAll([...checkAllNext(select.selectedIds, ids)])}
+        />
+        <QueueSelectToggle on onToggle={select.toggleMode} />
+      </>
+    )
+  }
+  if (page.waiting === 0) return null
+  return (
+    <>
+      <span className="mr-1 flex items-center">
+        <QueueSelectToggle on={false} onToggle={select.toggleMode} />
+      </span>
+      <NextPeriodSweep
+        variant="card"
+        group={page.group}
+        label={page.label}
+        timeSlots={timeSlots}
+        timezone={timezone}
+        onMove={onMove}
+      />
+      <PagerSweep
+        kind="consider"
+        ariaLabel={`Consider all in ${page.label}`}
+        onClick={onConsiderAll}
+      />
+    </>
+  )
+}
+
 /** The slot pages: none when the day has no reminder at all. */
 function buildSlotPages(
   groups: ReminderGroup[],
@@ -439,22 +505,14 @@ export function DashboardRemindersPanel({
           // under it on a narrow one, so the header stays one line at a phone;
           // with nothing waiting the line, and Select, are gone.
           sweep={
-            select.selecting ? (
-              // Selecting: Select alone, to turn it off (the bar has the verbs),
-              // as on the Task queue card.
-              <QueueSelectToggle on onToggle={select.toggleMode} />
-            ) : page.waiting > 0 ? (
-              <>
-                <span className="mr-1 flex items-center">
-                  <QueueSelectToggle on={false} onToggle={select.toggleMode} />
-                </span>
-                <PagerSweep
-                  kind="consider"
-                  ariaLabel={`Consider all in ${page.label}`}
-                  onClick={() => void completeGroup(page.group)}
-                />
-              </>
-            ) : null
+            <CardSweepLine
+              select={select}
+              page={page}
+              timeSlots={timeSlots}
+              timezone={timezone}
+              onMove={(reminders, prompts, to) => void moveForToday(reminders, prompts, to)}
+              onConsiderAll={() => void completeGroup(page.group)}
+            />
           }
           // The gaps give way so "EARLY MORNING · 7:00 AM" stays on one line
           // at a 402 phone and the app's 119% text (Trent, 2026-10-31; the
