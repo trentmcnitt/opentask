@@ -179,9 +179,10 @@ export function wrapText(
 type Row = { h: number; place: (y: number, x0: number) => CardOp[]; gapBefore: number }
 
 /**
- * The chips of an item, the text's when line: a task's "Planned for …"
- * (blue), "Deadline …" (teal, its flag) and "Repeats …" (grey); a reminder's
- * period or a quota's count (grey). In rows that wrap.
+ * The chips of an item: a task's "Planned for …" (blue), "Deadline …" (teal,
+ * its flag) and "Repeats …" (grey), a reminder's period (grey) — the text's
+ * line 2 — and a quota's standing, "1 of 3 this week" (grey; the text's
+ * "[…]" on line 1). In rows that wrap.
  */
 function chipRows(item: ShareItem, chipFont: string, gap: number, measure: Measure): Row[] {
   const plain = (kind: 'period' | 'count', text: string | null) =>
@@ -354,18 +355,27 @@ export function layoutShareCard(
 
 /**
  * The card's words put back together in the text's own form — the items'
- * part (`shareItemsBody` in `share-task.ts`): title and tag, the chips as the
- * when line, the notes with each paragraph opened by "> ". What the tests
+ * part (`shareItemsBody` in `share-task.ts`): the title, its tag and a quota's
+ * standing ("[1 of 3 this week]", its grey chip on the card), the other chips
+ * as the when line, every note line quoted, "—" between items. What the tests
  * hold against the shared text; the footer is the app's, not the items'.
  */
 export function cardText(pages: readonly CardPage[]): string {
-  type Back = { tag: string; title: string | null; chips: string[]; notes: string | null }
+  type Back = {
+    tag: string
+    title: string | null
+    chips: string[]
+    standing: string | null
+    notes: string | null
+  }
   const items: Back[] = []
   for (const page of pages) {
     for (const op of page.ops) {
       const item = items.at(-1)
-      if (op.t === 'item') items.push({ tag: '', title: null, chips: [], notes: null })
+      if (op.t === 'item')
+        items.push({ tag: '', title: null, chips: [], standing: null, notes: null })
       else if (!item) continue
+      else if (op.t === 'chip' && op.kind === 'count') item.standing = op.text
       else if (op.t === 'chip') item.chips.push(op.text)
       else if (op.t === 'text' && op.role === 'tag') item.tag = op.text
       else if (op.t === 'text' && op.role === 'title')
@@ -375,16 +385,19 @@ export function cardText(pages: readonly CardPage[]): string {
     }
   }
   return items
-    .map((it) => {
-      const lines = (it.notes ?? '').split('\n')
-      const quoted = lines
-        .map((l, i) => (l !== '' && (i === 0 || lines[i - 1] === '') ? `> ${l}` : l))
-        .join('\n')
-      return [
-        `${it.title ?? ''} ${it.tag}`,
+    .map((it) =>
+      [
+        `${it.title ?? ''} ${it.tag}${it.standing ? ` [${it.standing}]` : ''}`,
         ...(it.chips.length > 0 ? [it.chips.join(' \u00b7 ')] : []),
-        ...(it.notes === null ? [] : [quoted]),
-      ].join('\n')
-    })
-    .join('\n\n')
+        ...(it.notes === null
+          ? []
+          : [
+              it.notes
+                .split('\n')
+                .map((l) => (l === '' ? '>' : `> ${l}`))
+                .join('\n'),
+            ]),
+      ].join('\n'),
+    )
+    .join('\n\n\u2014\n\n')
 }

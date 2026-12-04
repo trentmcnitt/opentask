@@ -12,35 +12,32 @@ import { drawShareCardFiles, shareCardFiles } from '@/lib/share-card-draw'
  * the ability to quickly attach this to a message"), and since 2026-12-04
  * several at once, a card image beside the text (`share-card.ts`), and Copy.
  *
- * THE TEXT (2026-12-04, one format for Share and Copy; the design session's
- * "Final" after Trent's reviews: title first, the note's own line breaks, and
- * say where it came from):
+ * THE TEXT (2026-12-04, one format for Share and Copy, settled with Trent):
  *
  *     Return the borrowed drill (Task #36363)
  *     Planned for Sat Dec 5, 10:00 AM · Deadline Tue Dec 8, 5:00 PM
  *     > It is in the garage, left shelf.
- *     Call first.
+ *     > Call first.
  *
- *     Practice scales (Quota #2247)
- *     3 times a week · 1 done this week
+ *     —
+ *
+ *     Practice scales (Quota #2247) [1 of 3 this week]
  *
  *     Shared from OpenTask
  *
  * - Line 1: the title as written, then "(Task #id)", "(Reminder #id)" or
  *   "(Quota #id)" — one `tasks` table, so the number is unique across the
- *   three.
+ *   three — and for a quota (or a quota prompt, with its quota's numbers)
+ *   how it stands: "[1 of 3 this week]".
  * - Line 2, only with something to say: a task's "Planned for …" (a target the
  *   user picked — not an automatic one, not the queue's "tomorrow" mark),
  *   "Deadline …" and "Repeats …" (the row's own words), each when set,
- *   joined by " · " ("Planned for", not "Target": a cold reader can take
- *   Target for the store); a reminder's period; a quota's count and how it
- *   stands ("3 times a week · 1 done this week"). Dates are absolute in the
- *   sharer's timezone ("Fri Nov 20, 5:00 PM", the year when not this year).
- * - The notes as written, their line breaks and blank lines kept, each
- *   paragraph opened with "> " (the first line, and a line after a blank
- *   one); machine lines stripped, nothing cut.
- * - One blank line between items; once at the end, after a blank line,
- *   "Shared from OpenTask".
+ *   joined by " · "; a reminder's period. Dates are absolute in the sharer's
+ *   timezone ("Fri Nov 20, 5:00 PM", the year when not this year).
+ * - The notes: every line after "> ", a blank line a bare ">", the words as
+ *   written; machine lines stripped, nothing cut.
+ * - Between items a blank line, "—" alone, a blank line; once at the end,
+ *   after a blank line, "Shared from OpenTask".
  */
 export type ShareableTask = Pick<
   Task,
@@ -69,16 +66,9 @@ const FREQ_WORD: Record<QuotaFreq, string> = {
   YEARLY: 'year',
 }
 
-/** "Once", "Twice", "3 times". */
-function timesWord(n: number): string {
-  return n === 1 ? 'Once' : n === 2 ? 'Twice' : `${n} times`
-}
-
 /**
- * A quota's count and how it stands: "3 times a week · 1 done this week",
- * "Once a day · none yet today", "Twice every 2 weeks · 1 done this period";
- * the count alone when the progress isn't known; null for a quota with no
- * period.
+ * How a quota stands, in its period: "1 of 3 this week", "0 of 1 today",
+ * "2 of 4 this period" (an interval quota); null for a quota with no period.
  */
 export function quotaShareWords(
   task: Pick<Task, 'rrule' | 'progress_target'> & { progress_current?: number | null },
@@ -86,14 +76,8 @@ export function quotaShareWords(
   const period = quotaPeriodOf(task.rrule)
   if (!period) return null
   const word = FREQ_WORD[period.freq]
-  const count =
-    period.interval > 1
-      ? `${timesWord(task.progress_target ?? 1)} every ${period.interval} ${word}s`
-      : `${timesWord(task.progress_target ?? 1)} a ${word}`
-  const current = task.progress_current
-  if (current === undefined || current === null) return count
   const span = period.interval > 1 ? 'this period' : word === 'day' ? 'today' : `this ${word}`
-  return `${count} \u00b7 ${current > 0 ? `${current} done ${span}` : `none yet ${span}`}`
+  return `${task.progress_current ?? 0} of ${task.progress_target ?? 1} ${span}`
 }
 
 /** "Fri Nov 20, 5:00 PM" in `timezone`, with the year when it is not `now`'s. */
@@ -189,21 +173,30 @@ export function whenWords(w: ShareItem['whens'][number]): string {
   return `${WHEN_LABEL[w.kind]} ${w.words}`
 }
 
-/** The when line: a task's labelled parts, a reminder's period, a quota's count; null for none. */
+/** The when line: a task's labelled parts, a reminder's period; null for none (a quota's count is on line 1). */
 export function itemWhen(item: ShareItem): string | null {
   if (item.kind === 'Reminder') return item.period
-  if (item.kind === 'Quota') return item.count
+  if (item.kind === 'Quota') return null
   if (item.whens.length === 0) return null
   return item.whens.map(whenWords).join(' \u00b7 ')
 }
 
-/** The notes as written, each paragraph opened with "> " (the first line, and one after a blank line). */
+/** The notes quoted: every line after "> ", a blank line a bare ">". */
 export function quoteNotes(notes: string): string {
-  const lines = notes.split('\n')
-  return lines
-    .map((line, i) => (line !== '' && (i === 0 || lines[i - 1] === '') ? `> ${line}` : line))
+  return notes
+    .split('\n')
+    .map((line) => (line === '' ? '>' : `> ${line}`))
     .join('\n')
 }
+
+/** Line 1: "Practice scales (Quota #2247) [1 of 3 this week]". */
+export function itemTitleLine(item: ShareItem): string {
+  const standing = item.kind === 'Quota' && item.count ? ` [${item.count}]` : ''
+  return `${item.title} ${itemTag(item)}${standing}`
+}
+
+/** Between items: a blank line, "—" alone, a blank line. */
+export const ITEM_BREAK = '\n\n\u2014\n\n'
 
 /** The closing line of every shared text. */
 export const SHARED_FROM = 'Shared from OpenTask'
@@ -214,12 +207,12 @@ export function shareItemsBody(items: readonly ShareItem[]): string {
     .map((item) => {
       const when = itemWhen(item)
       return [
-        `${item.title} ${itemTag(item)}`,
+        itemTitleLine(item),
         ...(when ? [when] : []),
         ...(item.notes ? [quoteNotes(item.notes)] : []),
       ].join('\n')
     })
-    .join('\n\n')
+    .join(ITEM_BREAK)
 }
 
 /** The text of shared items, Share's and Copy's alike (see the header). */

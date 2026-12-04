@@ -87,9 +87,9 @@ describe('the card draws exactly what the text says', () => {
     expect(pages).toHaveLength(1)
     expect(cardText(pages)).toBe(shareItemsBody(items))
     expect(shareItemsBody(items)).toBe(
-      'Synthetic gutter quote (Task #1)\nDeadline Tue Dec 8, 5:00 PM\n\n' +
-        'Synthetic lantern wick (Reminder #2)\nEvening\n> First thought.\n\n> Second thought.\n\n' +
-        'Synthetic scales (Quota #3)\n3 times a week',
+      'Synthetic gutter quote (Task #1)\nDeadline Tue Dec 8, 5:00 PM\n\n\u2014\n\n' +
+        'Synthetic lantern wick (Reminder #2)\nEvening\n> First thought.\n>\n> Second thought.\n\n\u2014\n\n' +
+        'Synthetic scales (Quota #3) [0 of 3 this week]',
     )
     // A hairline between items: two, plus the footer's.
     expect(pages[0].ops.filter((op) => op.t === 'rule')).toHaveLength(3)

@@ -339,14 +339,14 @@ test('Share with three picked: one text, a block per task in the list’s order,
         () => (window as unknown as { __shared: { text: string }[] }).__shared,
       )
       expect(shared).toHaveLength(1)
-      // Each note paragraph opened with "> "; the machine line gone; where it came from, last.
+      // Every note line quoted, ">" for the blank one; the machine line gone; "—" between items.
       const blocks = [
         `${t1} (Task #${ids[0]})`,
-        `${t2} (Task #${ids[1]})\n> Bring the receipt.\n\n> Ask about the warranty.`,
+        `${t2} (Task #${ids[1]})\n> Bring the receipt.\n>\n> Ask about the warranty.`,
         `${t3} (Task #${ids[2]})`,
       ]
       expect(shared[0].text).toBe(
-        order.map((i) => blocks[i]).join('\n\n') + '\n\nShared from OpenTask',
+        order.map((i) => blocks[i]).join('\n\n\u2014\n\n') + '\n\nShared from OpenTask',
       )
       await expect(bar).toBeVisible()
     })
@@ -438,7 +438,7 @@ test('Share with images: the payload carries a 1080 px PNG card beside the text'
       // The text rides with it: the title, the deadline, all eleven steps.
       expect(single[0].text).toContain(`${one} (Task #${ids[0]})`)
       expect(single[0].text).toContain('> Step 1:')
-      expect(single[0].text).toContain('\nStep 11:')
+      expect(single[0].text).toContain('\n> Step 11:')
 
       await pick(ids[1])
       await pick(ids[2])
@@ -488,7 +488,7 @@ test('⋯ → Copy: the very text a Share sends, to the clipboard, for two picke
       await expect(page.getByText('Copied', { exact: true })).toBeVisible()
       const blocks = [`${a} (Task #${ids[0]})\n> Left shelf.`, `${b} (Task #${ids[1]})`]
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-        order.map((i) => blocks[i]).join('\n\n') + '\n\nShared from OpenTask',
+        order.map((i) => blocks[i]).join('\n\n\u2014\n\n') + '\n\nShared from OpenTask',
       )
       await expect(bar).toBeVisible()
     })
@@ -599,7 +599,7 @@ test('Share in the editors: a reminder’s link (title and notes only), a task�
     await page.getByRole('button', { name: /^TE quota .* Open its details\.$/ }).click()
     await page.locator('[data-share-item]').click()
     expect((await shared()).at(-1)).toBe(
-      `${quotaTitle} (Quota #${quotaId})\nTwice a week \u00b7 none yet this week\n\nShared from OpenTask`,
+      `${quotaTitle} (Quota #${quotaId}) [0 of 2 this week]\n\nShared from OpenTask`,
     )
   } finally {
     await trash(page, [id, taskId, quotaId])
