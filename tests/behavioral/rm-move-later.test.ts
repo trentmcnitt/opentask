@@ -30,6 +30,7 @@ import {
   movePeriodsToday,
   moveMessage,
   nextPeriodForAll,
+  periodSweep,
 } from '@/lib/reminder-move'
 import type { TimeSlot } from '@/lib/time-slot-assign'
 import type { QuotaPrompt } from '@/lib/quota-prompts'
@@ -143,6 +144,35 @@ describe('RM-ML-06 nextPeriodForAll: the select bar’s tap (RULE RM-MOVE-NEXT)'
     expect(nextPeriodForAll([AFTERNOON], SLOTS, at(21), tz, '00:00')).toBeNull()
     expect(nextPeriodForAll([MORNING, null], SLOTS, at(10), tz, '00:00')).toBeNull()
     expect(nextPeriodForAll([], SLOTS, at(10), tz, '00:00')).toBeNull()
+  })
+})
+
+describe('RM-ML-07 periodSweep: a period’s waiting items, to the next period (RULE RM-MOVE-SWEEP)', () => {
+  const waiting = { considered: false, done: false }
+  const handled = { considered: true, done: false }
+  test('every waiting reminder and prompt, to the next period', () => {
+    const sweep = periodSweep(
+      { slot: MORNING, reminders: [{ id: 1 }, { id: 2 }], prompts: [waiting, handled] },
+      SLOTS,
+      at(10),
+      tz,
+      '00:00',
+    )
+    expect(sweep?.to.label).toBe('Midday')
+    expect(sweep?.reminders).toHaveLength(2)
+    expect(sweep?.prompts).toEqual([waiting])
+  })
+
+  test('none: nothing waiting, no later period, or Anytime', () => {
+    expect(
+      periodSweep({ slot: MORNING, reminders: [], prompts: [handled] }, SLOTS, at(10), tz, '00:00'),
+    ).toBeNull()
+    expect(
+      periodSweep({ slot: EVENING, reminders: [{ id: 1 }] }, SLOTS, at(21), tz, '00:00'),
+    ).toBeNull()
+    expect(
+      periodSweep({ slot: null, reminders: [{ id: 1 }] }, SLOTS, at(10), tz, '00:00'),
+    ).toBeNull()
   })
 })
 

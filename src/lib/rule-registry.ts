@@ -1081,6 +1081,16 @@ export const RULE_REGISTRY = {
     symbol: 'export function nextPeriodForAll',
     pins: ['tests/behavioral/rm-move-later.test.ts#RM-ML-06'],
   },
+  'RM-MOVE-SWEEP': {
+    home: 'src/lib/reminder-move.ts',
+    symbol: 'export function periodSweep',
+    pins: ['tests/behavioral/rm-move-later.test.ts#RM-ML-07'],
+  },
+  'SEL-CHECK-ALL': {
+    home: 'src/lib/check-all.ts',
+    symbol: 'export function checkAllNext',
+    pins: ['tests/behavioral/sel-check-all.test.ts#SEL-CHECK-ALL'],
+  },
   'RM-MOVE-COMMIT': {
     home: 'src/core/tasks/reminder-move.ts',
     symbol: 'dismissNotificationsForTasks(userId, ids)',

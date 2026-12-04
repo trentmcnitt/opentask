@@ -12,6 +12,10 @@ import type { ReminderGroup } from '@/hooks/useReminders'
 import { ConsideredPromptRow } from '@/components/QuotaPromptRow'
 import { ReminderRow, type ReminderRowHandlers } from '@/components/reminders/ReminderRow'
 import type { Task } from '@/types'
+import type { TimeSlot } from '@/lib/time-slot-assign'
+import { NextPeriodSweep } from '@/components/reminders/NextPeriodMove'
+import { CheckAllLine } from '@/components/QueueSelect'
+import { allChecked, checkedCount } from '@/lib/check-all'
 import { retapStopAttrs } from '@/lib/retap-walk'
 
 /** A section's header sweep: a slot's "Considered all", a task segment's "Defer all". */
@@ -166,6 +170,7 @@ export function ReminderSlotGroup({
   highlightId,
   rowHandlers,
   onCompleteGroup,
+  move,
   onPutBack,
   onOpenDetail,
 }: {
@@ -191,6 +196,8 @@ export function ReminderSlotGroup({
   highlightId: number | null
   rowHandlers: ReminderRowHandlers
   onCompleteGroup: (group: ReminderGroup) => void
+  /** The header's Next period sweep and, selecting, its Check all (`SlotMove`). */
+  move?: SlotMove
   onPutBack: (task: Task) => void
   /** Open one considered thought in the editor — see `ConsideredDisclosure`. */
   onOpenDetail: (task: Task) => void
@@ -253,15 +260,15 @@ export function ReminderSlotGroup({
           </button>
         )}
         {open && count > 0 && !locked && (
-          <button
-            type="button"
-            onClick={() => onCompleteGroup(group)}
-            aria-label={`Consider all ${count} in ${label}`}
-            className={SLOT_SWEEP_CLASS}
-          >
-            <CheckCheck className="size-3.5" strokeWidth={2.5} />
-            <span className="hidden sm:inline">Consider all</span>
-          </button>
+          <SlotHeaderSweeps
+            group={group}
+            label={label}
+            count={count}
+            move={move}
+            selecting={isSelectionMode}
+            selectedIds={selectedIds}
+            onCompleteGroup={onCompleteGroup}
+          />
         )}
       </div>
 
@@ -346,6 +353,83 @@ function SlotPromptList({
     >
       {waiting.map((prompt) => renderPrompt(prompt))}
     </ul>
+  )
+}
+
+/**
+ * A /reminders period header's sweep and its selection (2026-12-04): the
+ * period's Next period (RULE RM-MOVE-SWEEP) and Check all's picks (RULE
+ * SEL-CHECK-ALL).
+ */
+export interface SlotMove {
+  onMove: (reminders: Task[], prompts: QuotaPrompt[], to: TimeSlot) => void
+  /** Check all / Uncheck all over the period's waiting rows (`checkAllNext`). */
+  onCheckAll: (ids: (number | string)[]) => void
+  timeSlots: readonly TimeSlot[]
+  timezone: string
+}
+
+/**
+ * A period header's sweeps while something waits: Next period (the period's
+ * waiting items to the next period, a hold for the others; none with no
+ * later period) and Consider all, icon-only below `sm`. While selecting:
+ * "2 of 7 · Check all" for this period instead (the bar has the verbs).
+ */
+function SlotHeaderSweeps({
+  group,
+  label,
+  count,
+  move,
+  selecting,
+  selectedIds,
+  onCompleteGroup,
+}: {
+  group: ReminderGroup
+  label: string
+  count: number
+  move?: SlotMove
+  selecting: boolean
+  selectedIds: Set<number | string>
+  onCompleteGroup: (group: ReminderGroup) => void
+}) {
+  if (selecting) {
+    if (!move) return null
+    const ids: (number | string)[] = [
+      ...group.reminders.map((r) => r.id),
+      ...group.prompts.filter(promptWaiting).map((p) => p.prompt_key),
+    ]
+    return (
+      <CheckAllLine
+        checked={checkedCount(selectedIds, ids)}
+        total={ids.length}
+        all={allChecked(selectedIds, ids)}
+        onToggle={() => move.onCheckAll(ids)}
+      />
+    )
+  }
+  return (
+    <>
+      {move && (
+        <NextPeriodSweep
+          variant="header"
+          group={group}
+          label={label}
+          timeSlots={move.timeSlots}
+          timezone={move.timezone}
+          onMove={move.onMove}
+          className={SLOT_SWEEP_CLASS}
+        />
+      )}
+      <button
+        type="button"
+        onClick={() => onCompleteGroup(group)}
+        aria-label={`Consider all ${count} in ${label}`}
+        className={SLOT_SWEEP_CLASS}
+      >
+        <CheckCheck className="size-3.5" strokeWidth={2.5} />
+        <span className="hidden sm:inline">Consider all</span>
+      </button>
+    </>
   )
 }
 

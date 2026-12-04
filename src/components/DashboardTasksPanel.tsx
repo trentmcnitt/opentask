@@ -43,12 +43,14 @@ import {
   QueueSelectEnterContext,
   QueueSelectModifierContext,
   QueueSelectToggle,
+  CheckAllLine,
   useQueueSelectMode,
 } from '@/components/QueueSelect'
 import { toConsider, type SegmentView, type TaskSegmentActions } from '@/hooks/useTaskSegments'
 import { TASK_QUEUE_TITLE } from '@/lib/task-model-words'
 import { useDayStart, useTaskQueue } from '@/components/PreferencesProvider'
 import { onlyWithQueue } from '@/lib/task-segments'
+import { allChecked, checkedCount } from '@/lib/check-all'
 import {
   TASKS_PANEL_PARAM,
   tasksPanelLinkIndex,
@@ -186,6 +188,8 @@ export function DashboardTasksPanel({
   // "Considered all" yet, so nothing appears or vanishes when they land.
   const queueOn = onlyWithQueue(segment.horizon) || (queue.loaded && queue.enabled)
   const offersConsider = queueOn && toConsider(segment).length > 0
+  // Check all's rows (RULE SEL-CHECK-ALL): the page's waiting rows.
+  const selectableIds = segment.rows.filter((r) => r.state === 'waiting').map((r) => r.task.id)
   return (
     <section
       ref={sectionRef}
@@ -229,6 +233,9 @@ export function DashboardTasksPanel({
             <QueueActionsLine
               selecting={select.on}
               onToggleSelect={select.toggleMode}
+              selectable={selectableIds}
+              selected={select.selected}
+              onCheckAll={() => select.checkAll(selectableIds)}
               waiting={page.waiting}
               label={page.label}
               offersConsider={offersConsider}
@@ -389,6 +396,9 @@ function TaskPageBody({
 function QueueActionsLine({
   selecting,
   onToggleSelect,
+  selectable,
+  selected,
+  onCheckAll,
   waiting,
   label,
   offersConsider,
@@ -398,6 +408,10 @@ function QueueActionsLine({
 }: {
   selecting: boolean
   onToggleSelect: () => void
+  /** The page's selectable rows, and the picks (Check all, RULE SEL-CHECK-ALL). */
+  selectable: readonly number[]
+  selected: ReadonlySet<number>
+  onCheckAll: () => void
   waiting: number
   label: string
   offersConsider: boolean
@@ -405,7 +419,18 @@ function QueueActionsLine({
   onConsiderAll: () => void
   onDeferAll: () => void
 }) {
-  if (selecting) return <QueueSelectToggle on onToggle={onToggleSelect} />
+  if (selecting)
+    return (
+      <>
+        <CheckAllLine
+          checked={checkedCount(selected, selectable)}
+          total={selectable.length}
+          all={allChecked(selected, selectable)}
+          onToggle={onCheckAll}
+        />
+        <QueueSelectToggle on onToggle={onToggleSelect} />
+      </>
+    )
   if (waiting === 0 || !(offersConsider || offersDefer)) return null
   return (
     <>

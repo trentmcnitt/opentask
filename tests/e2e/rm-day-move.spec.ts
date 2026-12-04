@@ -487,3 +487,115 @@ test.describe('Next period', () => {
     }
   })
 })
+
+/**
+ * THE PERIOD SWEEP AND CHECK ALL (RULE RM-MOVE-SWEEP, RULE SEL-CHECK-ALL;
+ * Trent, 2026-12-04): the Reminders card's actions line and each /reminders
+ * period header have Next period (the whole period, at 10:00 Morning → Midday;
+ * one Undo puts it back), and while selecting "N of M · Check all". Each move
+ * is undone, so the seeded user's own Morning items end where they began.
+ */
+test.describe('The period sweep and Check all', () => {
+  test.use({ viewport: { width: 390, height: 844 } })
+
+  test('the card: Next period moves the whole Morning page to Midday; one Undo puts it back', async ({
+    page,
+  }) => {
+    const ids: number[] = []
+    try {
+      const s = await slots(page)
+      const a = await morningReminder(page, uniqueTitle('Air the spare room'))
+      ids.push(a)
+      const before = (await groups(page)).find((g) => g.slot?.id === s.Morning.id)!
+      const moving =
+        before.reminders.length + before.prompts.filter((p) => !p.considered && !p.done).length
+      await page.goto('/')
+      await pageTo(page, s.Morning.id)
+      const sweep = panel(page).locator('[data-next-period-sweep]:visible')
+      await expect(sweep).toHaveText('Next period')
+      await sweep.click()
+      const t = toast(
+        page,
+        moving === 1 ? /^Moved “.*” to Midday for today/ : `Moved ${moving} to Midday for today`,
+      )
+      await expect(t).toBeVisible()
+      await expect.poll(() => periodOf(page, a)).toBe('Midday')
+      const after = (await groups(page)).find((g) => g.slot?.id === s.Morning.id)!
+      expect(after.reminders).toHaveLength(0)
+
+      await t.getByRole('button', { name: 'Undo' }).click()
+      await expect.poll(() => periodOf(page, a)).toBe('Morning')
+      await expect
+        .poll(
+          async () =>
+            (await groups(page)).find((g) => g.slot?.id === s.Morning.id)!.reminders.length,
+        )
+        .toBe(before.reminders.length)
+    } finally {
+      await trash(page, ids)
+    }
+  })
+
+  test('the card: Select, then Check all picks the page; Uncheck all none', async ({ page }) => {
+    const ids: number[] = []
+    try {
+      const s = await slots(page)
+      ids.push(await morningReminder(page, uniqueTitle('Wipe the hob')))
+      const g = (await groups(page)).find((x) => x.slot?.id === s.Morning.id)!
+      const n = g.reminders.length + g.prompts.filter((p) => !p.considered && !p.done).length
+      await page.goto('/')
+      await pageTo(page, s.Morning.id)
+      await panel(page).locator('[data-queue-select-toggle]:visible').click()
+      const line = panel(page).locator('[data-check-all-line]:visible')
+      await expect(line).toHaveText(`0 of ${n}·Check all`)
+      await line.getByRole('button', { name: 'Check all' }).click()
+      await expect(page.locator('[data-selection-sheet]')).toContainText(`${n} selected`)
+      await expect(line).toHaveText(`${n} of ${n}·Uncheck all`)
+      await line.getByRole('button', { name: 'Uncheck all' }).click()
+      await expect(page.locator('[data-selection-sheet]')).toHaveCount(0)
+      await expect(line).toHaveText(`0 of ${n}·Check all`)
+    } finally {
+      await trash(page, ids)
+    }
+  })
+
+  test('/reminders: a period header has the sweep (none on the day’s last), and Check all while selecting', async ({
+    page,
+  }) => {
+    const ids: number[] = []
+    try {
+      const s = await slots(page)
+      const a = await morningReminder(page, uniqueTitle('Fill the bird bath'))
+      ids.push(a, await morningReminder(page, uniqueTitle('Sweep the step')))
+      await page.goto('/reminders')
+      const morning = page.locator(`[data-slot-key="${s.Morning.id}"]`)
+      await expect(morning.locator('[data-next-period-sweep]:visible')).toHaveAccessibleName(
+        /^Move (all \d+|the one) in Morning to Midday for today/,
+      )
+      // A right-click opens the menu for the whole period, and moves nothing.
+      await morning.locator('[data-next-period-sweep]:visible').click({ button: 'right' })
+      await expect(page.getByRole('dialog', { name: 'Today' })).toBeVisible()
+      await page.keyboard.press('Escape')
+      expect(await periodOf(page, a)).toBe('Morning')
+      await expect(
+        page.locator(`[data-slot-key="${s.Evening.id}"] [data-next-period-sweep]`),
+      ).toHaveCount(0)
+
+      // Selecting: the header says "1 of N · Check all", and Check all takes the period.
+      await page.goto('/reminders')
+      const row = morning.locator(`li[data-reminder-id="${a}"]`)
+      await expect(row).toBeVisible()
+      await row.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+      await holdUntil(row, () => expect(row).toHaveAttribute('aria-selected', 'true'))
+      const line = morning.locator('[data-check-all-line]:visible')
+      await expect(line).toContainText('Check all')
+      await line.getByRole('button', { name: 'Check all' }).click()
+      await expect(line).toContainText('Uncheck all')
+      const n = (await line.innerText()).match(/^(\d+) of (\d+)/)!
+      expect(n[1]).toBe(n[2])
+      await expect(page.locator('[data-selection-sheet]')).toContainText(`${n[1]} selected`)
+    } finally {
+      await trash(page, ids)
+    }
+  })
+})
