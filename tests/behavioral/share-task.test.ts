@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import {
+  type ShareableTask,
   promptShareable,
   quotaShareWords,
   shareMoment,
@@ -26,39 +27,44 @@ const task = (over: Partial<Parameters<typeof taskShareText>[0]> = {}) => ({
   ...over,
 })
 
+const FROM = '\n\nShared from OpenTask'
+
 describe('taskShareText (the format, 2026-12-04: one for Share and Copy)', () => {
-  test('SH-01: a bare task is its kind, number and title', () => {
+  test('SH-01: a bare task is its title and tag, then where it came from', () => {
     expect(taskShareText(task({ id: 36363 }), TZ, NOW)).toBe(
-      'Task #36363 \u2014 Synthetic fern voucher',
+      'Synthetic fern voucher (Task #36363)' + FROM,
     )
   })
 
-  test('SH-02: the when line: target then deadline, labelled, " · "; notes quoted', () => {
+  test('SH-02: the when line — Planned for, Deadline, Repeats — then the notes, one ">" a paragraph', () => {
     const text = taskShareText(
       task({
         id: 36363,
         deadline_at: '2026-11-20T23:00:00Z',
         due_at: '2026-11-19T15:30:00Z',
+        rrule: 'FREQ=WEEKLY;BYDAY=FR',
+        anchor_time: '17:00',
         notes: 'Ask about the teal one.\nSecond line.',
       }),
       TZ,
       NOW,
     )
     expect(text).toBe(
-      'Task #36363 \u2014 Synthetic fern voucher\n' +
-        'Target Thu Nov 19, 9:30 AM \u00b7 Deadline Fri Nov 20, 5:00 PM\n' +
-        '> Ask about the teal one.\n> Second line.',
+      'Synthetic fern voucher (Task #36363)\n' +
+        'Planned for Thu Nov 19, 9:30 AM \u00b7 Deadline Fri Nov 20, 5:00 PM \u00b7 Repeats Fridays at 5:00 PM\n' +
+        '> Ask about the teal one.\nSecond line.' +
+        FROM,
     )
   })
 
   test('SH-03: an automatic target and the queue mark are not the user’s: no when line', () => {
     const auto = task({ id: 1, due_at: '2026-11-19T15:00:00Z', target_auto: true })
     const marked = task({ id: 1, due_at: '2026-11-19T15:00:00Z', queue_mark: true })
-    expect(taskShareText(auto, TZ, NOW)).toBe('Task #1 \u2014 Synthetic fern voucher')
-    expect(taskShareText(marked, TZ, NOW)).toBe('Task #1 \u2014 Synthetic fern voucher')
+    expect(taskShareText(auto, TZ, NOW)).toBe('Synthetic fern voucher (Task #1)' + FROM)
+    expect(taskShareText(marked, TZ, NOW)).toBe('Synthetic fern voucher (Task #1)' + FROM)
   })
 
-  test('SH-04: a reminder: its period as the when, never its time as a target', () => {
+  test('SH-04: a reminder: its period as the when, never its time as a plan', () => {
     const text = taskShareText(
       task({
         id: 604,
@@ -70,22 +76,27 @@ describe('taskShareText (the format, 2026-12-04: one for Share and Copy)', () =>
       TZ,
       NOW,
     )
-    expect(text).toBe('Reminder #604 \u2014 Synthetic fern voucher\nMorning\n> Bring the lantern.')
-    // Where the surface doesn't know the period, no when line.
+    expect(text).toBe(
+      'Synthetic fern voucher (Reminder #604)\nMorning\n> Bring the lantern.' + FROM,
+    )
     expect(taskShareText(task({ id: 604, is_reminder: true }), TZ, NOW)).toBe(
-      'Reminder #604 \u2014 Synthetic fern voucher',
+      'Synthetic fern voucher (Reminder #604)' + FROM,
     )
   })
 
-  test('SH-05: a quota says its count and period', () => {
-    const quota = task({ id: 2247, is_tracked: true, progress_target: 2, rrule: 'FREQ=WEEKLY' })
-    expect(taskShareText(quota, TZ, NOW)).toBe(
-      'Quota #2247 \u2014 Synthetic fern voucher\n2 a week',
+  test('SH-05: a quota: its count in words and how it stands', () => {
+    const quota = (over: Partial<ShareableTask>) =>
+      taskShareText(task({ id: 2247, is_tracked: true, ...over }), TZ, NOW)
+    expect(quota({ progress_target: 3, rrule: 'FREQ=WEEKLY', progress_current: 1 })).toBe(
+      'Synthetic fern voucher (Quota #2247)\n3 times a week \u00b7 1 done this week' + FROM,
     )
-    expect(quotaShareWords({ progress_target: 1, rrule: 'FREQ=WEEKLY;INTERVAL=2' })).toBe(
-      '1 every 2 weeks',
+    expect(quota({ progress_target: 1, rrule: 'FREQ=DAILY', progress_current: 0 })).toBe(
+      'Synthetic fern voucher (Quota #2247)\nOnce a day \u00b7 none yet today' + FROM,
     )
-    expect(quotaShareWords({ progress_target: 3, rrule: 'FREQ=DAILY' })).toBe('3 a day')
+    expect(
+      quotaShareWords({ progress_target: 2, rrule: 'FREQ=WEEKLY;INTERVAL=2', progress_current: 1 }),
+    ).toBe('Twice every 2 weeks \u00b7 1 done this period')
+    expect(quotaShareWords({ progress_target: 3, rrule: 'FREQ=MONTHLY' })).toBe('3 times a month')
   })
 
   test('SH-06: another year’s date carries its year', () => {
@@ -98,22 +109,23 @@ describe('taskShareText (the format, 2026-12-04: one for Share and Copy)', () =>
       TZ,
       NOW,
     )
-    expect(text).toBe('Task #9 \u2014 Synthetic fern voucher')
+    expect(text).toBe('Synthetic fern voucher (Task #9)' + FROM)
   })
 
-  test('SH-08: the awkward cases — a colon in the title, a note opening with a date, paragraphs', () => {
+  test('SH-08: the awkward cases — a colon in the title, a dated first line, two paragraphs, a typed "> "', () => {
     const text = taskShareText(
       task({
         id: 77,
         title: 'Pixel checks: battery, enroll',
-        notes: 'Dec 3: ordered the case.\n\nSecond paragraph.\n\n\nThird, after a run of blanks.',
+        notes: 'Dec 3: ordered the case.\nIt ships Friday.\n\n> as they wrote it\nlast line',
       }),
       TZ,
       NOW,
     )
     expect(text).toBe(
-      'Task #77 \u2014 Pixel checks: battery, enroll\n' +
-        '> Dec 3: ordered the case.\n>\n> Second paragraph.\n>\n> Third, after a run of blanks.',
+      'Pixel checks: battery, enroll (Task #77)\n' +
+        '> Dec 3: ordered the case.\nIt ships Friday.\n\n> > as they wrote it\nlast line' +
+        FROM,
     )
   })
 })
@@ -170,7 +182,7 @@ describe('stripMachineLines', () => {
 })
 
 describe('tasksShareText (several at once, 2026-12-04)', () => {
-  test('SH-M1: items one after another, one unmarked blank line between', () => {
+  test('SH-M1: items one after another, one blank line between, "Shared from OpenTask" once at the end', () => {
     const text = tasksShareText(
       [
         task({
@@ -190,6 +202,7 @@ describe('tasksShareText (several at once, 2026-12-04)', () => {
         promptShareable({
           task_id: 2247,
           title: 'Practice scales',
+          current: 1,
           target: 3,
           period: 'WEEKLY',
           period_interval: 1,
@@ -200,17 +213,19 @@ describe('tasksShareText (several at once, 2026-12-04)', () => {
     )
     expect(text).toBe(
       [
-        'Task #36363 \u2014 Return the borrowed drill',
-        'Target Sat Dec 5, 10:00 AM \u00b7 Deadline Tue Dec 8, 5:00 PM',
+        'Return the borrowed drill (Task #36363)',
+        'Planned for Sat Dec 5, 10:00 AM \u00b7 Deadline Tue Dec 8, 5:00 PM',
         '> It is in the garage, left shelf.',
-        '> Call first.',
+        'Call first.',
         '',
-        'Reminder #604 \u2014 Backpack/Ruck?',
+        'Backpack/Ruck? (Reminder #604)',
         'Morning',
         '> Take the big one if it rains.',
         '',
-        'Quota #2247 \u2014 Practice scales',
-        '3 a week',
+        'Practice scales (Quota #2247)',
+        '3 times a week \u00b7 1 done this week',
+        '',
+        'Shared from OpenTask',
       ].join('\n'),
     )
   })
@@ -219,10 +234,13 @@ describe('tasksShareText (several at once, 2026-12-04)', () => {
     const p = promptShareable({
       task_id: 8,
       title: 'Synthetic tune-up',
+      current: 0,
       target: 1,
       period: 'WEEKLY',
       period_interval: 2,
     })
-    expect(tasksShareText([p], TZ, NOW)).toBe('Quota #8 \u2014 Synthetic tune-up\n1 every 2 weeks')
+    expect(tasksShareText([p], TZ, NOW)).toBe(
+      'Synthetic tune-up (Quota #8)\nOnce every 2 weeks \u00b7 none yet this period' + FROM,
+    )
   })
 })

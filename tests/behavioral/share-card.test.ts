@@ -9,7 +9,7 @@ import {
   type CardOp,
   type Measure,
 } from '@/lib/share-card'
-import { shareItem, shareItemsText, type ShareableTask } from '@/lib/share-task'
+import { shareItem, shareItemsBody, type ShareableTask } from '@/lib/share-task'
 
 /**
  * The shared-task card's layout (`src/lib/share-card.ts`), tested on its
@@ -59,7 +59,7 @@ describe('the card draws exactly what the text says', () => {
     ])
     const pages = layoutShareCard(items, measure, 'Inter')
     expect(pages).toHaveLength(1)
-    expect(cardText(pages)).toBe(shareItemsText(items))
+    expect(cardText(pages)).toBe(shareItemsBody(items))
     // The note wraps: more drawn lines than source lines, none of them past the card.
     const noteLines = pages[0].ops.filter((op) => op.t === 'text' && op.font.includes('14px'))
     expect(noteLines.length).toBeGreaterThan(16)
@@ -85,11 +85,11 @@ describe('the card draws exactly what the text says', () => {
     ])
     const pages = layoutShareCard(items, measure, 'Inter')
     expect(pages).toHaveLength(1)
-    expect(cardText(pages)).toBe(shareItemsText(items))
-    expect(shareItemsText(items)).toBe(
-      'Task #1 \u2014 Synthetic gutter quote\nDeadline Tue Dec 8, 5:00 PM\n\n' +
-        'Reminder #2 \u2014 Synthetic lantern wick\nEvening\n> First thought.\n>\n> Second thought.\n\n' +
-        'Quota #3 \u2014 Synthetic scales\n3 a week',
+    expect(cardText(pages)).toBe(shareItemsBody(items))
+    expect(shareItemsBody(items)).toBe(
+      'Synthetic gutter quote (Task #1)\nDeadline Tue Dec 8, 5:00 PM\n\n' +
+        'Synthetic lantern wick (Reminder #2)\nEvening\n> First thought.\n\n> Second thought.\n\n' +
+        'Synthetic scales (Quota #3)\n3 times a week',
     )
     // A hairline between items: two, plus the footer's.
     expect(pages[0].ops.filter((op) => op.t === 'rule')).toHaveLength(3)
@@ -100,7 +100,7 @@ describe('the card draws exactly what the text says', () => {
     const word = 'https://example.test/' + 'a'.repeat(120)
     const items = itemsOf([task({ id: 5, notes: `See ${word} for the form.` })])
     const pages = layoutShareCard(items, measure, 'Inter')
-    expect(cardText(pages)).toBe(shareItemsText(items))
+    expect(cardText(pages)).toBe(shareItemsBody(items))
     const widest = Math.max(
       ...pages[0].ops.flatMap((op) => (op.t === 'text' ? [measure(op.text, op.font)] : [])),
     )
@@ -117,7 +117,7 @@ describe('too tall for one image', () => {
     const pages = layoutShareCard(items, measure, 'Inter')
     expect(pages.length).toBeGreaterThan(1)
     for (const page of pages) expect(page.height * SCALE).toBeLessThanOrEqual(MAX_PAGE_PX)
-    expect(cardText(pages)).toBe(shareItemsText(items))
+    expect(cardText(pages)).toBe(shareItemsBody(items))
     // Every card has its own footer.
     for (const page of pages) expect(texts(page.ops).at(-1)).toBe('OpenTask')
   })

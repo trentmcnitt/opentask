@@ -28,7 +28,7 @@ export interface ShareItem {
   id: number | null
   title: string
   /** A task's picked target, then its deadline ("Tue Dec 8, 5:00 PM"). */
-  whens: { kind: 'deadline' | 'target'; words: string }[]
+  whens: { kind: 'target' | 'deadline' | 'repeat'; words: string }[]
   /** A reminder's period today ("Morning"), where known. */
   period: string | null
   /** A quota's count: "3 a week". */
@@ -37,13 +37,17 @@ export interface ShareItem {
   notes: string
 }
 
-/** The text's first line before the title: "Task #36363". */
-function heading(item: Pick<ShareItem, 'kind' | 'id'>): string {
-  return item.id === null ? item.kind : `${item.kind} #${item.id}`
+/** The tag after the title in the text, under it on the card: "(Task #36363)". */
+function tag(item: Pick<ShareItem, 'kind' | 'id'>): string {
+  return item.id === null ? `(${item.kind})` : `(${item.kind} #${item.id})`
 }
 
 /** The words before a when in the text ("Deadline Tue Dec 8, 5:00 PM"). */
-export const WHEN_LABEL = { deadline: 'Deadline', target: 'Target' } as const
+export const WHEN_LABEL = {
+  target: 'Planned for',
+  deadline: 'Deadline',
+  repeat: 'Repeats',
+} as const
 
 /** The card's width in CSS px; drawn at `SCALE` (1080 px). */
 export const CARD_WIDTH = 360
@@ -62,9 +66,10 @@ export const CARD_COLORS = {
   deadline: { text: '#0f766e', fill: 'rgba(13, 148, 136, 0.1)' },
   count: { text: '#525252', fill: 'rgba(115, 115, 115, 0.1)' },
   period: { text: '#525252', fill: 'rgba(115, 115, 115, 0.1)' },
+  repeat: { text: '#525252', fill: 'rgba(115, 115, 115, 0.1)' },
 } as const
 
-type ChipKind = 'deadline' | 'target' | 'period' | 'count'
+type ChipKind = 'target' | 'deadline' | 'repeat' | 'period' | 'count'
 
 const MARGIN = 14
 const PAD_X = 18
@@ -77,8 +82,8 @@ const FOOTER = { gap: 14, pad: 10, mark: 16, markGap: 6, size: 12 }
 /** One item alone reads larger than one of several (the mockups). */
 function typeScale(single: boolean) {
   return single
-    ? { title: 19, titleLine: 1.3, note: 14, noteLine: 1.4, gap: 8, between: 12, eyebrow: 11.5 }
-    : { title: 16, titleLine: 1.3, note: 13.5, noteLine: 1.35, gap: 6, between: 12, eyebrow: 11 }
+    ? { title: 19, titleLine: 1.3, note: 14, noteLine: 1.4, gap: 8, between: 12, tag: 12 }
+    : { title: 16, titleLine: 1.3, note: 13.5, noteLine: 1.35, gap: 6, between: 12, tag: 11.5 }
 }
 
 export type Measure = (text: string, font: string) => number
@@ -94,7 +99,7 @@ export type CardOp =
       font: string
       color: string
       /** What the line is: an item's kind and number, its title, its notes, or the footer. */
-      role: 'eyebrow' | 'title' | 'note' | 'footer'
+      role: 'tag' | 'title' | 'note' | 'footer'
       /** What joins this line to the one before it in the text: a paragraph break, a wrap at a space, or a word broken. */
       join: '\n' | ' ' | ''
     }
@@ -173,19 +178,26 @@ export function wrapText(
 /** A slice of the card: its height, the gap above it, and its ops once placed. */
 type Row = { h: number; place: (y: number, x0: number) => CardOp[]; gapBefore: number }
 
-/** The chips of an item: a task's target and deadline, a reminder's period or a quota's count, in rows that wrap. */
+/**
+ * The chips of an item, the text's when line: a task's "Planned for …"
+ * (blue), "Deadline …" (teal, its flag) and "Repeats …" (grey); a reminder's
+ * period or a quota's count (grey). In rows that wrap.
+ */
 function chipRows(item: ShareItem, chipFont: string, gap: number, measure: Measure): Row[] {
   const plain = (kind: 'period' | 'count', text: string | null) =>
     text ? [{ kind, text, w: measure(text, chipFont) + 2 * CHIP.padX }] : []
   const chips: { kind: ChipKind; text: string; w: number }[] = [
-    ...item.whens.map((w) => ({
-      kind: w.kind,
-      text: w.words,
-      w:
-        measure(w.words, chipFont) +
-        2 * CHIP.padX +
-        (w.kind === 'deadline' ? CHIP.flag + CHIP.flagGap : 0),
-    })),
+    ...item.whens.map((w) => {
+      const text = `${WHEN_LABEL[w.kind]} ${w.words}`
+      return {
+        kind: w.kind,
+        text,
+        w:
+          measure(text, chipFont) +
+          2 * CHIP.padX +
+          (w.kind === 'deadline' ? CHIP.flag + CHIP.flagGap : 0),
+      }
+    }),
     ...plain('period', item.kind === 'Reminder' ? item.period : null),
     ...plain('count', item.kind === 'Quota' ? item.count : null),
   ]
@@ -224,19 +236,19 @@ function chipRows(item: ShareItem, chipFont: string, gap: number, measure: Measu
   }))
 }
 
-/** Every item as rows, in order: a hairline between items, its kind and number, title, chips, notes. */
+/** Every item as rows, in order: a hairline between items, title, its tag, chips, notes. */
 function itemRows(items: readonly ShareItem[], measure: Measure, family: string): Row[] {
   const s = typeScale(items.length === 1)
   const titleFont = font(600, s.title, family)
   const noteFont = font(400, s.note, family)
   const chipFont = font(600, CHIP.size, family)
-  const eyebrowFont = font(600, s.eyebrow, family)
+  const tagFont = font(500, s.tag, family)
   const line =
     (
       text: { text: string; join: '\n' | ' ' | '' },
       f: string,
       color: string,
-      role: 'eyebrow' | 'title' | 'note',
+      role: 'tag' | 'title' | 'note',
     ) =>
     (y: number, x0: number): CardOp[] => [
       { t: 'text', text: text.text, x: x0, y, font: f, color, role, join: text.join },
@@ -251,12 +263,6 @@ function itemRows(items: readonly ShareItem[], measure: Measure, family: string)
           ? [{ t: 'item' }]
           : [{ t: 'item' }, { t: 'rule', x: x0, y: y + s.between, w: INNER }],
     })
-    // Its kind and number, small and quiet, above the title (the text's line 1).
-    rows.push({
-      h: s.eyebrow * 1.4,
-      gapBefore: 0,
-      place: line({ text: heading(item), join: '\n' }, eyebrowFont, CARD_COLORS.muted, 'eyebrow'),
-    })
     for (const t of wrapText(item.title, INNER, titleFont, measure)) {
       rows.push({
         h: s.title * s.titleLine,
@@ -264,6 +270,12 @@ function itemRows(items: readonly ShareItem[], measure: Measure, family: string)
         place: line(t, titleFont, CARD_COLORS.foreground, 'title'),
       })
     }
+    // Its kind and number, small and quiet, under the title: "(Task #36363)".
+    rows.push({
+      h: s.tag * 1.4,
+      gapBefore: 2,
+      place: line({ text: tag(item), join: '\n' }, tagFont, CARD_COLORS.muted, 'tag'),
+    })
     rows.push(...chipRows(item, chipFont, s.gap, measure))
     // The notes, whole.
     if (item.notes) {
@@ -341,26 +353,21 @@ export function layoutShareCard(
 }
 
 /**
- * The card's words put back together in the text's own form
- * (`shareItemsText` in `share-task.ts`): its kind and number, its title, its
- * chips as the when line, its notes quoted. What the tests hold against the
- * shared text; the footer is the app's, not the items', so it is left out.
+ * The card's words put back together in the text's own form — the items'
+ * part (`shareItemsBody` in `share-task.ts`): title and tag, the chips as the
+ * when line, the notes with each paragraph opened by "> ". What the tests
+ * hold against the shared text; the footer is the app's, not the items'.
  */
 export function cardText(pages: readonly CardPage[]): string {
-  type Back = { heading: string; title: string | null; chips: string[]; notes: string | null }
+  type Back = { tag: string; title: string | null; chips: string[]; notes: string | null }
   const items: Back[] = []
   for (const page of pages) {
     for (const op of page.ops) {
       const item = items.at(-1)
-      if (op.t === 'item') items.push({ heading: '', title: null, chips: [], notes: null })
+      if (op.t === 'item') items.push({ tag: '', title: null, chips: [], notes: null })
       else if (!item) continue
-      else if (op.t === 'chip')
-        item.chips.push(
-          op.kind === 'deadline' || op.kind === 'target'
-            ? `${WHEN_LABEL[op.kind]} ${op.text}`
-            : op.text,
-        )
-      else if (op.t === 'text' && op.role === 'eyebrow') item.heading = op.text
+      else if (op.t === 'chip') item.chips.push(op.text)
+      else if (op.t === 'text' && op.role === 'tag') item.tag = op.text
       else if (op.t === 'text' && op.role === 'title')
         item.title = item.title === null ? op.text : item.title + op.join + op.text
       else if (op.t === 'text' && op.role === 'note')
@@ -368,19 +375,16 @@ export function cardText(pages: readonly CardPage[]): string {
     }
   }
   return items
-    .map((it) =>
-      [
-        `${it.heading} \u2014 ${it.title ?? ''}`,
+    .map((it) => {
+      const lines = (it.notes ?? '').split('\n')
+      const quoted = lines
+        .map((l, i) => (l !== '' && (i === 0 || lines[i - 1] === '') ? `> ${l}` : l))
+        .join('\n')
+      return [
+        `${it.title ?? ''} ${it.tag}`,
         ...(it.chips.length > 0 ? [it.chips.join(' \u00b7 ')] : []),
-        ...(it.notes === null
-          ? []
-          : [
-              it.notes
-                .split('\n')
-                .map((l) => (l === '' ? '>' : `> ${l}`))
-                .join('\n'),
-            ]),
-      ].join('\n'),
-    )
+        ...(it.notes === null ? [] : [quoted]),
+      ].join('\n')
+    })
     .join('\n\n')
 }

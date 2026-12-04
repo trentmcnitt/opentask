@@ -3,6 +3,7 @@ import { queueMarked } from '@/lib/queue-tomorrow'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { isTracked, quotaPeriodOf, type QuotaFreq } from '@/lib/track'
 import type { Task } from '@/types'
+import { formatRRuleCompact } from '@/lib/format-rrule'
 import { WHEN_LABEL, type ShareItem } from '@/lib/share-card'
 import { drawShareCardFiles, shareCardFiles } from '@/lib/share-card-draw'
 
@@ -11,32 +12,52 @@ import { drawShareCardFiles, shareCardFiles } from '@/lib/share-card-draw'
  * the ability to quickly attach this to a message"), and since 2026-12-04
  * several at once, a card image beside the text (`share-card.ts`), and Copy.
  *
- * THE TEXT (2026-12-04, one format for Share and Copy — Trent: "if we are
- * going to have two, we need to justify it"; and of the first draft, "There's
- * no indication where the note starts"). Per item:
+ * THE TEXT (2026-12-04, one format for Share and Copy; the design session's
+ * "Final" after Trent's reviews: title first, the note's own line breaks, and
+ * say where it came from):
  *
- *     Task #36363 — Return the borrowed drill
- *     Target Sat Dec 5, 10:00 AM · Deadline Tue Dec 8, 5:00 PM
+ *     Return the borrowed drill (Task #36363)
+ *     Planned for Sat Dec 5, 10:00 AM · Deadline Tue Dec 8, 5:00 PM
  *     > It is in the garage, left shelf.
- *     > Call first.
+ *     Call first.
  *
- * - Line 1: "<Kind> #<id> — <title>": Task, Reminder or Quota (one `tasks`
- *   table, so the number is unique across the three), the title untouched.
- * - Line 2, the when, left out when there is none: a task's "Target …" and
- *   "Deadline …", only those the user set, joined by " · " — not an automatic
- *   target, not the queue's "tomorrow" mark; a reminder's period name; a
- *   quota's count ("3 a week"). Dates are absolute in the sharer's timezone
- *   ("Fri Nov 20, 5:00 PM", the year when not this year): "tomorrow" means
- *   nothing in a message read a day later.
- * - The notes, every line after "> " (a blank line in them a bare ">"), their
- *   machine lines stripped, nothing cut.
- * - Items are separated by one blank line.
+ *     Practice scales (Quota #2247)
+ *     3 times a week · 1 done this week
+ *
+ *     Shared from OpenTask
+ *
+ * - Line 1: the title as written, then "(Task #id)", "(Reminder #id)" or
+ *   "(Quota #id)" — one `tasks` table, so the number is unique across the
+ *   three.
+ * - Line 2, only with something to say: a task's "Planned for …" (a target the
+ *   user picked — not an automatic one, not the queue's "tomorrow" mark),
+ *   "Deadline …" and "Repeats …" (the row's own words), each when set,
+ *   joined by " · " ("Planned for", not "Target": a cold reader can take
+ *   Target for the store); a reminder's period; a quota's count and how it
+ *   stands ("3 times a week · 1 done this week"). Dates are absolute in the
+ *   sharer's timezone ("Fri Nov 20, 5:00 PM", the year when not this year).
+ * - The notes as written, their line breaks and blank lines kept, each
+ *   paragraph opened with "> " (the first line, and a line after a blank
+ *   one); machine lines stripped, nothing cut.
+ * - One blank line between items; once at the end, after a blank line,
+ *   "Shared from OpenTask".
  */
 export type ShareableTask = Pick<
   Task,
   'title' | 'notes' | 'due_at' | 'deadline_at' | 'rrule' | 'progress_target'
 > &
-  Partial<Pick<Task, 'id' | 'target_auto' | 'is_reminder' | 'is_tracked' | 'queue_mark'>> & {
+  Partial<
+    Pick<
+      Task,
+      | 'id'
+      | 'target_auto'
+      | 'is_reminder'
+      | 'is_tracked'
+      | 'queue_mark'
+      | 'anchor_time'
+      | 'progress_current'
+    >
+  > & {
     /** A reminder's period today ("Morning"), where the surface knows it. */
     period?: string | null
   }
@@ -48,13 +69,31 @@ const FREQ_WORD: Record<QuotaFreq, string> = {
   YEARLY: 'year',
 }
 
-/** "2 a week", "1 every 2 weeks"; null for a quota with no period. */
-export function quotaShareWords(task: Pick<Task, 'rrule' | 'progress_target'>): string | null {
+/** "Once", "Twice", "3 times". */
+function timesWord(n: number): string {
+  return n === 1 ? 'Once' : n === 2 ? 'Twice' : `${n} times`
+}
+
+/**
+ * A quota's count and how it stands: "3 times a week · 1 done this week",
+ * "Once a day · none yet today", "Twice every 2 weeks · 1 done this period";
+ * the count alone when the progress isn't known; null for a quota with no
+ * period.
+ */
+export function quotaShareWords(
+  task: Pick<Task, 'rrule' | 'progress_target'> & { progress_current?: number | null },
+): string | null {
   const period = quotaPeriodOf(task.rrule)
-  const count = task.progress_target
   if (!period) return null
   const word = FREQ_WORD[period.freq]
-  return period.interval > 1 ? `${count} every ${period.interval} ${word}s` : `${count} a ${word}`
+  const count =
+    period.interval > 1
+      ? `${timesWord(task.progress_target ?? 1)} every ${period.interval} ${word}s`
+      : `${timesWord(task.progress_target ?? 1)} a ${word}`
+  const current = task.progress_current
+  if (current === undefined || current === null) return count
+  const span = period.interval > 1 ? 'this period' : word === 'day' ? 'today' : `this ${word}`
+  return `${count} \u00b7 ${current > 0 ? `${current} done ${span}` : `none yet ${span}`}`
 }
 
 /** "Fri Nov 20, 5:00 PM" in `timezone`, with the year when it is not `now`'s. */
@@ -126,6 +165,8 @@ export function shareItem(
     if (task.deadline_at) {
       whens.push({ kind: 'deadline', words: shareMoment(task.deadline_at, timezone, now) })
     }
+    if (task.rrule)
+      whens.push({ kind: 'repeat', words: formatRRuleCompact(task.rrule, task.anchor_time) })
   }
   return {
     kind,
@@ -138,39 +179,52 @@ export function shareItem(
   }
 }
 
-/** "Task #36363 — Return the borrowed drill" (no number when there is none). */
-export function itemHeading(item: Pick<ShareItem, 'kind' | 'id'>): string {
-  return item.id === null ? item.kind : `${item.kind} #${item.id}`
+/** "(Task #36363)" — the kind alone when there is no number. */
+export function itemTag(item: Pick<ShareItem, 'kind' | 'id'>): string {
+  return item.id === null ? `(${item.kind})` : `(${item.kind} #${item.id})`
 }
 
-/** The when line: a task's labelled dates, a reminder's period, a quota's count; null for none. */
+/** One part of the when line: "Planned for Sat Dec 5, 10:00 AM". */
+export function whenWords(w: ShareItem['whens'][number]): string {
+  return `${WHEN_LABEL[w.kind]} ${w.words}`
+}
+
+/** The when line: a task's labelled parts, a reminder's period, a quota's count; null for none. */
 export function itemWhen(item: ShareItem): string | null {
   if (item.kind === 'Reminder') return item.period
   if (item.kind === 'Quota') return item.count
   if (item.whens.length === 0) return null
-  return item.whens.map((w) => `${WHEN_LABEL[w.kind]} ${w.words}`).join(' · ')
+  return item.whens.map(whenWords).join(' \u00b7 ')
 }
 
-/** The notes, quoted: every line after "> ", a blank one a bare ">". */
+/** The notes as written, each paragraph opened with "> " (the first line, and one after a blank line). */
 export function quoteNotes(notes: string): string {
-  return notes
-    .split('\n')
-    .map((line) => (line === '' ? '>' : `> ${line}`))
+  const lines = notes.split('\n')
+  return lines
+    .map((line, i) => (line !== '' && (i === 0 || lines[i - 1] === '') ? `> ${line}` : line))
     .join('\n')
 }
 
-/** The text of shared items, Share's and Copy's alike (see the header). */
-export function shareItemsText(items: readonly ShareItem[]): string {
+/** The closing line of every shared text. */
+export const SHARED_FROM = 'Shared from OpenTask'
+
+/** The items' part of the text, without its closing line (what the card shows). */
+export function shareItemsBody(items: readonly ShareItem[]): string {
   return items
     .map((item) => {
       const when = itemWhen(item)
       return [
-        `${itemHeading(item)} \u2014 ${item.title}`,
+        `${item.title} ${itemTag(item)}`,
         ...(when ? [when] : []),
         ...(item.notes ? [quoteNotes(item.notes)] : []),
       ].join('\n')
     })
     .join('\n\n')
+}
+
+/** The text of shared items, Share's and Copy's alike (see the header). */
+export function shareItemsText(items: readonly ShareItem[]): string {
+  return `${shareItemsBody(items)}\n\n${SHARED_FROM}`
 }
 
 /** The text a Share hands over (see the header). */
@@ -199,6 +253,7 @@ export function tasksShareText(
 export function promptShareable(prompt: {
   task_id: number
   title: string
+  current: number
   target: number
   period: string | null
   period_interval: number | null
@@ -213,6 +268,7 @@ export function promptShareable(prompt: {
       ? `FREQ=${prompt.period}${prompt.period_interval && prompt.period_interval > 1 ? `;INTERVAL=${prompt.period_interval}` : ''}`
       : null,
     progress_target: prompt.target,
+    progress_current: prompt.current,
     is_tracked: true,
   }
 }

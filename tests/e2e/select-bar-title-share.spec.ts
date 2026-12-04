@@ -267,7 +267,9 @@ test('Share: the task’s text to the share sheet, the selection kept; with no s
     // Title, then the notes without their machine line (dates: share-task.test.ts).
     // Kind, number and title, then the notes quoted, without their machine line
     // (the format: share-task.test.ts).
-    expect(shared[0].text).toBe(`Task #${id} \u2014 ${title}\n> Ask which shelf it goes on.`)
+    expect(shared[0].text).toBe(
+      `${title} (Task #${id})\n> Ask which shelf it goes on.\n\nShared from OpenTask`,
+    )
     expect(Object.keys(shared[0])).toEqual(['text'])
     // Nothing changed: the hold's selection is still up.
     await expect(bar).toBeVisible()
@@ -337,13 +339,15 @@ test('Share with three picked: one text, a block per task in the list’s order,
         () => (window as unknown as { __shared: { text: string }[] }).__shared,
       )
       expect(shared).toHaveLength(1)
-      // Each item's notes quoted, a bare ">" for their blank line; machine line gone.
+      // Each note paragraph opened with "> "; the machine line gone; where it came from, last.
       const blocks = [
-        `Task #${ids[0]} \u2014 ${t1}`,
-        `Task #${ids[1]} \u2014 ${t2}\n> Bring the receipt.\n>\n> Ask about the warranty.`,
-        `Task #${ids[2]} \u2014 ${t3}`,
+        `${t1} (Task #${ids[0]})`,
+        `${t2} (Task #${ids[1]})\n> Bring the receipt.\n\n> Ask about the warranty.`,
+        `${t3} (Task #${ids[2]})`,
       ]
-      expect(shared[0].text).toBe(order.map((i) => blocks[i]).join('\n\n'))
+      expect(shared[0].text).toBe(
+        order.map((i) => blocks[i]).join('\n\n') + '\n\nShared from OpenTask',
+      )
       await expect(bar).toBeVisible()
     })
   } finally {
@@ -432,8 +436,9 @@ test('Share with images: the payload carries a 1080 px PNG card beside the text'
       expect(single).toHaveLength(1)
       expect(single[0]).toMatchObject({ name: 'OpenTask.png', type: 'image/png', w: 1080 })
       // The text rides with it: the title, the deadline, all eleven steps.
-      expect(single[0].text).toContain(`Task #${ids[0]} \u2014 ${one}`)
-      expect(single[0].text).toContain('> Step 11:')
+      expect(single[0].text).toContain(`${one} (Task #${ids[0]})`)
+      expect(single[0].text).toContain('> Step 1:')
+      expect(single[0].text).toContain('\nStep 11:')
 
       await pick(ids[1])
       await pick(ids[2])
@@ -481,9 +486,9 @@ test('⋯ → Copy: the very text a Share sends, to the clipboard, for two picke
         .first()
         .click()
       await expect(page.getByText('Copied', { exact: true })).toBeVisible()
-      const blocks = [`Task #${ids[0]} \u2014 ${a}\n> Left shelf.`, `Task #${ids[1]} \u2014 ${b}`]
+      const blocks = [`${a} (Task #${ids[0]})\n> Left shelf.`, `${b} (Task #${ids[1]})`]
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-        order.map((i) => blocks[i]).join('\n\n'),
+        order.map((i) => blocks[i]).join('\n\n') + '\n\nShared from OpenTask',
       )
       await expect(bar).toBeVisible()
     })
@@ -534,7 +539,9 @@ test('desktop: right after a rename, with its toast up, Share can be pressed', a
       const shared = await page.evaluate(
         () => (window as unknown as { __shared: { text: string }[] }).__shared,
       )
-      expect(shared.map((s) => s.text)).toEqual([`Task #${id} \u2014 ${renamed}`])
+      expect(shared.map((s) => s.text)).toEqual([
+        `${renamed} (Task #${id})\n\nShared from OpenTask`,
+      ])
     })
   } finally {
     await trash(page, [id])
@@ -578,18 +585,22 @@ test('Share in the editors: a reminder’s link (title and notes only), a task�
     // A reminder: its period as the when line where the editor knows it.
     const [reminderText] = await shared()
     expect(reminderText).toMatch(
-      new RegExp(`^Reminder #${id} \u2014 ${title}\\n(?:[^>\\n]+\\n)?> Bring the lantern\\.$`),
+      new RegExp(
+        `^${title} \\(Reminder #${id}\\)\\n(?:[^>\\n]+\\n)?> Bring the lantern\\.\\n\\nShared from OpenTask$`,
+      ),
     )
     // A task's details: Share is in ⋯.
     await page.goto(`/tasks/${taskId}`)
     await page.getByRole('button', { name: 'More options' }).click()
     await page.locator('[data-share-item]').click()
-    expect((await shared()).at(-1)).toBe(`Task #${taskId} \u2014 ${taskTitle}`)
+    expect((await shared()).at(-1)).toBe(`${taskTitle} (Task #${taskId})\n\nShared from OpenTask`)
     // A quota's editor: a Share button; the count and period follow the title.
     await page.goto(`/quotas?quota=${quotaId}`)
     await page.getByRole('button', { name: /^TE quota .* Open its details\.$/ }).click()
     await page.locator('[data-share-item]').click()
-    expect((await shared()).at(-1)).toBe(`Quota #${quotaId} \u2014 ${quotaTitle}\n2 a week`)
+    expect((await shared()).at(-1)).toBe(
+      `${quotaTitle} (Quota #${quotaId})\nTwice a week \u00b7 none yet this week\n\nShared from OpenTask`,
+    )
   } finally {
     await trash(page, [id, taskId, quotaId])
   }
