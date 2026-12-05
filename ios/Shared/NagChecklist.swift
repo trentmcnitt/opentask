@@ -79,8 +79,17 @@ enum NagChecklist {
         marked: [Item], slots: [TimeSlotDTO], now: Date, day: OpenTaskDay
     ) -> TimeSlotDTO? {
         guard !marked.isEmpty else { return nil }
+        return firstPeriod(after: marked.map(\.slot), slots: slots, now: now, day: day)
+    }
+
+    /// The first period that opens after now and after each of `own`, within
+    /// the OpenTask day — the one rule behind this list's move row and the
+    /// period checklist's (`PeriodChecklist.moveTarget`, 2026-12-05).
+    static func firstPeriod(
+        after own: [TimeSlotDTO], slots: [TimeSlotDTO], now: Date, day: OpenTaskDay
+    ) -> TimeSlotDTO? {
         let nowInto = day.minutesIntoDay(of: now)
-        let latestOwn = marked.compactMap { $0.slot.startMinutes.map(day.minutesIntoDay) }.max() ?? nowInto
+        let latestOwn = own.compactMap { $0.startMinutes.map(day.minutesIntoDay) }.max() ?? nowInto
         return slots
             .compactMap { slot in slot.startMinutes.map { (slot, day.minutesIntoDay($0)) } }
             .filter { $0.1 > nowInto && $0.1 > latestOwn }
@@ -99,12 +108,7 @@ enum NagChecklist {
     /// period" sends its one item (its own period has opened: a push only
     /// comes in an opened period).
     static func nextPeriod(slots: [TimeSlotDTO], now: Date, day: OpenTaskDay) -> TimeSlotDTO? {
-        let nowInto = day.minutesIntoDay(of: now)
-        return slots
-            .compactMap { slot in slot.startMinutes.map { (slot, day.minutesIntoDay($0)) } }
-            .filter { $0.1 > nowInto }
-            .min { $0.1 < $1.1 }?
-            .0
+        firstPeriod(after: [], slots: slots, now: now, day: day)
     }
 
     // MARK: - The action rows (NCL-4, NCL-6)

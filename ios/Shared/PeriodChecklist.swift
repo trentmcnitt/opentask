@@ -12,8 +12,13 @@ import Foundation
 /// is ONE `POST /api/tasks/bulk/complete` — reminder `ids` plus `prompts` with
 /// their did keys — one transaction, one undo entry; its button is named for
 /// what is marked: "Consider (N)", "Did (N)" or "Log (N)" for a mix
-/// (`NotificationWords.commitVerb`). "Consider all" takes the whole period;
-/// Cancel is last.
+/// (`NotificationWords.commitVerb`). Under it, while something is marked,
+/// the one-day move — "→ Afternoon · 4:00 PM (N)", the push checklist's row
+/// (`NagChecklist`), to the first period that opens after now and after this
+/// one (RM-MOVE-TARGET on the server), absent when none is left today
+/// (2026-12-05: Trent's 11-21 "anything that's currently not done or nagging
+/// has the ability to defer", applied to the period push). "Consider all"
+/// takes the whole period; Cancel is last.
 ///
 /// Since 2026-11-21 the view CLOSES after a commit, like every checklist
 /// (NCL-7; until then it reloaded in place, because the 8-row cap's "+N more"
@@ -51,11 +56,25 @@ enum PeriodChecklist {
     /// The list before the fetch lands: nothing marked, nothing listed.
     static func opening() -> State { State(rows: [], load: .loading) }
 
+    // MARK: - The move's period (RM-MOVE-TARGET)
+
+    /// Where the move row sends the marked rows: the first period that opens
+    /// after now and after this one (`NagChecklist.firstPeriod`, the push
+    /// checklist's rule — every row here shares the period). Nil when none is
+    /// left today. A period missing from the cache counts as opened (its push
+    /// came, so it has).
+    static func moveTarget(slotId: Int, slots: [TimeSlotDTO], now: Date, day: OpenTaskDay) -> TimeSlotDTO? {
+        let own = slots.filter { $0.id == slotId }
+        return NagChecklist.firstPeriod(after: own, slots: slots, now: now, day: day)
+    }
+
     // MARK: - The action rows (NCL-4, NCL-6)
 
-    /// Marked: the commit ("Consider (3)", "Did", "Log (2)"), Consider all,
-    /// Cancel. Nothing marked: Consider all, Cancel. Nothing waiting: Cancel.
-    static func actions(for state: State) -> [TaskNotificationList.Row] {
+    /// Marked: the commit ("Consider (3)", "Did", "Log (2)"), the move
+    /// ("→ Afternoon · 4:00 PM (3)", when `moveTo` names a period), Consider
+    /// all, Cancel. Nothing marked: Consider all, Cancel. Nothing waiting:
+    /// Cancel.
+    static func actions(for state: State, moveTo target: TimeSlotDTO?) -> [TaskNotificationList.Row] {
         let cancel = TaskNotificationList.Row(identifier: NotificationAction.cancel, title: NotificationWords.cancel)
         if state.isEmpty { return [cancel] }
         var rows: [TaskNotificationList.Row] = []
@@ -64,6 +83,12 @@ enum PeriodChecklist {
                 identifier: NotificationAction.completeChecked,
                 title: NotificationWords.counted(verb, state.markedCount)
             ))
+            if let target {
+                rows.append(TaskNotificationList.Row(
+                    identifier: NagChecklist.moveIdentifier,
+                    title: NotificationWords.counted(NagChecklist.moveTitle(target), state.markedCount)
+                ))
+            }
         }
         rows.append(TaskNotificationList.Row(
             identifier: NotificationAction.completeAll, title: NotificationWords.considerAll
@@ -102,9 +127,15 @@ enum PeriodChecklist {
     /// Ruling: none recorded (the design session, 2026-11-21).
     ///
     /// The marked rows, re-checked against the period as it is now, in ONE
-    /// request. A row that left the period (considered elsewhere, a
-    /// yesterday's prompt) is dropped rather than refusing the batch.
-    static func commit(_ state: State, slotId: Int, api: PeriodChecklistAPI) async throws -> CommitOutcome {
+    /// request: the commit's `bulk/complete`, or the move's
+    /// `POST /api/reminders/move` to `moveTarget`. A row that left the period
+    /// (considered elsewhere, a yesterday's prompt) is dropped rather than
+    /// refusing the batch. Either way the period's banner goes only when the
+    /// period is left empty (NCL-7).
+    static func commit(
+        _ intent: NagChecklist.Intent, state: State, slotId: Int,
+        slots: [TimeSlotDTO], now: Date, day: OpenTaskDay, api: PeriodChecklistAPI
+    ) async throws -> CommitOutcome {
         let marked = state.marked
         guard !marked.isEmpty else { return .nothingMarked }
         do {
@@ -121,8 +152,16 @@ enum PeriodChecklist {
                 case .prompt(let prompt): prompts.append(APIClient.PromptCommit(key: prompt.promptKey, did: mark == .did))
                 }
             }
-            let affected = try await api.completeChecklist(ids: ids, prompts: prompts)
-            guard affected > 0 else { return .nothingLeft(current: group) }
+            switch intent {
+            case .commit:
+                let affected = try await api.completeChecklist(ids: ids, prompts: prompts)
+                guard affected > 0 else { return .nothingLeft(current: group) }
+            case .move:
+                guard let target = moveTarget(slotId: slotId, slots: slots, now: now, day: day) else {
+                    return .nothingLeft(current: group)
+                }
+                _ = try await api.moveForToday(ids: ids, promptKeys: prompts.map(\.key), slotId: target.id)
+            }
             return .sent(periodEmpty: live.count == send.count)
         } catch APIError.serverError(let code) where (400..<500).contains(code) {
             return .refused
@@ -138,6 +177,8 @@ protocol PeriodChecklistAPI {
     /// `POST /api/tasks/bulk/complete` with `ids` and `prompts`; how many
     /// things the server acted on.
     func completeChecklist(ids: [Int], prompts: [APIClient.PromptCommit]) async throws -> Int
+    /// `POST /api/reminders/move`.
+    func moveForToday(ids: [Int], promptKeys: [String], slotId: Int) async throws -> APIClient.MoveResult
 }
 
 extension APIClient: PeriodChecklistAPI {

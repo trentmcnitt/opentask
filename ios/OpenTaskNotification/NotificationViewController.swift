@@ -23,7 +23,9 @@ private let sizeLog = Logger(subsystem: "io.mcnitt.opentask.notification", categ
 ///   counts from now.
 /// - **SLOT_REMINDER**: a §6 period — the period checklist (`PeriodChecklist`,
 ///   `PeriodChecklistView`) instead of the grid, committed with one bulk
-///   request. Both checklists are the shared one (`NotificationChecklist`).
+///   request, or moved to a later period today with one
+///   `POST /api/reminders/move` (2026-12-05). Both checklists are the shared
+///   one (`NotificationChecklist`).
 ///
 /// Communication flow:
 /// 1. User long-presses notification → iOS calls didReceive(_:) with payload
@@ -218,10 +220,15 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
     }
 
     /// The action list for what is marked (`PeriodChecklist.actions`):
-    /// Consider / Did / Log (N), Consider all, Cancel.
+    /// Consider / Did / Log (N), → <period> (N), Consider all, Cancel.
     private func setSlotActions() {
         guard let model = checklistModel else { return }
-        extensionContext?.notificationActions = notificationActions(PeriodChecklist.actions(for: model.state))
+        let target = PeriodChecklist.moveTarget(
+            slotId: slotId, slots: TimeSlotStore.cachedSlots, now: Date(), day: DayStartStore.current
+        )
+        extensionContext?.notificationActions = notificationActions(
+            PeriodChecklist.actions(for: model.state, moveTo: target)
+        )
     }
 
     /// Called when the user taps an action button while the extension is visible.
@@ -387,13 +394,20 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
                 forgetChecklist()
                 completion(.dismiss)
 
-            case NotificationAction.completeChecked:
+            case NotificationAction.completeChecked, NagChecklist.moveIdentifier:
+                // The commit, or the one-day move (2026-12-05): the same
+                // re-check, and the same banner rule (NCL-7) after it.
                 guard let model = checklistModel else {
                     completion(.doNotDismiss)
                     return
                 }
+                let intent: NagChecklist.Intent =
+                    response.actionIdentifier == NagChecklist.moveIdentifier ? .move : .commit
                 do {
-                    switch try await PeriodChecklist.commit(model.state, slotId: slotId, api: APIClient.shared) {
+                    switch try await PeriodChecklist.commit(
+                        intent, state: model.state, slotId: slotId, slots: TimeSlotStore.cachedSlots,
+                        now: Date(), day: DayStartStore.current, api: APIClient.shared
+                    ) {
                     case .sent(let periodEmpty):
                         forgetChecklist()
                         if periodEmpty {
