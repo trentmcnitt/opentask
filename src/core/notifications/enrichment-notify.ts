@@ -87,7 +87,7 @@ import { APP_URL } from '@/core/notifications/format'
 import { sendPushNotification } from '@/core/notifications/web-push'
 import { sendApnsEnrichedNotification } from '@/core/notifications/apns'
 import type { Task } from '@/types'
-import { configuredChannels, sendOnChannels } from '@/core/notifications/channels'
+import { sendableChannels, sendOnChannels } from '@/core/notifications/channels'
 import { isNotifiableUser } from '@/core/notifications/notifiable-users'
 
 const globalForEnrichmentNotify = globalThis as typeof globalThis & {
@@ -209,7 +209,7 @@ function claimNotification(task: Task | null, userId: number, now: number): task
  * the Just added window sends. See the header for the full rules.
  */
 export async function notifyEnrichmentFinished(taskId: number, userId: number): Promise<void> {
-  const channels = configuredChannels()
+  const channels = sendableChannels()
   if (!channels) return
 
   const db = getDb()

@@ -16,12 +16,19 @@ import { isWebPushConfigured } from '@/core/notifications/web-push'
 import type { Channels } from '@/core/notifications/tick'
 
 /**
- * The channels this server can send on, or null when neither is configured.
- * The event-driven pushes ask it; the tick hands its senders its own
- * `Channels`.
+ * Which channels this server can send on, each on or off. The tick plans
+ * with it (`planTick`, `runTick`) and hands it to its senders.
  */
-export function configuredChannels(): Channels | null {
-  const channels: Channels = { webPush: isWebPushConfigured(), apns: isApnsConfigured() }
+export function configuredChannels(): Channels {
+  return { webPush: isWebPushConfigured(), apns: isApnsConfigured() }
+}
+
+/**
+ * The channels this server can send on, or null when neither is configured:
+ * the event-driven pushes ask it, and send nothing on null.
+ */
+export function sendableChannels(): Channels | null {
+  const channels = configuredChannels()
   return channels.webPush || channels.apns ? channels : null
 }
 

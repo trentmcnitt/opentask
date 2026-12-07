@@ -76,7 +76,7 @@ import {
   sendApnsSweepResultNotification,
   SWEEP_RESULT_COLLAPSE_ID,
 } from '@/core/notifications/apns'
-import { configuredChannels, sendOnChannels } from '@/core/notifications/channels'
+import { sendableChannels, sendOnChannels } from '@/core/notifications/channels'
 import { isNotifiableUser } from '@/core/notifications/notifiable-users'
 
 /** A sweep's result, in the terms of `bulkSnoozeMessage`'s `BulkSnoozeSkips`. */
@@ -240,7 +240,7 @@ export function planSweepFeedback(userId: number, input: SweepFeedbackInput): Sw
  * without awaiting.
  */
 export async function sendSweepFeedback(userId: number, feedback: SweepFeedback): Promise<void> {
-  const channels = configuredChannels()
+  const channels = sendableChannels()
   if (!channels) return
 
   log.info('notifications', `Sweep feedback for user ${userId}: ${feedback.body}`)
