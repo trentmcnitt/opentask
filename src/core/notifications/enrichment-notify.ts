@@ -79,7 +79,7 @@ import { deckDayWords } from '@/lib/task-segments'
 import { dayBoundaryForUser } from '@/core/tasks/rollover-time'
 import { formatRRule } from '@/lib/format-rrule'
 import { getPriorityOption } from '@/lib/priority'
-import { JUST_ADDED_WINDOW_MS } from '@/lib/just-added'
+import { JUST_ADDED_WINDOW_MS, createdInJustAddedWindow } from '@/lib/just-added'
 import { assignSlot, type TimeSlot } from '@/lib/time-slot-assign'
 import { isTracked } from '@/lib/track'
 import { quotaCadenceWords, quotaPromptWords } from '@/core/ai/quota-enrichment'
@@ -193,8 +193,7 @@ function claimNotification(task: Task | null, userId: number, now: number): task
   if (!task || task.user_id !== userId) return false
   if (task.deleted_at || task.done) return false
 
-  const created = Date.parse(task.created_at)
-  if (Number.isNaN(created) || created <= now - JUST_ADDED_WINDOW_MS) return false
+  if (!createdInJustAddedWindow(task.created_at, now)) return false
 
   pruneNotified(now)
   if (notified.has(task.id)) return false

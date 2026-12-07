@@ -113,6 +113,7 @@ import { getUserFeatureModes, resolveFeatureTimeout } from './user-context'
 import { DateTime } from 'luxon'
 import { emitSyncEvent, emitEnrichmentCompleteEvent } from '@/lib/sync-events'
 import { dismissNotificationsForTasks } from '@/core/notifications/dismiss'
+import { createdInJustAddedWindow } from '@/lib/just-added'
 import { formatDueTimeParts } from '@/lib/format-date'
 import { formatRRule } from '@/lib/format-rrule'
 import { relativeTargetWords } from '@/lib/editor-target-labels'
@@ -3554,8 +3555,17 @@ function applyEnrichment(
 
   // This raw UPDATE skips updateTask's dismiss. A target it MOVED (a re-enrichment of a
   // targeted task) leaves a banner for the old one stale on every device: dismiss it, which
-  // resyncs the badge too (dismiss.ts). A first target (none before) can have no banner.
-  if (task.due_at !== null && changes.fieldsChanged.includes('due_at')) {
+  // resyncs the badge too (dismiss.ts). Not when:
+  // - the task had no target: no banner can exist;
+  // - it was created inside the Just added window: the "AI finished" push for it follows
+  //   this enrichment (a title-only reminder is born with its default period's due_at, so
+  //   its FIRST enrichment moves a target), and a dismiss for the task id would clear that
+  //   very banner on every device (APNs dismisses every banner of the id).
+  if (
+    task.due_at !== null &&
+    changes.fieldsChanged.includes('due_at') &&
+    !createdInJustAddedWindow(task.created_at, Date.now())
+  ) {
     dismissNotificationsForTasks(user.id, [row.id])
   }
 
