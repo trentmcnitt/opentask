@@ -349,6 +349,33 @@ describe('QE-A: applying a quota’s enrichment', () => {
   })
 })
 
+describe('QE-A07b: a quota retry after the undo-log purge', () => {
+  // Latent bug #3: with the create's entry purged (30 days), the retry's
+  // label swap is the quota's only entry — still not its first enrichment.
+  test('QE-A07b: the same retry after the undo-log purge still logs the AI edit', async () => {
+    const quota = newQuota('stretch 4x a week')
+    getDb().prepare(`UPDATE tasks SET labels = '["ai-failed"]' WHERE id = ?`).run(quota.id)
+    vi.setSystemTime(new Date(NOW.getTime() + 31 * 86_400_000))
+    const { purgeOldUndoLogs } = await import('@/core/undo/purge')
+    purgeOldUndoLogs()
+    expect(undoCount(quota.id)).toBe(0)
+
+    const { reprocessTask } = await import('@/core/tasks/reprocess')
+    reprocessTask({ userId: TEST_USER_ID, taskId: quota.id })
+    expect(undoCount(quota.id)).toBe(1)
+    enrichmentQueryMock.mockResolvedValue(
+      answer({ title: 'Stretch', quota_target: 4, quota_period: 'week' }),
+    )
+    await enrichSingleTask(quota.id, TEST_USER_ID)
+    expect(getTaskById(quota.id)).toMatchObject({ title: 'Stretch', progress_target: 4 })
+    expect(undoCount(quota.id)).toBe(2)
+    const last = getDb()
+      .prepare('SELECT description FROM undo_log WHERE user_id = ? ORDER BY id DESC LIMIT 1')
+      .get(TEST_USER_ID) as { description: string }
+    expect(last.description).toMatch(/^AI: Enriched quota — set /)
+  })
+})
+
 describe('QE-N: the "AI finished" push for a quota', () => {
   test('QE-N01: says it was added to Quotas, its count and reminder period; no buttons', async () => {
     const quota = newQuota('swim 3x a week, remind me at lunch')
