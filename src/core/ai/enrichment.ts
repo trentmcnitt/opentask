@@ -3577,20 +3577,27 @@ function applyEnrichment(
  * Is this the initial enrichment of a newly created task? Then the write gets
  * no undo entry of its own — undoing the 'create' soft-deletes the task, the
  * enriched version with it. A re-enrichment (the user adds `ai-to-process`
- * by hand) logs normally: that edit made a second undo entry (count > 1).
+ * by hand) logs normally: that edit made a second undo entry.
+ *
+ * The test is "the task's ONLY undo entry is its own 'create'", not "it has
+ * exactly one entry": the undo log is purged after 30 days
+ * (`purgeOldUndoLogs`), so on an old task whose create entry is gone, a
+ * retry's label swap (`reprocessTask`) is the one entry left — and counting
+ * it as the create logged the AI's overwrite nowhere (latent bug #3).
  */
 function isInitialEnrichment(userId: number, taskId: number): boolean {
-  const taskUndoCount = getDb()
+  const entries = getDb()
     .prepare(
-      `SELECT COUNT(*) as count FROM undo_log
+      `SELECT action FROM undo_log
        WHERE user_id = ?
        AND EXISTS (
          SELECT 1 FROM json_each(snapshot)
          WHERE json_extract(value, '$.task_id') = ?
-       )`,
+       )
+       LIMIT 2`,
     )
-    .get(userId, taskId) as { count: number }
-  return taskUndoCount.count === 1
+    .all(userId, taskId) as { action: string }[]
+  return entries.length === 1 && entries[0].action === 'create'
 }
 
 /**
