@@ -103,7 +103,17 @@ for (const theme of THEMES) {
 
       await page.screenshot({ path: `.tmp/e2e-process-sidebar-desktop-${theme}.png` })
 
-      // On the dashboard it opens Process in place.
+      // On the dashboard it opens Process in place: the top bar answers the
+      // left bar's request (`requestOpenProcess`). The left bar is up before
+      // the top bar is: the dashboard shows "Loading..." without one until its
+      // first loads land. A click in that window takes the fallback (a push to
+      // `/?action=process`), and when the top bar mounts before that push has
+      // changed the URL it reads no `?action` and Process never opens (CI,
+      // 2026-12-07; reproduced by slowing both). That is the fallback's race,
+      // not what this test is about, so the click waits for the top bar. Its
+      // listener is added in the same commit's effects, which have run by the
+      // time the click's stability check (two animation frames) is done.
+      await expect(page.getByRole('banner')).toBeVisible()
       await process.click()
       await expect(page.locator('[data-process-modal]')).toBeVisible()
       await expect(page).toHaveURL(/\/$/)
