@@ -11,7 +11,7 @@
  * Unique invented titles; every task trashed in `finally`.
  */
 import { DateTime } from 'luxon'
-import { test, expect, openTaskDay, uniqueTitle } from './fixtures'
+import { test, expect, openTaskDay, uniqueTitle, showCalendarDay } from './fixtures'
 import type { Page } from '@playwright/test'
 
 const TZ = process.env.E2E_TZ || 'America/Chicago'
@@ -48,17 +48,9 @@ async function deadlineIn(page: Page, n: number): Promise<string> {
 /** Pick `day` (yyyy-MM-dd) in the open Starts calendar, turning the month if needed. */
 async function pickDay(page: Page, day: string) {
   const picker = page.getByRole('dialog', { name: 'Starts on…' })
-  const d = DateTime.fromISO(day)
-  const key = await page.evaluate(
-    ([y, m, dd]) => new Date(y, m - 1, dd).toLocaleDateString(),
-    [d.year, d.month, d.day],
-  )
-  const cell = picker.locator(`button[data-day="${key}"]`).first()
-  // Page forward until the day's month is shown: late in a month, 39 days
-  // ahead is two months on (it clicked once, and failed from Nov 27).
-  for (let i = 0; i < 12 && (await cell.count()) === 0; i++) {
-    await picker.getByRole('button', { name: /next month/i }).click()
-  }
+  // Late in a month, 39 days ahead is two months on (one click failed from
+  // Nov 27): `showCalendarDay` counts the turns.
+  const cell = await showCalendarDay(picker, day)
   return { picker, cell }
 }
 

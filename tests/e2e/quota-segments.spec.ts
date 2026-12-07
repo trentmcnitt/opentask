@@ -84,7 +84,11 @@ test.describe('Quota segments', () => {
     await page.goto('/reminders')
 
     // "Did it" on each: one of three logged, and one of one — met. Each
-    // handled prompt joins its period's considered list.
+    // handled prompt joins its period's considered list, folded behind "Show N
+    // considered" (`ConsideredDisclosure`: always drawn once one is handled,
+    // closed until pressed). The two may share a period: its list is opened
+    // the first time and is already open the second.
+    const opened = new Set<string>()
     for (const title of [partTitle, metTitle]) {
       const row = page.locator('li[data-prompt-key]', { hasText: title })
       const card = page.locator('[data-slot-group]', { has: row })
@@ -94,8 +98,15 @@ test.describe('Quota segments', () => {
       expect((await did).ok()).toBeTruthy()
       await expect(page.locator('li[data-prompt-key]', { hasText: title })).toHaveCount(0)
       const slotCard = page.locator(`[data-slot-group="${slot}"]`)
-      const show = slotCard.getByRole('button', { name: /^Show \d+ considered$/ })
-      if (await show.isVisible()) await show.click()
+      const fold = slotCard.getByRole('button', { name: /^(Show|Hide) \d+ considered$/ })
+      if (opened.has(slot!)) {
+        await expect(fold).toHaveAttribute('aria-expanded', 'true')
+      } else {
+        await expect(fold).toHaveAttribute('aria-expanded', 'false')
+        await fold.click()
+        await expect(fold).toHaveAttribute('aria-expanded', 'true')
+        opened.add(slot!)
+      }
     }
 
     const partway = countIn(page.locator('li[data-considered-prompt]', { hasText: partTitle }))
@@ -126,11 +137,12 @@ test.describe('Quota segments', () => {
     await page.goto('/')
     const panel = page.getByRole('region', { name: 'Quotas' })
     await expect(panel).toBeVisible()
-    // On a phone the period starts folded to its bar — open it first.
+    // A phone folds a period to its bar (`PeriodFoldButton`, `sm:hidden`); at
+    // this desktop width nothing folds and the period's chips are out.
     const toggle = panel.locator(
       `[data-quota-period]:has([data-track-chip="${id}"]) [data-track-period-toggle]`,
     )
-    if (await toggle.isVisible()) await toggle.click()
+    await expect(toggle).toBeHidden()
     const chip = panel.locator(`[data-track-chip="${id}"]`)
     await expect(chip).toBeVisible()
 

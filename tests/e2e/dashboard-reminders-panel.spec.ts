@@ -733,14 +733,15 @@ test.describe('Dashboard Reminders panel — press and hold', () => {
       // 2026-09-21: "My slots are naturally even but that's not necessarily
       // the case"). Both probes went into the natural slot, so it holds more
       // than a slot seeded with nothing and must be at least as wide.
-      const currentBox = await currentSeg.boundingBox()
+      // Both are drawn (the companion holds a reminder), so both have a box.
       const emptyish = bar.locator(`[data-slot-segment="${companion!.id}"]`)
-      if (currentBox) {
-        const otherBox = await emptyish.boundingBox()
-        if (otherBox) expect(currentBox.width).toBeGreaterThanOrEqual(otherBox.width - 1)
-        // ...and nothing collapses below a thumb.
-        if (otherBox) expect(otherBox.width).toBeGreaterThanOrEqual(24)
-      }
+      await expect(currentSeg).toBeVisible()
+      await expect(emptyish).toBeVisible()
+      const currentBox = (await currentSeg.boundingBox())!
+      const otherBox = (await emptyish.boundingBox())!
+      expect(currentBox.width).toBeGreaterThanOrEqual(otherBox.width - 1)
+      // ...and nothing collapses below a thumb.
+      expect(otherBox.width).toBeGreaterThanOrEqual(24)
 
       // A segment is a way to get there.
       const firstSeg = segments.first()

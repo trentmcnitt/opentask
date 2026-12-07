@@ -16,7 +16,7 @@
 import path from 'path'
 import Database from 'better-sqlite3'
 import { DateTime } from 'luxon'
-import { test, expect, openTaskDay, holdUntil, uniqueTitle } from './fixtures'
+import { test, expect, openTaskDay, holdUntil, uniqueTitle, pageUntil } from './fixtures'
 import type { CDPSession, Locator, Page } from '@playwright/test'
 
 const QUEUE_USER_ID = 2
@@ -254,15 +254,9 @@ test.describe('desktop', () => {
       await page.setViewportSize({ width: 1600, height: 900 })
       await page.goto('/')
       const card = page.locator('[data-tasks-panel]')
-      const next = card.getByRole('button', { name: 'Next task segment' })
       const dashRow = segRow(card, id)
-      await expect(card).toBeVisible()
       // Page to the Days segment (the card opens on the first one waiting).
-      for (let i = 0; i < 8 && !(await dashRow.isVisible()); i++) {
-        if (!(await next.isEnabled())) break
-        await next.click()
-      }
-      await expect(dashRow).toBeVisible()
+      await pageUntil(card, dashRow)
       await expect(dashRow.locator('[data-segment-details]')).toHaveCount(0)
       const bar = page.locator('[data-queue-selection-bar]')
       await holdUntil(dashRow.getByText(title), () => expect(bar).toBeVisible())

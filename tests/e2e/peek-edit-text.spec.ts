@@ -9,7 +9,7 @@
  * The shared test user, quota reminders on; unique titles, every item trashed
  * in `finally`.
  */
-import { test, expect, holdUntil, uniqueTitle } from './fixtures'
+import { test, expect, holdUntil, uniqueTitle, remindersCardOn } from './fixtures'
 import type { Locator, Page } from '@playwright/test'
 
 interface Slot {
@@ -40,29 +40,8 @@ async function trash(page: Page, ids: number[]) {
   for (const id of ids) await page.request.delete(`/api/tasks/${id}`)
 }
 
-const panel = (page: Page) => page.locator('section[data-reminders-panel]')
 const toast = (page: Page, text: string) =>
   page.locator('[data-sonner-toast]').filter({ hasText: text })
-
-/** The card on the page of `slotId`, its rows all shown. */
-async function cardOn(page: Page, slotId: number): Promise<Locator> {
-  const card = panel(page)
-  await expect(card).toBeVisible()
-  for (let i = 0; i < 10; i++) {
-    const at = Number(await card.getAttribute('data-reminders-slot'))
-    if (at === slotId) break
-    const prev = card.getByRole('button', { name: 'Previous time slot' })
-    await (
-      at > slotId && (await prev.isEnabled())
-        ? prev
-        : card.getByRole('button', { name: 'Next time slot' })
-    ).click()
-  }
-  await expect(card).toHaveAttribute('data-reminders-slot', String(slotId))
-  const more = card.getByRole('button', { name: /show more/i })
-  if (await more.isVisible()) await more.click()
-  return card
-}
 
 /** Press and hold a row until `bubble` opens. */
 async function hold(page: Page, row: Locator, bubble: Locator) {
@@ -92,7 +71,7 @@ test("a reminder's bubble: rename with Enter, Undo, Escape keeps the bubble, a t
   })
   try {
     await page.goto('/')
-    const card = await cardOn(page, early.id)
+    const card = await remindersCardOn(page, early.id)
     const row = card.locator(`li[data-reminder-id="${id}"]`)
     const bubble = page.locator(`[data-reminder-popover="${id}"]`)
     await hold(page, row, bubble)
@@ -162,7 +141,7 @@ test("a quota prompt's bubble: the title by Enter, the note saved by closing the
     })
     expect(placed.ok()).toBeTruthy()
     await page.goto('/')
-    const card = await cardOn(page, early.id)
+    const card = await remindersCardOn(page, early.id)
     const bubble = page.locator(`[data-track-popover="${id}"]`)
     await hold(page, card.locator('li[data-prompt-key]', { hasText: title }), bubble)
 
