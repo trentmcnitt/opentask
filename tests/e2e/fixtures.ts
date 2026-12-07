@@ -385,6 +385,24 @@ export function hideStraySegmentTasks(): void {
   }
 }
 
+/**
+ * Trash (soft-delete) every open reminder the signed-in user has, for a spec
+ * whose assertions count the whole Reminders surface: the headline, a slot's
+ * "N of M", "Consider all N", the empty state. Another spec's leftover — one
+ * that died before its `finally` — counts there too, and broke a day count in
+ * a later spec (rm-day-move's two Morning reminders, cleanup audit 2026-12-06).
+ * Call it before creating the test's own reminders; theirs are then the only
+ * ones.
+ */
+export async function trashOpenReminders(page: Page): Promise<void> {
+  const res = await page.request.get('/api/tasks?done=false&kind=reminder&limit=1000')
+  expect(res.ok(), `list reminders: ${res.status()}`).toBeTruthy()
+  const ids = ((await res.json()).data.tasks as { id: number }[]).map((t) => t.id)
+  if (ids.length === 0) return
+  const trashed = await page.request.post('/api/tasks/bulk/delete', { data: { ids } })
+  expect(trashed.ok(), `trash reminders: ${trashed.status()}`).toBeTruthy()
+}
+
 let titleCounter = 0
 export function uniqueTitle(base: string): string {
   titleCounter += 1

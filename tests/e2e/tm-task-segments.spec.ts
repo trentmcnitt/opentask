@@ -372,17 +372,29 @@ test.describe('Task segments on the dashboard', () => {
     authenticatedPage: page,
   }) => {
     const slot = await inNaturalSlot(page)
+    // Only this test's task in a segment (the bar shows Days alone).
+    hideStraySegmentTasks()
     const remId = await create(page, {
       title: uniqueTitle('TM daybar rem'),
       is_reminder: true,
       due_at: slot.due,
     })
-    const taskId = await create(page, { title: uniqueTitle('TM daybar task'), horizon: 'days' })
-    backdateCreated([taskId], { inSegments: true })
+    let taskId: number | null = null
     try {
       await page.setViewportSize({ width: 375, height: 812 })
       await page.goto('/reminders')
       const headline = page.locator('[data-reminders-headline]')
+      const progress = headline.getByRole('progressbar')
+      // The day's count before the task row exists. Page-wide: another spec's
+      // leftover reminder counts too, so the claim is "the task row adds
+      // nothing", not "the count is 1".
+      await expect(page.locator(`li[data-reminder-id="${remId}"]`)).toBeVisible()
+      const counted = Number(await progress.getAttribute('aria-valuemax'))
+      expect(counted).toBeGreaterThanOrEqual(1)
+
+      taskId = await create(page, { title: uniqueTitle('TM daybar task'), horizon: 'days' })
+      backdateCreated([taskId], { inSegments: true })
+      await page.reload()
       const bar = headline.getByRole('group', { name: 'Go to a period' })
       // Only the task segments with rows (2026-10-30; the switch off), after
       // the slots: here Days alone, still waiting.
@@ -394,13 +406,13 @@ test.describe('Task segments on the dashboard', () => {
       )
       // The queue's bars on their own line under the periods (2026-10-29, their words).
       await expect(bar.locator('[data-day-bar-break]')).toHaveCount(1)
-      // The task row is not in the day's count: one reminder, nothing else.
-      await expect(headline.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '1')
+      // The task row is not in the day's count: it is what it was without it.
+      await expect(progress).toHaveAttribute('aria-valuemax', String(counted))
       // A tap goes to the segment's section.
       await bar.locator('[data-day-segment="tasks:days"]').click()
       await expect(page.locator('[data-task-segment="days"]')).toBeInViewport()
     } finally {
-      await trash(page, [remId, taskId])
+      await trash(page, taskId === null ? [remId] : [remId, taskId])
     }
   })
 })

@@ -20,6 +20,7 @@ import {
   expectCancelOnTopLine,
   hideStraySegmentTasks,
   setPreferencesForTest,
+  trashOpenReminders,
   waitForGetsSettled,
 } from './fixtures'
 import type { Locator, Page } from '@playwright/test'
@@ -83,6 +84,20 @@ async function createReminder(page: Page, body: Record<string, unknown>): Promis
   expect(res.ok()).toBeTruthy()
   const json = await res.json()
   return json.data.id as number
+}
+
+/**
+ * The open reminders titled `title`. A create that made two would leave the
+ * second on the surface; each test starts with none (`trashOpenReminders`),
+ * so a test that makes one can say "exactly this one" — the sweep would
+ * otherwise hide a duplicate from every later count.
+ */
+async function openRemindersTitled(page: Page, title: string): Promise<number[]> {
+  const res = await page.request.get('/api/tasks?done=false&kind=reminder&limit=1000')
+  expect(res.ok()).toBeTruthy()
+  return ((await res.json()).data.tasks as { id: number; title: string }[])
+    .filter((t) => t.title === title)
+    .map((t) => t.id)
 }
 
 async function deleteTasks(page: Page, ids: number[]): Promise<void> {
@@ -166,9 +181,15 @@ async function longPressRow(page: Page, row: Locator): Promise<void> {
 // No task segment but what a test makes: tasks other specs left behind would
 // otherwise show under the slots on some days (a Saturday, the default
 // check-in day) and not others — see `hideStraySegmentTasks`.
+// No reminder but the test's own either: the headline, the slots' "N of M",
+// "Consider all N" and the empty state count every reminder on the page
+// (`trashOpenReminders`).
 // Slot labels are read inside `[data-slot-group]`: the Just now card names a
 // just-added reminder's period too (2026-11-12).
-test.beforeEach(() => hideStraySegmentTasks())
+test.beforeEach(async ({ authenticatedPage: page }) => {
+  hideStraySegmentTasks()
+  await trashOpenReminders(page)
+})
 
 test.describe('Reminders surface', () => {
   test('is a top-level page reachable from the nav', async ({ authenticatedPage: page }) => {
@@ -1468,6 +1489,8 @@ test.describe('Reminder details', () => {
       expect(task.is_reminder).toBe(true)
       const [hour, minute] = chosen.start_time.split(':').map(Number)
       expect(task.rrule).toBe(`FREQ=DAILY;BYHOUR=${hour};BYMINUTE=${minute}`)
+      // One reminder made, not two.
+      expect(await openRemindersTitled(page, 'A thought typed in place')).toEqual([id])
     } finally {
       if (id) await deleteTasks(page, [id])
     }
@@ -1498,6 +1521,8 @@ test.describe('Reminder details', () => {
       id = (await response.json()).data.id as number
       const task = (await (await page.request.get(`/api/tasks/${id}`)).json()).data
       expect(task.rrule).toBeNull()
+      // One reminder made, not two.
+      expect(await openRemindersTitled(page, 'A one-off thought')).toEqual([id])
       await expect(
         page.locator('[data-slot-group]').getByText('Anytime', { exact: true }),
       ).toBeVisible()

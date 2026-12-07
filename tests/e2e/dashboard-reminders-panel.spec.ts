@@ -8,7 +8,7 @@
  * compact panel itself: default slot, paging, the row cap, and completion.
  * The cap rule it pins: 20 rows wide, 5 narrow, the rest behind "Show more".
  */
-import { test, expect, holdUntil } from './fixtures'
+import { test, expect, holdUntil, trashOpenReminders } from './fixtures'
 import type { Page } from '@playwright/test'
 import { DateTime } from 'luxon'
 
@@ -99,6 +99,12 @@ function panel(page: Page) {
 function formatSlotTime(startTime: string): string {
   return DateTime.fromFormat(startTime, 'HH:mm').toFormat('h:mm a')
 }
+
+// Every count on the panel is page-wide (a slot's "of 26", the rows on screen,
+// "Show more"): no reminder but the test's own (`trashOpenReminders`).
+test.beforeEach(async ({ authenticatedPage: page }) => {
+  await trashOpenReminders(page)
+})
 
 test.describe('Dashboard Reminders panel — wide', () => {
   test.use({ viewport: { width: 1600, height: 900 } })
