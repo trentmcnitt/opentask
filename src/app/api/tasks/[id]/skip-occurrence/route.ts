@@ -10,11 +10,9 @@
 
 import { NextRequest } from 'next/server'
 import { requireAuth } from '@/core/auth'
-import { AppError } from '@/core/errors'
-import { success, badRequest, handleError, parseRouteId } from '@/lib/api-response'
+import { success, badRequest, parseRouteId, routeError } from '@/lib/api-response'
 import { skipOccurrence } from '@/core/tasks/skip'
 import { formatTaskResponse } from '@/lib/format-task'
-import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
 import type { RouteContext } from '@/types/api'
 
@@ -39,8 +37,6 @@ export const POST = withLogging(async function POST(request: NextRequest, contex
       series_ended: seriesEnded,
     })
   } catch (err) {
-    if (!(err instanceof AppError))
-      log.error('api', 'POST /api/tasks/:id/skip-occurrence error:', err)
-    return handleError(err)
+    return routeError(err, 'POST /api/tasks/:id/skip-occurrence')
   }
 })

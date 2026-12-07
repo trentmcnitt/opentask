@@ -9,8 +9,7 @@
 
 import { NextRequest } from 'next/server'
 import { requireAuth } from '@/core/auth'
-import { AppError } from '@/core/errors'
-import { success, badRequest, handleError, parseRouteId } from '@/lib/api-response'
+import { success, badRequest, parseRouteId, routeError } from '@/lib/api-response'
 import { formatTaskResponse } from '@/lib/format-task'
 import { reprocessTask } from '@/core/tasks'
 import { isAIEnabled, enrichSingleTask } from '@/core/ai'
@@ -39,7 +38,6 @@ export const POST = withLogging(async function POST(request: NextRequest, contex
 
     return success(formatTaskResponse(task, user.timezone))
   } catch (err) {
-    if (!(err instanceof AppError)) log.error('api', 'POST /api/tasks/:id/reprocess error:', err)
-    return handleError(err)
+    return routeError(err, 'POST /api/tasks/:id/reprocess')
   }
 })

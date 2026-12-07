@@ -24,13 +24,10 @@
 
 import { NextRequest } from 'next/server'
 import { requireAuth } from '@/core/auth'
-import { AppError } from '@/core/errors'
-import { success, handleError, handleZodError } from '@/lib/api-response'
+import { success, routeError } from '@/lib/api-response'
 import { deckTasks } from '@/core/tasks/deck'
 import { validateDeck } from '@/core/validation'
-import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
-import { ZodError } from 'zod'
 
 export const POST = withLogging(async function POST(request: NextRequest) {
   try {
@@ -38,8 +35,6 @@ export const POST = withLogging(async function POST(request: NextRequest) {
     const { ids, day } = validateDeck(await request.json())
     return success(deckTasks({ userId: user.id, timezone: user.timezone, ids, day }))
   } catch (err) {
-    if (err instanceof ZodError) return handleZodError(err)
-    if (!(err instanceof AppError)) log.error('api', 'POST /api/tasks/deck error:', err)
-    return handleError(err)
+    return routeError(err, 'POST /api/tasks/deck', { zod: true })
   }
 })

@@ -10,13 +10,11 @@
 
 import { NextRequest } from 'next/server'
 import { requireAuth } from '@/core/auth'
-import { AppError } from '@/core/errors'
-import { success, badRequest, handleError, handleZodError, parseRouteId } from '@/lib/api-response'
+import { success, badRequest, parseRouteId, routeError } from '@/lib/api-response'
 import { incrementProgress } from '@/core/tasks/progress'
 import { formatTaskResponse } from '@/lib/format-task'
-import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
-import { z, ZodError } from 'zod'
+import { z } from 'zod'
 import type { RouteContext } from '@/types/api'
 import { progressSource } from '@/core/validation/quota-prompt'
 import { requestUndoId } from '@/core/request-context'
@@ -53,8 +51,6 @@ export const POST = withLogging(async function POST(request: NextRequest, contex
       undo_id: requestUndoId(),
     })
   } catch (err) {
-    if (err instanceof ZodError) return handleZodError(err)
-    if (!(err instanceof AppError)) log.error('api', 'POST /api/tasks/:id/progress error:', err)
-    return handleError(err)
+    return routeError(err, 'POST /api/tasks/:id/progress', { zod: true })
   }
 })

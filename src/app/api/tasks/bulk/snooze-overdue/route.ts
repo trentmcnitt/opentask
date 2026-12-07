@@ -22,8 +22,8 @@
  */
 
 import { NextRequest } from 'next/server'
-import { requireAuth, AuthError, extractBearerToken } from '@/core/auth'
-import { success, unauthorized, handleError, handleZodError } from '@/lib/api-response'
+import { requireAuth, extractBearerToken } from '@/core/auth'
+import { success, routeError } from '@/lib/api-response'
 import { bulkSnooze } from '@/core/tasks'
 import { dayBoundaryForUser } from '@/core/tasks/rollover-time'
 import { bulkSnoozeCountSummary, taskQueueFields } from '@/core/tasks/bulk'
@@ -35,9 +35,7 @@ import { nextPeriodStart, nextSlotStart } from '@/lib/time-slot-assign'
 import { listTimeSlots } from '@/core/time-slots'
 import { getAnchorTimes } from '@/core/users/anchor-times'
 import { ValidationError } from '@/core/errors'
-import { log } from '@/lib/logger'
 import { getDb } from '@/core/db'
-import { ZodError } from 'zod'
 import { withLogging } from '@/lib/with-logging'
 import { setClientHint, requestUndoId } from '@/core/request-context'
 import { notifyDemoEngagement } from '@/lib/demo-notify'
@@ -208,13 +206,6 @@ export const POST = withLogging(async function POST(request: NextRequest) {
       undo_id: requestUndoId(),
     })
   } catch (err) {
-    if (err instanceof AuthError) {
-      return unauthorized(err.message)
-    }
-    if (err instanceof ZodError) {
-      return handleZodError(err)
-    }
-    log.error('api', 'POST /api/tasks/bulk/snooze-overdue error:', err)
-    return handleError(err)
+    return routeError(err, 'POST /api/tasks/bulk/snooze-overdue', { zod: true })
   }
 })

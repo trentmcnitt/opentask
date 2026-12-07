@@ -9,21 +9,17 @@
 import { sendDeadlineCapFeedback } from '@/core/notifications/deadline-cap-feedback'
 import { NextRequest } from 'next/server'
 import { getAuthUser } from '@/core/auth'
-import { AppError } from '@/core/errors'
 import {
   success,
   unauthorized,
   badRequest,
   notFound,
-  handleError,
-  handleZodError,
   parseRouteId,
+  routeError,
 } from '@/lib/api-response'
 import { formatTaskResponse } from '@/lib/format-task'
 import { getTaskById, updateTask, deleteTask, canUserAccessTask } from '@/core/tasks'
 import { validateTaskUpdate } from '@/core/validation'
-import { log } from '@/lib/logger'
-import { ZodError } from 'zod'
 import type { RouteContext } from '@/types/api'
 import { withLogging } from '@/lib/with-logging'
 import { notifyDemoEngagement } from '@/lib/demo-notify'
@@ -52,8 +48,7 @@ export const GET = withLogging(async function GET(request: NextRequest, context:
 
     return success(formatTaskResponse(task, user.timezone))
   } catch (err) {
-    if (!(err instanceof AppError)) log.error('api', 'GET /api/tasks/:id error:', err)
-    return handleError(err)
+    return routeError(err, 'GET /api/tasks/:id')
   }
 })
 
@@ -96,11 +91,7 @@ export const PATCH = withLogging(async function PATCH(request: NextRequest, cont
       undo_id: requestUndoId(),
     })
   } catch (err) {
-    if (err instanceof ZodError) {
-      return handleZodError(err)
-    }
-    if (!(err instanceof AppError)) log.error('api', 'PATCH /api/tasks/:id error:', err)
-    return handleError(err)
+    return routeError(err, 'PATCH /api/tasks/:id', { zod: true })
   }
 })
 
@@ -129,7 +120,6 @@ export const DELETE = withLogging(async function DELETE(
       message: 'Task moved to trash',
     })
   } catch (err) {
-    if (!(err instanceof AppError)) log.error('api', 'DELETE /api/tasks/:id error:', err)
-    return handleError(err)
+    return routeError(err, 'DELETE /api/tasks/:id')
   }
 })

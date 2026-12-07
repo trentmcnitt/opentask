@@ -7,12 +7,10 @@
  */
 
 import { NextRequest } from 'next/server'
-import { getAuthUser, AuthError } from '@/core/auth'
-import { success, unauthorized, handleError, handleZodError } from '@/lib/api-response'
+import { getAuthUser } from '@/core/auth'
+import { success, unauthorized, routeError } from '@/lib/api-response'
 import { bulkDone } from '@/core/tasks'
 import { validateBulkDone } from '@/core/validation'
-import { log } from '@/lib/logger'
-import { ZodError } from 'zod'
 import { withLogging } from '@/lib/with-logging'
 import { notifyDemoEngagement } from '@/lib/demo-notify'
 import { requestUndoId } from '@/core/request-context'
@@ -46,13 +44,6 @@ export const POST = withLogging(async function POST(request: NextRequest) {
       undo_id: requestUndoId(),
     })
   } catch (err) {
-    if (err instanceof AuthError) {
-      return unauthorized(err.message)
-    }
-    if (err instanceof ZodError) {
-      return handleZodError(err)
-    }
-    log.error('api', 'POST /api/tasks/bulk/done error:', err)
-    return handleError(err)
+    return routeError(err, 'POST /api/tasks/bulk/done', { zod: true })
   }
 })

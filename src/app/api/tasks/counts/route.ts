@@ -9,14 +9,13 @@
  */
 
 import { NextRequest } from 'next/server'
-import { requireAuth, AuthError } from '@/core/auth'
-import { success, unauthorized, handleError } from '@/lib/api-response'
+import { requireAuth } from '@/core/auth'
+import { success, routeError } from '@/lib/api-response'
 import { formatTasksResponse } from '@/lib/format-task'
 import { getTasks } from '@/core/tasks'
 import { dayBoundaryForUser } from '@/core/tasks/rollover-time'
 import { countTasks } from '@/lib/task-counts'
 import { isTracked } from '@/lib/track'
-import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
 
 export const GET = withLogging(async function GET(request: NextRequest) {
@@ -35,8 +34,6 @@ export const GET = withLogging(async function GET(request: NextRequest) {
     // start with the task queue on, midnight off.
     return success(countTasks(tasks, user.timezone, dayBoundaryForUser(user.id), new Date()))
   } catch (err) {
-    if (err instanceof AuthError) return unauthorized(err.message)
-    log.error('api', 'GET /api/tasks/counts error:', err)
-    return handleError(err)
+    return routeError(err, 'GET /api/tasks/counts')
   }
 })

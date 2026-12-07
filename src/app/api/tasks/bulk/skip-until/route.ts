@@ -15,13 +15,10 @@
 
 import { NextRequest } from 'next/server'
 import { requireAuth } from '@/core/auth'
-import { AppError } from '@/core/errors'
-import { success, handleError, handleZodError } from '@/lib/api-response'
+import { success, routeError } from '@/lib/api-response'
 import { skipUntil } from '@/core/tasks/skip-until'
 import { validateBulkSkipUntil } from '@/core/validation'
-import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
-import { ZodError } from 'zod'
 
 export const POST = withLogging(async function POST(request: NextRequest) {
   try {
@@ -48,8 +45,6 @@ export const POST = withLogging(async function POST(request: NextRequest) {
       summary: result.summary,
     })
   } catch (err) {
-    if (err instanceof ZodError) return handleZodError(err)
-    if (!(err instanceof AppError)) log.error('api', 'POST /api/tasks/bulk/skip-until error:', err)
-    return handleError(err)
+    return routeError(err, 'POST /api/tasks/bulk/skip-until', { zod: true })
   }
 })

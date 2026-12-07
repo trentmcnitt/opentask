@@ -8,11 +8,10 @@
 
 import { NextRequest } from 'next/server'
 import { requireAuth } from '@/core/auth'
-import { AppError, ForbiddenError } from '@/core/errors'
-import { success, badRequest, notFound, handleError, parseRouteId } from '@/lib/api-response'
+import { ForbiddenError } from '@/core/errors'
+import { success, badRequest, notFound, parseRouteId, routeError } from '@/lib/api-response'
 import { confirmTaskProvenance } from '@/core/tasks'
 import { formatTaskResponse } from '@/lib/format-task'
-import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
 import type { RouteContext } from '@/types/api'
 
@@ -29,7 +28,6 @@ export const POST = withLogging(async function POST(request: NextRequest, contex
     // A task the user can't access answers 404, like a missing one — this
     // endpoint doesn't reveal that the id exists.
     if (err instanceof ForbiddenError) return notFound('Task not found')
-    if (!(err instanceof AppError)) log.error('api', 'POST /api/tasks/:id/confirm error:', err)
-    return handleError(err)
+    return routeError(err, 'POST /api/tasks/:id/confirm')
   }
 })

@@ -3,7 +3,9 @@
  */
 
 import { NextResponse } from 'next/server'
+import { ZodError } from 'zod'
 import { AppError } from '@/core/errors'
+import { log } from '@/lib/logger'
 import type { ErrorCode } from '@/types'
 import { AI_SHELVED_MESSAGE } from '@/core/ai/shelved'
 
@@ -149,4 +151,31 @@ export function handleError(err: unknown): NextResponse {
     return internalError('Internal server error')
   }
   return internalError('Unknown error')
+}
+
+/**
+ * THE ONE CATCH SHAPE FOR A ROUTE HANDLER (cleanup CORE-14, 2026-12-07):
+ *
+ *   } catch (err) {
+ *     return routeError(err, 'POST /api/tasks/bulk/done', { zod: true })
+ *   }
+ *
+ * - `zod: true`: a ZodError answers 400 through `handleZodError`. Opt-in, and only for
+ *   a route that validates with Zod: in a route without that branch, a ZodError thrown
+ *   from core answers 500, and adding the branch would change that response.
+ * - Anything that is not an AppError is logged at error level (`<label> error:`). An
+ *   AppError (AuthError, NotFoundError, ValidationError, ForbiddenError, …) is an expected
+ *   4xx: `withLogging` already logs it as a warning, so it is not logged again.
+ * - Then `handleError`, which maps an AuthError to the same `{ error, code: 'UNAUTHORIZED' }`
+ *   401 that `unauthorized(err.message)` gives, so routes that used to branch on it answer
+ *   byte-for-byte as before.
+ */
+export function routeError(
+  err: unknown,
+  label: string,
+  options: { zod?: boolean } = {},
+): NextResponse {
+  if (options.zod && err instanceof ZodError) return handleZodError(err)
+  if (!(err instanceof AppError)) log.error('api', `${label} error:`, err)
+  return handleError(err)
 }
