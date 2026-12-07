@@ -25,8 +25,16 @@ const CHECK_ORIGIN = 'https://opentask.invalid'
  * it, so `/<tab>/evil.example.com` (`callbackUrl=%2F%09%2F…`, which `searchParams.get()`
  * decodes to a real tab) becomes the protocol-relative `//evil.example.com` and sends a
  * freshly-authenticated user to another origin. `//…` and `/\…` are refused the same way.
- * Parsing with `new URL()` (WHATWG, the algorithm `router.push` uses) catches every such
- * spelling. An accepted value is returned exactly as given; anything else → `/`.
+ * Parsing with `new URL()` (WHATWG, the algorithm `router.push` uses) catches the spellings
+ * that change the origin.
+ *
+ * A second check covers the ones that don't: dot segments and backslashes can resolve to a
+ * same-origin URL whose PATH starts with `//` (`/..//evil.example.com`, `/.\/…`,
+ * `/%2e%2e//…`). Today Next collapses those slashes, but the path itself is protocol-
+ * relative, and anything that re-reads it as a URL (a redirect header, `location.assign`)
+ * would leave the site, so it is refused too. A value the parser rejects (`/<tab>/`, which
+ * strips to a host-less `//`) is refused. An accepted value is returned exactly as given;
+ * anything else → `/`.
  */
 export function safeCallbackUrl(raw: string | null | undefined): string {
   if (typeof raw !== 'string' || raw.length === 0) return '/'
@@ -38,6 +46,7 @@ export function safeCallbackUrl(raw: string | null | undefined): string {
     return '/'
   }
   if (resolved.origin !== CHECK_ORIGIN) return '/'
+  if (resolved.pathname.startsWith('//')) return '/'
   return raw
 }
 
