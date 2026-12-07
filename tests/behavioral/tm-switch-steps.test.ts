@@ -30,6 +30,12 @@ import { setupTestDb, teardownTestDb, TEST_TIMEZONE, TEST_USER_ID } from '../hel
 const tz = TEST_TIMEZONE
 const u = { userId: TEST_USER_ID, userTimezone: tz }
 const DEADLINE = '2026-10-30T17:00'
+/**
+ * The lead day every task here gets: the deadline's day, Fri Oct 30, made 10
+ * days before (under the 16-day wait), so 3 days before — the same day the
+ * automatic target falls on (docs/TASK-MODEL.md § The deadlines page).
+ */
+const LEAD = '2026-10-27'
 
 function at(local: string): string {
   return DateTime.fromISO(local, { zone: tz }).toUTC().toISO()!
@@ -91,7 +97,7 @@ describe('SW: the server-vs-script rule, both ways', () => {
       lead_from: page.lead_from,
     })
     expect(task(fake.id)).toMatchObject({ due_at: null, original_due_at: null, target_auto: false })
-    expect(task(fake.id).lead_from).not.toBeNull()
+    expect(task(fake.id).lead_from).toBe(LEAD)
   })
 
   test('SW-02: server, switch off — the automatic target is stored (as before the deadlines page)', () => {
@@ -199,7 +205,7 @@ describe('SW-U: undo and redo never write target_auto = 1 with the switch on', (
     expect(after).toMatchObject({ due_at: null, original_due_at: null, target_auto: false })
     expect(after.target_set_at).not.toBe(new Date().toISOString())
     expect([setAt, t.target_set_at]).toContain(after.target_set_at)
-    expect(after.lead_from).not.toBeNull()
+    expect(after.lead_from).toBe(LEAD)
     // Redo puts the pick back (its after has no automatic target).
     executeRedo(TEST_USER_ID)
     expect(task(t.id)).toMatchObject({ due_at: at('2026-10-22T15:00'), target_auto: false })
@@ -216,7 +222,7 @@ describe('SW-U: undo and redo never write target_auto = 1 with the switch on', (
     later()
     executeRedo(TEST_USER_ID)
     expect(task(t.id)).toMatchObject({ due_at: null, original_due_at: null, target_auto: false })
-    expect(task(t.id).lead_from).not.toBeNull()
+    expect(task(t.id).lead_from).toBe(LEAD)
   })
 
   test('SW-U04: switch on — a lead day left NULL by the restore is derived, as the startup step does', () => {
@@ -250,6 +256,6 @@ describe('SW-U: undo and redo never write target_auto = 1 with the switch on', (
       try_tomorrow: false,
       queue_mark: false,
     })
-    expect(task(t.id).lead_from).not.toBeNull()
+    expect(task(t.id).lead_from).toBe(LEAD)
   })
 })
