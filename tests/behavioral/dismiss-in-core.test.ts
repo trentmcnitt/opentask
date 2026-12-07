@@ -31,6 +31,11 @@ import {
   bulkDelete,
 } from '@/core/tasks'
 import { skipOccurrence } from '@/core/tasks/skip'
+import { skipUntil } from '@/core/tasks/skip-until'
+import { considerTasks, deferTasks, deferLeads } from '@/core/tasks/task-segments'
+import { updateTimeSlot } from '@/core/time-slots/edit'
+import { getDb } from '@/core/db'
+import { getTaskById } from '@/core/tasks/read'
 import { executeUndo } from '@/core/undo'
 import {
   setupTestDb,
@@ -192,5 +197,89 @@ describe('notification dismissal in core mutations', () => {
 
     executeUndo(TEST_USER_ID)
     expect(badge).toHaveBeenCalledWith(TEST_USER_ID)
+  })
+})
+
+// The mutations below each call dismissNotificationsForTasks too, and no test said so:
+// deleting any one of those calls left the whole suite green (cleanup audit GAP-7).
+describe('notification dismissal in the segment, skip-until and period mutations', () => {
+  beforeEach(() => {
+    vi.setSystemTime(new Date('2026-01-15T16:00:00Z'))
+    setupTestDb()
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.useRealTimers()
+    vi.clearAllMocks()
+    teardownTestDb()
+  })
+
+  test('skipUntil dismisses the series it moved', () => {
+    const t = task('Daily stretch', localTime(8), { rrule: 'FREQ=DAILY;BYHOUR=8;BYMINUTE=0' })
+    dismiss.mockClear()
+    skipUntil({ ...base, taskIds: [t.id], until: '2026-01-20' })
+    expect(dismissedIds()).toEqual([t.id])
+  })
+
+  test('considerTasks and deferTasks dismiss the rows they stamp', () => {
+    const seen = task('Seen row', null)
+    const later = task('Later row', null)
+    dismiss.mockClear()
+    considerTasks(TEST_USER_ID, [seen.id])
+    expect(dismissedIds()).toEqual([seen.id])
+    dismiss.mockClear()
+    deferTasks(TEST_USER_ID, [later.id])
+    expect(dismissedIds()).toEqual([later.id])
+  })
+
+  test('deferLeads dismisses the rows it deferred, not the ones it refused', () => {
+    vi.stubEnv('OPENTASK_TASK_QUEUE', '1')
+    // On the deadlines page today (a 10-day lead clamps to today); the second has a target,
+    // which the deadlines page's Defer refuses.
+    const onPage = task('Permit renewal', null, {
+      deadline_at: localTime(23, 59, 10),
+      lead_days: 10,
+    })
+    const targeted = task('Targeted form', localTime(12), { deadline_at: localTime(23, 59, 10) })
+    dismiss.mockClear()
+    const r = deferLeads(TEST_USER_ID, TEST_TIMEZONE, [onPage.id, targeted.id])
+    expect(r.deferred).toBe(1)
+    expect(r.refused.map((x) => x.id)).toEqual([targeted.id])
+    expect(dismissedIds()).toEqual([onPage.id])
+  })
+
+  test('a period retime dismisses the linked targets it moved, and only those', () => {
+    const evening = getDb()
+      .prepare(`SELECT id FROM time_slots WHERE user_id = ? AND label = 'Evening'`)
+      .get(TEST_USER_ID) as { id: number }
+    // A target one day before the deadline at Evening's start, linked to the period.
+    const linked = createTask({
+      ...base,
+      input: {
+        title: 'Linked to Evening',
+        deadline_at: localTime(18, 0, 5),
+        target_days_before: 1,
+        target_slot_id: evening.id,
+      },
+    })
+    // Linked on its deadline day, deadline 21:00: 21:15 would be after the deadline, so the
+    // retime refuses it, unlinks it and keeps its 20:30 target. It is in the retime's undo
+    // entry without a moved target, and must not be dismissed.
+    const kept = createTask({
+      ...base,
+      input: {
+        title: 'Kept at 20:30',
+        deadline_at: localTime(21, 0, 6),
+        target_days_before: 0,
+        target_slot_id: evening.id,
+      },
+    })
+    task('Fixed target', localTime(20, 0, 2))
+    dismiss.mockClear()
+    updateTimeSlot({ ...base, slotId: evening.id, input: { start_time: '21:15' } })
+    expect(getTaskById(kept.id)).toMatchObject({ target_slot_id: null, due_at: kept.due_at })
+    expect(getTaskById(linked.id)!.due_at).not.toBe(linked.due_at)
+    expect(dismissedIds()).toEqual([linked.id])
   })
 })
