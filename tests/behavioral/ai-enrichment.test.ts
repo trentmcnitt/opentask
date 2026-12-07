@@ -1626,3 +1626,167 @@ describe('every rule has a time; a repeat with no day starts today (2026-10-12)'
     expect(after.due_at!.slice(0, 10)).toBe('2026-10-15')
   })
 })
+
+/**
+ * ENRICHMENT SAFETY (cleanup audit GAP-8, 2026-12-07). Enrichment writes to a
+ * user's tasks unattended; its rule is "set only from explicit words, never
+ * overwrite the user". Each test below covers a guard that no other test
+ * reached: with the guard removed, every other test stayed green.
+ */
+describe('enrichment safety: the guards that keep the user’s values', () => {
+  beforeEach(() => clearPendingEnrichment())
+
+  function pending(title: string) {
+    const t = createTask({ userId: TEST_USER_ID, userTimezone: TEST_TIMEZONE, input: { title } })
+    expect(getTaskById(t.id)!.labels).toContain('ai-to-process')
+    return t
+  }
+
+  test('a task converted to a quota while the model runs keeps no date and its own period', async () => {
+    const t = pending('swim laps tuesday at 7am every week')
+    mockEnrichmentQuery.mockImplementationOnce(async () => {
+      // The user turns it into a quota mid-flight; the label stays on.
+      getDb()
+        .prepare(
+          "UPDATE tasks SET is_tracked = 1, progress_target = 3, rrule = 'FREQ=WEEKLY' WHERE id = ?",
+        )
+        .run(t.id)
+      return mockResult({
+        title: 'Swim laps',
+        priority: 2,
+        labels: [],
+        due_at: '2026-02-17T07:00:00',
+        rrule: 'FREQ=WEEKLY;BYDAY=TU',
+        recurrence_mode: 'from_completion',
+      })
+    })
+    await enrichSingleTask(t.id, TEST_USER_ID)
+    const after = getTaskById(t.id)!
+    // The plain-task path ran (the title landed)...
+    expect(after.title).toBe('Swim laps')
+    // ...and the re-read row's quota guards held.
+    expect(after.due_at).toBeNull()
+    expect(after.rrule).toBe('FREQ=WEEKLY')
+    expect(after.recurrence_mode).toBe('from_due')
+  })
+
+  test("project routing never picks another user's private project of the same name", async () => {
+    const db = getDb()
+    db.prepare(
+      "INSERT OR IGNORE INTO users (id, email, name, password_hash, timezone) VALUES (2, 'other@example.com', 'Other', 'hash', 'America/Chicago')",
+    ).run()
+    // The stranger's private Allotment comes first by id; their shared one second.
+    db.prepare(
+      "INSERT INTO projects (name, owner_id, shared, sort_order) VALUES ('Allotment', 2, 0, 0)",
+    ).run()
+    const shared = db
+      .prepare(
+        "INSERT INTO projects (name, owner_id, shared, sort_order) VALUES ('Allotment', 2, 1, 1)",
+      )
+      .run().lastInsertRowid
+    const t = pending('weed the beds, put it in allotment')
+    mockEnrichmentQuery.mockResolvedValueOnce(
+      mockResult({
+        title: 'Weed the beds',
+        priority: 0,
+        labels: [],
+        due_at: null,
+        project_name: 'Allotment',
+      }),
+    )
+    await enrichSingleTask(t.id, TEST_USER_ID)
+    expect(getTaskById(t.id)!.project_id).toBe(Number(shared))
+  })
+
+  test('re-enriching a repeating task never gives it a deadline', async () => {
+    const t = createTask({
+      userId: TEST_USER_ID,
+      userTimezone: TEST_TIMEZONE,
+      input: {
+        title: 'water the ferns by friday',
+        rrule: 'FREQ=WEEKLY;BYDAY=MO;BYHOUR=9;BYMINUTE=0',
+      },
+    })
+    clearPendingEnrichment()
+    getDb()
+      .prepare(
+        "UPDATE tasks SET labels = json_insert(labels, '$[#]', 'ai-to-process') WHERE id = ?",
+      )
+      .run(t.id)
+    mockEnrichmentQuery.mockResolvedValueOnce(
+      mockResult({
+        title: 'Water the ferns by Friday',
+        priority: 0,
+        labels: [],
+        due_at: null,
+        rrule: null,
+        deadline_at: '2026-02-20T17:00:00',
+      }),
+    )
+    await enrichSingleTask(t.id, TEST_USER_ID)
+    const after = getTaskById(t.id)!
+    expect(after.title).toBe('Water the ferns by Friday')
+    expect(after.deadline_at).toBeNull()
+  })
+
+  test("a null horizon and a 0 priority leave the user's horizon and priority", async () => {
+    const t = pending('tidy the garage')
+    getDb().prepare("UPDATE tasks SET horizon = 'weeks', priority = 2 WHERE id = ?").run(t.id)
+    mockEnrichmentQuery.mockResolvedValueOnce(
+      mockResult({
+        title: 'Tidy the garage',
+        priority: 0,
+        labels: [],
+        due_at: null,
+        horizon: null,
+      }),
+    )
+    await enrichSingleTask(t.id, TEST_USER_ID)
+    const after = getTaskById(t.id)!
+    expect(after.title).toBe('Tidy the garage')
+    expect(after.horizon).toBe('weeks')
+    expect(after.priority).toBe(2)
+  })
+
+  test('an out-of-range answer writes nothing and counts as a failed attempt', async () => {
+    const t = pending('check the smoke alarms')
+    mockEnrichmentQuery.mockResolvedValueOnce(
+      mockResult({
+        title: 'Check the smoke alarms',
+        priority: 3,
+        labels: [],
+        auto_snooze_minutes: 5000,
+      }),
+    )
+    await enrichSingleTask(t.id, TEST_USER_ID)
+    const after = getTaskById(t.id)!
+    expect(after.title).toBe('check the smoke alarms')
+    expect(after.priority).toBe(0)
+    expect(after.auto_snooze_minutes).toBeNull()
+    // A first failure is retried: the label stays for the next pass.
+    expect(after.labels).toContain('ai-to-process')
+    expect(after.labels).not.toContain('ai-failed')
+  })
+
+  test('the circuit breaker pauses the queue for exactly five minutes', async () => {
+    vi.setSystemTime(new Date('2026-02-15T12:00:00Z'))
+    for (let i = 0; i < 5; i++) pending(`breaker trip ${i}`)
+    mockEnrichmentQuery.mockRejectedValue(new Error('SDK error'))
+    await processEnrichmentQueue()
+    clearPendingEnrichment()
+    mockEnrichmentQuery.mockReset()
+    mockEnrichmentQuery.mockResolvedValue(
+      mockResult({ title: 'After the pause', priority: 0, labels: [] }),
+    )
+    pending('after the pause')
+
+    for (const at of ['2026-02-15T12:01:00Z', '2026-02-15T12:04:59Z']) {
+      vi.setSystemTime(new Date(at))
+      await processEnrichmentQueue()
+      expect(mockEnrichmentQuery, at).not.toHaveBeenCalled()
+    }
+    vi.setSystemTime(new Date('2026-02-15T12:05:00Z'))
+    await processEnrichmentQueue()
+    expect(mockEnrichmentQuery).toHaveBeenCalledTimes(1)
+  })
+})
