@@ -20,6 +20,7 @@ import {
   expectCancelOnTopLine,
   hideStraySegmentTasks,
   setPreferencesForTest,
+  trashOpenReminders,
   waitForGetsSettled,
 } from './fixtures'
 import type { Locator, Page } from '@playwright/test'
@@ -166,9 +167,15 @@ async function longPressRow(page: Page, row: Locator): Promise<void> {
 // No task segment but what a test makes: tasks other specs left behind would
 // otherwise show under the slots on some days (a Saturday, the default
 // check-in day) and not others — see `hideStraySegmentTasks`.
+// No reminder but the test's own either: the headline, the slots' "N of M",
+// "Consider all N" and the empty state count every reminder on the page
+// (`trashOpenReminders`).
 // Slot labels are read inside `[data-slot-group]`: the Just now card names a
 // just-added reminder's period too (2026-11-12).
-test.beforeEach(() => hideStraySegmentTasks())
+test.beforeEach(async ({ authenticatedPage: page }) => {
+  hideStraySegmentTasks()
+  await trashOpenReminders(page)
+})
 
 test.describe('Reminders surface', () => {
   test('is a top-level page reachable from the nav', async ({ authenticatedPage: page }) => {
