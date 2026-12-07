@@ -12,7 +12,7 @@
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import { ZodError } from 'zod'
-import { buildRule, defaultRuleDraft, parseRule, weeklyDayMissing } from '@/lib/rrule-draft'
+import { buildRule, parseRule, weeklyDayMissing } from '@/lib/rrule-draft'
 import { shiftRuleDays, shiftedRuleHolds } from '@/core/recurrence/rule-shift'
 import { computeFirstOccurrence, isValidRRule } from '@/core/recurrence'
 import { validateTaskCreate, validateTaskUpdate } from '@/core/validation'

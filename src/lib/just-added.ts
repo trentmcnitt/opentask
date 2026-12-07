@@ -65,7 +65,7 @@ export const JUST_ADDED_WINDOW_MS = JUST_ADDED_WINDOW_MINUTES * 60 * 1000
 /**
  * Was the task CREATED inside the Just added window? The "AI finished" push's own rule
  * (`claimNotification`, enrichment-notify.ts): only a task created in the last 15 minutes
- * gets it, whatever later events the card reads (`isJustAdded`). Enrichment reads it too,
+ * gets it, whatever later events the card reads (`justAddedEvent`). Enrichment reads it too,
  * so it never dismisses a task whose "AI finished" banner it is about to send
  * (`applyEnrichment`). An unparseable `created_at` is outside.
  */

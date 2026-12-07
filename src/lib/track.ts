@@ -58,7 +58,7 @@ export function trackState(
  *
  * The FREQ→period mapping was written out separately in `periodLabel`, in the
  * editor's chip list, in the editor's own copy of this regex, in
- * `periodShort`'s string rewriting and in `groupByPeriod`'s ordering — and two
+ * a short-label helper's string rewriting and in `groupByPeriod`'s ordering — and two
  * of those had already drifted into silent data loss: a YEARLY quota and a
  * quota with no rule at all both read back as WEEKLY in the editor, so editing
  * only the target rewrote the schedule underneath the user (found 2026-09-06).
