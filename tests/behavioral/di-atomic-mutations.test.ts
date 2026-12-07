@@ -10,9 +10,10 @@
  *           it could have touched is exactly as it was. Catches a mutation
  *           that writes its rows first and logs outside the transaction.
  *   DI-A02  the undo entry goes in, then the NEXT write to tasks,
- *           completions, time_slots, users or activity_log fails → if the call
- *           throws, again nothing is left behind. Catches the opposite order,
- *           a log written first and the rows after, outside it.
+ *           completions, progress_events, time_slots, users, user_daily_stats
+ *           or activity_log fails → if the call throws, again nothing is
+ *           left behind. Catches the opposite order, a log written first
+ *           and the rows after, outside it.
  *   DI-A03  without a forced failure, each call writes exactly ONE undo entry,
  *           with its action — including the "nothing changed" calls AGENTS.md
  *           requires an entry for (a −1 at zero, putting back a prompt that is
@@ -61,7 +62,16 @@ const TOMORROW_9 = '2026-01-16T15:00:00Z'
 const base = { userId: TEST_USER_ID, userTimezone: TEST_TIMEZONE }
 
 /** Every table a mutation here may write. */
-const TABLES = ['tasks', 'completions', 'time_slots', 'users', 'activity_log', 'undo_log']
+const TABLES = [
+  'tasks',
+  'completions',
+  'progress_events',
+  'time_slots',
+  'users',
+  'user_daily_stats',
+  'activity_log',
+  'undo_log',
+]
 
 function dump(): Record<string, unknown[]> {
   const db = getDb()
@@ -92,6 +102,9 @@ function failTheWriteAfterTheUndoEntry() {
     'INSERT ON tasks',
     'UPDATE ON tasks',
     'INSERT ON completions',
+    'INSERT ON progress_events',
+    'INSERT ON user_daily_stats',
+    'UPDATE ON user_daily_stats',
     'UPDATE ON time_slots',
     'DELETE ON time_slots',
     'UPDATE ON users',
