@@ -57,7 +57,7 @@
 
 import { DateTime } from 'luxon'
 import type { QuotaPrompt } from '@/lib/quota-prompts'
-import { sendApnsSlotReminder, isApnsConfigured } from '@/core/notifications/apns'
+import { sendApnsSlotReminder } from '@/core/notifications/apns'
 import { getQuotaPromptsBySlot, promptWaiting } from '@/core/tasks/quota-prompts'
 import { getRemindersBySlot } from '@/core/tasks/reminders'
 import { listTimeSlots } from '@/core/time-slots'
@@ -66,7 +66,7 @@ import { onDeckToday } from '@/core/tasks/deck'
 import { taskQueueEnabled } from '@/core/tasks/task-queue'
 import { notifiableUsers } from '@/core/notifications/notifiable-users'
 import { SLOT_NAG_KEY, stampNagSend } from '@/core/notifications/nag-sends'
-import { runTick, type Channels, type SourcePlan, type TickSource } from '@/core/notifications/tick'
+import { type Channels, type SourcePlan, type TickSource } from '@/core/notifications/tick'
 import { getsNamedPush, promptGetsNamedPush } from '@/core/notifications/reminder-nag-rule'
 
 /** The slots whose start time is the current local minute for this user. */
@@ -252,10 +252,4 @@ export const SLOT_REMINDER_SOURCE: TickSource = {
   name: 'Slot reminder checker',
   minuteKey: 'tick-slot-open',
   plan: planSlotReminderSends,
-}
-
-/** The slot-open push on its own (tests): one tick with this source alone. */
-export async function checkSlotReminders(nowOverride?: Date): Promise<void> {
-  if (!isApnsConfigured()) return
-  await runTick([SLOT_REMINDER_SOURCE], nowOverride ?? new Date())
 }

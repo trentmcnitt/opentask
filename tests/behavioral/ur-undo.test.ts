@@ -16,8 +16,6 @@ import {
   createTaskSnapshot,
   executeUndo,
   executeRedo,
-  canUndo,
-  canRedo,
   countUndoable,
   countRedoable,
   getLatestUndoId,
@@ -412,7 +410,7 @@ describe('UR-007: undo engine: a new entry clears the redo stack', () => {
 
     // Undo action 1
     executeUndo(1)
-    expect(canRedo(1)).toBe(true)
+    expect(countRedoable(1)).toBeGreaterThan(0)
 
     // New action: Snooze
     const taskBeforeSnooze = getTask(taskId)
@@ -429,7 +427,7 @@ describe('UR-007: undo engine: a new entry clears the redo stack', () => {
     )
 
     // Redo should no longer be available (new action cleared it)
-    expect(canRedo(1)).toBe(false)
+    expect(countRedoable(1)).toBe(0)
   })
 })
 
@@ -490,10 +488,10 @@ describe('UR-008: undo engine: per-user isolation', () => {
     )
 
     // User 1 can undo their action
-    expect(canUndo(1)).toBe(true)
+    expect(countUndoable(1)).toBeGreaterThan(0)
 
     // User 2 can undo their action
-    expect(canUndo(2)).toBe(true)
+    expect(countUndoable(2)).toBeGreaterThan(0)
 
     // User 1's undo only affects their task
     executeUndo(1)

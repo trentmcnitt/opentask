@@ -73,19 +73,14 @@ import { listTimeSlots } from '@/core/time-slots'
 import { getRemindersBySlot, getTodaysReminders } from '@/core/tasks/reminders'
 import { dayBoundaryForUser } from '@/core/tasks/rollover-time'
 import { APP_URL } from '@/core/notifications/format'
-import {
-  isApnsConfigured,
-  reminderCollapseId,
-  sendApnsReminderNag,
-} from '@/core/notifications/apns'
-import { isWebPushConfigured, sendPushNotification } from '@/core/notifications/web-push'
+import { reminderCollapseId, sendApnsReminderNag } from '@/core/notifications/apns'
+import { sendPushNotification } from '@/core/notifications/web-push'
 import { mergeSettled, type DeliveryResult } from '@/core/notifications/delivery-result'
 import { notifiableUsers } from '@/core/notifications/notifiable-users'
 import { nagIntervalMinutes, userNagTiers, type NagTiers } from '@/core/notifications/nag-ladder'
 import { claimNagSend, dueAfter, nagSendDue } from '@/core/notifications/nag-sends'
 import { NAMED_REMINDER_MIN_PRIORITY, getsNamedPush } from '@/core/notifications/reminder-nag-rule'
 import {
-  runTick,
   type Channels,
   type Delivery,
   type PushKind,
@@ -459,12 +454,6 @@ export const REMINDER_NAG_SOURCE: TickSource = {
   name: 'Reminder push checker',
   minuteKey: 'tick-reminder-nags',
   plan: planReminderNagSends,
-}
-
-/** The named reminder pushes on their own (tests): one tick with this source alone. */
-export async function checkReminderNags(nowOverride?: Date): Promise<void> {
-  if (!isWebPushConfigured() && !isApnsConfigured()) return
-  await runTick([REMINDER_NAG_SOURCE], nowOverride ?? new Date())
 }
 
 /**

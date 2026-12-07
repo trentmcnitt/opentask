@@ -51,7 +51,6 @@ import {
   DEADLINES_NAG_KEY,
   DEADLINES_PAGE_PATH,
   checkDeadlineNags,
-  fastestDeadlineInterval,
   pendingDeadlineNags,
 } from '@/core/notifications/deadline-nags'
 import { claimNagSend } from '@/core/notifications/nag-sends'
@@ -283,8 +282,6 @@ describe('DN-004 nag_sends', () => {
   })
 
   test('the page is not built while no row could be due yet', () => {
-    expect(fastestDeadlineInterval(DEFAULT_TIERS)).toBe(10)
-    expect(fastestDeadlineInterval({ ...DEFAULT_TIERS, urgent: 60, high: 60 })).toBe(60)
     inNet(4)
     expect(pending()).toMatchObject([{ intervalMinutes: 10 }])
     claimNagSend(TEST_USER_ID, DEADLINES_NAG_KEY, 10, new Date(), tz)

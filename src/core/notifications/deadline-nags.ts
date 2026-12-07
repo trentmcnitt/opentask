@@ -275,14 +275,6 @@ export function deadlineRowsWaiting(userId: number, timezone: string, now: Date)
   return countedDeadlineRows(page).length + openDeadlineRows(page).length
 }
 
-/** The shortest interval any page row could set for these tiers (the safety net's rungs). */
-export function fastestDeadlineInterval(tiers: NagTiers): number {
-  const rungs = [0, 1, 2, 3, 4].map((p) =>
-    nagIntervalMinutes('deadlines', p, tiers, { safetyNet: true }),
-  )
-  return Math.max(1, Math.min(...rungs))
-}
-
 /**
  * Every rung any page row could set for these tiers, in the safety net or
  * not. The cheap gate asks whether ANY of their marks has come: with marks a

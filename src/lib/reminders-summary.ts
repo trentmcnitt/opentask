@@ -186,8 +186,6 @@ function shownHalves(
   return shown.length > 0 ? shown : all.slice(0, 1)
 }
 
-const SEP = ' · '
-
 /**
  * The line, in the runs it may wrap between (never inside one — a phone
  * broke "waiting so / far"): ["14 reminders", "3 tasks waiting so far"],
@@ -199,11 +197,6 @@ export function waitingSoFarRuns(c: HeadlineCounts): string[] {
   const runs = shown.map(([k, h]) => `${h.waiting} ${noun(h.waiting, k)}`)
   runs[runs.length - 1] += ' waiting so far'
   return runs
-}
-
-/** The line as one string: "14 reminders · 3 tasks waiting so far" ("14 waiting so far" with no task half). */
-export function waitingSoFarText(c: HeadlineCounts): string {
-  return waitingSoFarRuns(c).join(SEP)
 }
 
 /**
@@ -247,13 +240,6 @@ export function dayCountRuns(c: HeadlineCounts): CountPart[][] {
   return runs
 }
 
-/** The open day's count as one string: "40 of 75 reminders · 30 of 84 tasks considered". */
-export function dayCountText(c: HeadlineCounts): string {
-  return dayCountRuns(c)
-    .map((run) => run.map((p) => p.text).join(''))
-    .join(SEP)
-}
-
 /**
  * The count once the day is done (green), in runs as `dayCountRuns`: ["All
  * 75 reminders", "84 tasks considered today"] — "All 75 reminders · 84 tasks
@@ -265,11 +251,6 @@ export function dayDoneRuns(c: HeadlineCounts): string[] {
   runs[0] = `All ${runs[0]}`
   runs[runs.length - 1] += ' considered today'
   return runs
-}
-
-/** The done count as one string: "All 75 reminders · 84 tasks considered today". */
-export function dayDoneText(c: HeadlineCounts): string {
-  return dayDoneRuns(c).join(SEP)
 }
 
 /**

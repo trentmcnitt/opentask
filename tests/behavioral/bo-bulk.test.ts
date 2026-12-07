@@ -10,7 +10,7 @@ import { getDb } from '@/core/db'
 import { createTask, getTaskById } from '@/core/tasks'
 import { bulkDone, bulkSnooze, bulkEdit, type BulkEditChanges } from '@/core/tasks/bulk'
 import { snoozeTask } from '@/core/tasks/snooze'
-import { executeUndo, canUndo, getUndoHistory } from '@/core/undo'
+import { executeUndo, countUndoable, getUndoHistory } from '@/core/undo'
 import { DateTime } from 'luxon'
 import {
   setupTestDb,
@@ -238,7 +238,7 @@ describe('Bulk Operations Undo & Mixed Types', () => {
     expect(bulkDoneEntries[0].description).toBe('Marked 10 tasks done')
 
     // Verify can undo
-    expect(canUndo(TEST_USER_ID)).toBe(true)
+    expect(countUndoable(TEST_USER_ID)).toBeGreaterThan(0)
 
     // Execute single undo
     const undoResult = executeUndo(TEST_USER_ID)
@@ -637,7 +637,7 @@ describe('Bulk Snooze Relative Mode', () => {
     expect(bulkSnoozeEntries[0].description).toBe('Deferred 2 tasks (+1h)')
 
     // Undo should revert both
-    expect(canUndo(TEST_USER_ID)).toBe(true)
+    expect(countUndoable(TEST_USER_ID)).toBeGreaterThan(0)
     const undoResult = executeUndo(TEST_USER_ID)
     expect(undoResult!.tasks_affected).toBe(2)
 
@@ -1198,7 +1198,7 @@ describe('Bulk Edit Labels (labels_add/labels_remove)', () => {
     expect(getTaskById(task.id)!.labels).toEqual(['Work', 'Urgent'])
 
     // Undo
-    expect(canUndo(TEST_USER_ID)).toBe(true)
+    expect(countUndoable(TEST_USER_ID)).toBeGreaterThan(0)
     const undoResult = executeUndo(TEST_USER_ID)
     expect(undoResult).not.toBeNull()
     expect(undoResult!.tasks_affected).toBe(1)
@@ -1720,7 +1720,7 @@ describe('Bulk Snooze High/Urgent Exclusion', () => {
     expect(getTaskById(p4.id)!.due_at).toBe(localTime(10, 0))
 
     // Undo
-    expect(canUndo(TEST_USER_ID)).toBe(true)
+    expect(countUndoable(TEST_USER_ID)).toBeGreaterThan(0)
     executeUndo(TEST_USER_ID)
 
     // P0 restored, P3 and P4 unchanged
@@ -1797,7 +1797,7 @@ describe('Bulk Snooze High/Urgent Exclusion', () => {
     expect(getTaskById(p4.id)!.due_at).toBe(localTime(18, 0))
 
     // Undo restores both
-    expect(canUndo(TEST_USER_ID)).toBe(true)
+    expect(countUndoable(TEST_USER_ID)).toBeGreaterThan(0)
     executeUndo(TEST_USER_ID)
 
     expect(getTaskById(p1.id)!.due_at).toBe(localTime(8, 0))

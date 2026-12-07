@@ -25,13 +25,6 @@ export function localToUtc(dt: DateTime): string {
 }
 
 /**
- * Get the current time in a specific timezone
- */
-export function nowInTimezone(timezone: string): DateTime {
-  return DateTime.now().setZone(timezone)
-}
-
-/**
  * Get the current time as a UTC ISO string
  */
 export function nowUtc(): string {
@@ -57,41 +50,6 @@ export function formatAnchorTime(hour: number, minute: number): string {
 }
 
 /**
- * Validate a timezone string
- */
-export function isValidTimezone(timezone: string): boolean {
-  try {
-    const dt = DateTime.now().setZone(timezone)
-    return dt.isValid && dt.zone.name === timezone
-  } catch {
-    return false
-  }
-}
-
-/**
- * Convert a local time (hour/minute) in a timezone to UTC for a specific date
- */
-export function localTimeToUtc(
-  date: DateTime,
-  hour: number,
-  minute: number,
-  timezone: string,
-): DateTime {
-  return DateTime.fromObject(
-    {
-      year: date.year,
-      month: date.month,
-      day: date.day,
-      hour,
-      minute,
-      second: 0,
-      millisecond: 0,
-    },
-    { zone: timezone },
-  ).toUTC()
-}
-
-/**
  * Get day of week (0=Monday..6=Sunday) from a DateTime
  * Note: Luxon's weekday is 1=Monday..7=Sunday, we convert to 0-indexed
  */
@@ -105,24 +63,4 @@ export function getDayOfWeek(dt: DateTime): number {
 export function dowToRRuleDay(dow: number): string {
   const days = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU']
   return days[dow]
-}
-
-/**
- * Convert RRULE BYDAY abbreviation to 0-indexed DOW (0=Mon..6=Sun)
- */
-export function rruleDayToDow(day: string): number {
-  const days: Record<string, number> = {
-    MO: 0,
-    TU: 1,
-    WE: 2,
-    TH: 3,
-    FR: 4,
-    SA: 5,
-    SU: 6,
-  }
-  const result = days[day.toUpperCase()]
-  if (result === undefined) {
-    throw new Error(`Invalid RRULE day abbreviation: ${day}`)
-  }
-  return result
 }

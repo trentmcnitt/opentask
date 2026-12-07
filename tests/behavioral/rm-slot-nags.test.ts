@@ -70,7 +70,7 @@ function makeReminder(
 
 /**
  * One cron tick, minus APNs: the slot-open push first (it stamps the nag's
- * clock, as `checkSlotReminders` does), then the nag — decide, then claim.
+ * clock, as the minute tick's slot-open source does), then the nag — decide, then claim.
  * Returns the nags that went out.
  */
 function tick(now: Date) {

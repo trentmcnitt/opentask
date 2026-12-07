@@ -911,3 +911,40 @@ describe('RD-015: yearly rules keep their month (BYMONTH)', () => {
     expect(getLocalTime(next)).toMatchObject({ month: 9, day: 1, hour: 9 })
   })
 })
+
+/**
+ * The first occurrence does not depend on the PROCESS's timezone (kept from
+ * the retired recurrence-preview test, CORE-4). rrule.js works in UTC: a
+ * pattern anchored in the process's own zone (`new Date(2020, 0, 1, h, m)`)
+ * moved a late-evening rule a weekday late wherever 23:00 local is the next
+ * day in UTC — New York, but never a UTC CI box. The server anchors in UTC
+ * (`gridDtstart`, `toNaiveLocal` / `fromNaiveLocal`), so a process in New York
+ * gets the same Wednesday 23:00 Chicago as one in UTC.
+ */
+describe('computeFirstOccurrence and the process timezone', () => {
+  afterEach(() => vi.useRealTimers())
+
+  test('a late-evening weekly rule lands on its own weekday when the process runs in New York', () => {
+    // Thu 2026-01-15 10:00 Chicago.
+    vi.setSystemTime(new Date('2026-01-15T16:00:00Z'))
+    const originalTz = process.env.TZ
+    process.env.TZ = 'America/New_York'
+    try {
+      expect(new Date(2026, 0, 1).getTimezoneOffset()).toBe(300)
+      const first = computeFirstOccurrence(
+        'FREQ=WEEKLY;BYDAY=WE;BYHOUR=23;BYMINUTE=0',
+        null,
+        'America/Chicago',
+        new Date(),
+        CALENDAR_DAY_START,
+      )
+      // The next Wednesday, Jan 21, at 23:00 Chicago (05:00Z the next day).
+      expect(first.toISOString()).toBe('2026-01-22T05:00:00.000Z')
+      const local = DateTime.fromJSDate(first).setZone('America/Chicago')
+      expect([local.weekday, local.hour]).toEqual([3, 23])
+    } finally {
+      if (originalTz === undefined) delete process.env.TZ
+      else process.env.TZ = originalTz
+    }
+  })
+})

@@ -359,48 +359,6 @@ export function formatTimeInTimezone(isoUtc: string, timezone: string): string {
   return formatTimeInZone(new Date(isoUtc), timezone)
 }
 
-/**
- * Compact task age for the dashboard TaskRow metadata line.
- *
- * Returns a compact "Xd old" string when the anchor is 1+ calendar days old
- * (in the user's timezone), or null if the anchor is less than 1 day old.
- *
- * Anchor dates (chosen by caller):
- * - One-off tasks: original_due_at ?? created_at (captures deferral time when present)
- * - Recurring tasks: original_due_at ?? due_at
- *
- * Ranges: 1–6d → "Xd old", 7–29d → "Xw old", 30–364d → "Xmo old", 365+ → "Xy old"
- */
-export function formatTaskAge(
-  anchorIsoUtc: string,
-  timezone: string,
-  dayStart: string,
-  now: Date = new Date(),
-): string | null {
-  const anchor = new Date(anchorIsoUtc)
-
-  if (anchor > now) return null
-
-  const calendarDays = daysBetween(anchor, now, timezone, dayStart)
-
-  if (calendarDays < 1) return null
-
-  if (calendarDays < 7) return `${calendarDays}d old`
-
-  if (calendarDays < 30) {
-    const weeks = Math.floor(calendarDays / 7)
-    return `${weeks}w old`
-  }
-
-  if (calendarDays < 365) {
-    const months = Math.floor(calendarDays / 30)
-    return `${Math.max(1, months)}mo old`
-  }
-
-  const years = Math.floor(calendarDays / 365)
-  return `${years}y old`
-}
-
 /** "2 hours ago", "3 days ago", "4 weeks ago", "2 months ago" — the largest whole unit, at least 1 minute. */
 function formatTimeAgo(anchor: DateTime, now: DateTime): string {
   const diff = now.diff(anchor, ['months', 'weeks', 'days', 'hours', 'minutes'])
@@ -428,8 +386,8 @@ export interface TaskSince {
 /**
  * Task age for QuickActionPanel's "since X" indicator on the recurrence line.
  *
- * Unlike `formatTaskAge` (TaskRow's compact "Xd old"), this returns a label
- * plus the full date and a relative time for the hover/tap popover.
+ * Returns a label plus the full date and a relative time for the hover/tap
+ * popover.
  *
  * For one-off tasks: age is based on original_due_at ?? created_at. When
  * original_due_at exists, it shows how long since the task was first due

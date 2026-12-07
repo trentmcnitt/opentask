@@ -65,7 +65,7 @@ export const JUST_ADDED_WINDOW_MS = JUST_ADDED_WINDOW_MINUTES * 60 * 1000
 /**
  * Was the task CREATED inside the Just added window? The "AI finished" push's own rule
  * (`claimNotification`, enrichment-notify.ts): only a task created in the last 15 minutes
- * gets it, whatever later events the card reads (`isJustAdded`). Enrichment reads it too,
+ * gets it, whatever later events the card reads (`justAddedEvent`). Enrichment reads it too,
  * so it never dismisses a task whose "AI finished" banner it is about to send
  * (`applyEnrichment`). An unparseable `created_at` is outside.
  */
@@ -112,11 +112,6 @@ function latestEvent(task: Task): JustAddedEvent | null {
 export function justAddedEvent(task: Task, now: number): JustAddedEvent | null {
   const event = latestEvent(task)
   return event && event.at > now - JUST_ADDED_WINDOW_MS ? event : null
-}
-
-/** True while the task is in the card (added or targeted inside the window). */
-export function isJustAdded(task: Task, now: number): boolean {
-  return justAddedEvent(task, now) !== null
 }
 
 /**
@@ -171,25 +166,9 @@ export function justAddedEntryKey(entry: { task: Task; at: number }): string {
 }
 
 /**
- * The moment (epoch ms) the next task in the window ages out of it, or null
- * when none is in the window. The last of `nextJustAddedTick`'s ticks for a
- * task is this moment; the dashboard schedules on the ticks.
- */
-export function nextJustAddedExpiry(tasks: Task[], now: number): number | null {
-  let next: number | null = null
-  for (const t of tasks) {
-    const event = latestEvent(t)
-    if (!event) continue
-    const expiry = event.at + JUST_ADDED_WINDOW_MS
-    if (expiry > now && (next === null || expiry < next)) next = expiry
-  }
-  return next
-}
-
-/**
  * The next moment anything in the card changes on screen: an entry's age
  * turning over ("2m ago" → "3m ago", every whole minute after its latest
- * event) or, at the fifteenth, the task aging out. Null when nothing is in
+ * event) or, at the fifteenth, the task aging out (its last tick). Null when nothing is in
  * the window. `useJustAddedClock` schedules ONE timeout for this — the next
  * visible change — rather than ticking on an interval.
  */

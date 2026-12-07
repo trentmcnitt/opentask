@@ -8,15 +8,11 @@
 export {
   utcToLocal,
   localToUtc,
-  nowInTimezone,
   nowUtc,
   parseAnchorTime,
   formatAnchorTime,
-  isValidTimezone,
-  localTimeToUtc,
   getDayOfWeek,
   dowToRRuleDay,
-  rruleDayToDow,
 } from './timezone'
 
 // RRULE building and parsing
@@ -35,7 +31,7 @@ export {
 } from './rrule-builder'
 
 // Anchor field derivation
-export { deriveAnchorFields, extractTimeOfDay, type AnchorFields } from './anchor-derivation'
+export { deriveAnchorFields, type AnchorFields } from './anchor-derivation'
 
 // Every non-quota rule has a time of day (2026-10-12)
 export {

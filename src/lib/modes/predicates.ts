@@ -85,11 +85,6 @@ export function todayRunTime(task: Task, ctx: ModeContext): string | null {
   return todayRun(task, ctx) === 2 ? task.deadline_at : task.due_at
 }
 
-/** Today's order key: the target, else the deadline — past times sort first. */
-export function todayTime(task: Task): string | null {
-  return task.due_at ?? task.deadline_at
-}
-
 /** In the queue, pulled off a target or a deck by the rollover. */
 export function wasPulled(task: Task): boolean {
   return (
