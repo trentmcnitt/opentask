@@ -22,13 +22,23 @@
 import path from 'path'
 import Database from 'better-sqlite3'
 import { DateTime } from 'luxon'
-import { test, expect, uniqueTitle, withPreferences } from './fixtures'
+import { targetTodayTimeFor } from '@/lib/snooze'
+import {
+  test,
+  expect,
+  uniqueTitle,
+  withPreferences,
+  mostRecent,
+  pinClocks,
+  serverDayStart,
+  testNow,
+} from './fixtures'
 import type { Locator, Page } from '@playwright/test'
 
 const QUEUE_USER_ID = 2
 const TEST_TZ = process.env.E2E_TZ || 'America/Chicago'
 const DAY = 24 * 60 * 60 * 1000
-const daysFromNow = (n: number) => new Date(Date.now() + n * DAY).toISOString()
+const daysFromNow = (n: number) => new Date(testNow().getTime() + n * DAY).toISOString()
 
 /** The RRULE weekday of an instant in the user's zone: "MO" … "SU". */
 function weekdayCode(iso: string): string {
@@ -364,8 +374,34 @@ test('row tap and circle consider: a one-off leaves the queue, ticked in its hor
   }
 })
 
+/**
+ * Where "Target today" puts a target at the server's now (`testNow`): the
+ * app's own rule, `targetTodayTimeFor` (src/lib/snooze.ts), from the user's
+ * preferences, periods and day start.
+ */
+async function targetTodayAt(page: Page): Promise<number> {
+  const prefs = (await (await page.request.get('/api/user/preferences')).json()).data
+  const slots = (await (await page.request.get('/api/time-slots')).json()).data.time_slots
+  return Date.parse(
+    targetTodayTimeFor(
+      {
+        bulkSnoozeDefault: prefs.bulk_snooze_default,
+        defaultSnoozeOption: prefs.default_snooze_option,
+        morningTime: prefs.morning_time,
+      },
+      slots,
+      TEST_TZ,
+      await serverDayStart(page),
+      testNow(),
+    ),
+  )
+}
+
 test('Today retargets out of the queue; the checkbox is done', async ({ page }) => {
   const ids: number[] = []
+  // Both clocks on 10:30 (E2E-8b), well clear of a period start, so the
+  // target Today sets is one exact instant: the app's `targetTodayTimeFor`.
+  await pinClocks(page, mostRecent(10, 30, TEST_TZ))
   try {
     const targeted = await create(page, {
       title: uniqueTitle('TQ today'),
@@ -380,7 +416,10 @@ test('Today retargets out of the queue; the checkbox is done', async ({ page }) 
       .getByRole('button', { name: /^Target .* today/ })
       .click()
     await expect(row(pulledSegment(page), targeted)).toHaveCount(0)
-    await expect.poll(async () => (await stateOf(page, targeted)).target_at).not.toBeNull()
+    const expected = await targetTodayAt(page)
+    await expect
+      .poll(async () => Date.parse(String((await stateOf(page, targeted)).target_at)))
+      .toBe(expected)
     expect((await stateOf(page, targeted)).queued_at).toBeNull()
 
     await inPanel(page, 'queue_today', done)

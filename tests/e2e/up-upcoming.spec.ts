@@ -18,7 +18,17 @@
 import path from 'path'
 import Database from 'better-sqlite3'
 import { DateTime } from 'luxon'
-import { test, expect, backdateCreated, uniqueTitle, setPreferencesForTest } from './fixtures'
+import { autoTargetAt } from '@/lib/task-segments'
+import {
+  test,
+  expect,
+  backdateCreated,
+  uniqueTitle,
+  setPreferencesForTest,
+  mostRecent,
+  pinClocks,
+  testNow,
+} from './fixtures'
 import type { Page } from '@playwright/test'
 
 const TZ = process.env.E2E_TZ || 'America/Chicago'
@@ -56,14 +66,19 @@ function backdateTargetSet(ids: number[], days: number) {
 }
 
 const tomorrowAt = (hour: number) =>
-  DateTime.now().setZone(TZ).plus({ days: 1 }).set({ hour, minute: 0 }).toUTC().toISO()!
+  DateTime.fromJSDate(testNow())
+    .setZone(TZ)
+    .plus({ days: 1 })
+    .set({ hour, minute: 0 })
+    .toUTC()
+    .toISO()!
 
 /** A one-off with a deadline, one without, and a repeating task — all due tomorrow. */
 async function upcomingTrio(page: Page) {
   const withDeadline = await create(page, {
     title: uniqueTitle('UP deadline'),
     target_at: tomorrowAt(9),
-    deadline_at: DateTime.now()
+    deadline_at: DateTime.fromJSDate(testNow())
       .setZone(TZ)
       .plus({ days: 5 })
       .set({ hour: 23, minute: 59 })
@@ -191,6 +206,9 @@ test.describe('Upcoming', () => {
   test('a deadline row offers Remove target too (no Back to auto); it leaves Upcoming; Undo restores the pick', async ({
     authenticatedPage: page,
   }) => {
+    // Both clocks on 13:00 (E2E-8b), so the automatic target the server
+    // stores is the app's own `autoTargetAt` for the deadline, exactly.
+    await pinClocks(page, mostRecent(13, 0, TZ))
     const t = await upcomingTrio(page)
     try {
       const before = await stateOf(page, t.withDeadline)
@@ -201,9 +219,15 @@ test.describe('Upcoming', () => {
       await expect(row(page, t.withDeadline)).toHaveCount(0)
       // With the task queue off the server still keeps an automatic target
       // (A1, one release); with it on there is none (deadlines-page.spec.ts).
+      const prefs = (await (await page.request.get('/api/user/preferences')).json()).data
+      const auto = autoTargetAt(
+        String(before.deadline_at),
+        { timezone: TZ, morningTime: prefs.morning_time },
+        testNow(),
+      )
       await expect
-        .poll(async () => (await stateOf(page, t.withDeadline)).target_at)
-        .not.toBe(before.target_at)
+        .poll(async () => Date.parse(String((await stateOf(page, t.withDeadline)).target_at)))
+        .toBe(Date.parse(auto))
       await page.locator('[data-sonner-toast]').getByRole('button', { name: 'Undo' }).click()
       await expect
         .poll(async () => (await stateOf(page, t.withDeadline)).target_at)
@@ -248,10 +272,16 @@ test.describe('Check-in day', () => {
   test('the setting moves Weeks to its weekday, under its one-word title', async ({
     authenticatedPage: page,
   }) => {
-    const today = DateTime.now().setZone(TZ)
+    // Both clocks on a weekday's 13:00 that is not a Saturday (E2E-8b): the
+    // default check-in day IS Saturday (6), and picking it on a Saturday
+    // changed nothing for the test to see.
+    const lastMidday = mostRecent(13, 0, TZ)
+    await pinClocks(page, lastMidday.weekday === 6 ? lastMidday.minus({ days: 1 }) : lastMidday)
+    const today = DateTime.fromJSDate(testNow()).setZone(TZ)
     const weeks = await create(page, { title: uniqueTitle('UP weeks'), horizon: 'weeks' })
-    // Made yesterday: shown on today's check-in day, not on tomorrow's.
-    backdateCreated([weeks], { inSegments: true })
+    // Made before the pinned day (the pin is up to two days behind real now):
+    // shown on today's check-in day, not on tomorrow's.
+    backdateCreated([weeks], { inSegments: true, daysAgo: 3 })
     // Saturday, the default; put back when the test ends, however it ends.
     await setPreferencesForTest(page, { check_in_day: 6 })
     try {

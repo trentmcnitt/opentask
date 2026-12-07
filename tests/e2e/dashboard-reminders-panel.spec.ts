@@ -8,9 +8,20 @@
  * compact panel itself: default slot, paging, the row cap, and completion.
  * The cap rule it pins: 20 rows wide, 5 narrow, the rest behind "Show more".
  */
-import { test, expect, holdUntil, trashOpenReminders, uniqueTitle } from './fixtures'
+import {
+  test,
+  expect,
+  holdUntil,
+  trashOpenReminders,
+  uniqueTitle,
+  mostRecent,
+  pinClocks,
+  testNow,
+} from './fixtures'
 import type { Page } from '@playwright/test'
 import { DateTime } from 'luxon'
+import { CALENDAR_DAY_START } from '@/lib/opentask-day'
+import { naturalSlotIndex as appNaturalSlotIndex, type TimeSlot } from '@/lib/time-slot-assign'
 
 /**
  * The seeded test user's timezone — slot assignment is done in local time.
@@ -24,7 +35,7 @@ const TEST_TZ = process.env.E2E_TZ || 'America/Chicago'
 
 /** Today at HH:MM in the user's timezone, as a UTC ISO string. */
 function todayAt(hour: number, minute = 0): string {
-  return DateTime.now()
+  return DateTime.fromJSDate(testNow())
     .setZone(TEST_TZ)
     .set({ hour, minute, second: 0, millisecond: 0 })
     .toUTC()
@@ -48,11 +59,8 @@ async function deleteTasks(page: Page, ids: number[]): Promise<void> {
   for (const id of ids) await page.request.delete(`/api/tasks/${id}`)
 }
 
-interface TimeSlotDTO {
-  id: number
-  label: string
-  start_time: string
-}
+/** A period as `GET /api/time-slots` answers it: the app's own row. */
+type TimeSlotDTO = TimeSlot
 
 async function fetchTimeSlots(page: Page): Promise<TimeSlotDTO[]> {
   const res = await page.request.get('/api/time-slots')
@@ -70,25 +78,19 @@ function parseHHMM(value: string): number {
 }
 
 /**
- * Mirrors `naturalSlotIndex` in `src/lib/time-slot-assign.ts`: the latest slot
- * whose start is at or before now, else the first slot. Duplicated here
- * (rather than imported) because Playwright specs run outside the app's `@/`
- * path aliasing — see the other spec files, none of which import app source.
+ * The page's own `naturalSlotIndex` (src/lib/time-slot-assign.ts): the latest
+ * slot whose start is at or before now (the server's clock, `testNow`), else
+ * the first. This user runs with the task queue off, so its day starts at
+ * midnight (`dayBoundaryForUser`). (Specs can import app source: fixtures.ts
+ * does — this used to be a hand mirror.)
  */
 function naturalSlotIndex(slots: TimeSlotDTO[]): number {
-  const now = DateTime.now().setZone(TEST_TZ)
-  const minutes = now.hour * 60 + now.minute
-  let best = -1
-  let bestStart = -1
-  slots.forEach((s, i) => {
-    const start = parseHHMM(s.start_time)
-    if (start > minutes) return
-    if (start > bestStart) {
-      bestStart = start
-      best = i
-    }
-  })
-  return best >= 0 ? best : 0
+  return appNaturalSlotIndex(
+    slots.map((slot) => ({ slot })),
+    TEST_TZ,
+    testNow(),
+    CALENDAR_DAY_START,
+  )
 }
 
 function panel(page: Page) {
@@ -773,15 +775,13 @@ test.describe('Dashboard Reminders panel — press and hold', () => {
     // panel should move on once that slot is finished. That needs a slot
     // BEFORE the one the day is in, which does not exist until the second
     // slot of the day has started — `E2E_TZ` can put any run there.
+    // Both clocks on 13:00 (E2E-8b), when the day's first periods have passed;
+    // before the second period of the day starts there is no earlier one, and
+    // this used to skip (00:00–08:59 on CI).
+    await pinClocks(page, mostRecent(13, 0, TEST_TZ))
     const slots = await fetchTimeSlots(page)
     const naturalIndex = naturalSlotIndex(slots)
-    const localNow = DateTime.now().setZone(TEST_TZ)
-    const started =
-      parseHHMM(slots[naturalIndex].start_time) <= localNow.hour * 60 + localNow.minute
-    test.skip(
-      naturalIndex === 0 || !started,
-      'no slot of the day has passed yet; set E2E_TZ to a later local time',
-    )
+    expect(naturalIndex, 'at 13:00 a period of the day has passed').toBeGreaterThan(0)
     const past = slots[naturalIndex - 1]
     const natural = slots[naturalIndex]
     const pastAt = parseHHMM(past.start_time) + 1
@@ -833,15 +833,13 @@ test.describe('Dashboard Reminders panel — press and hold', () => {
     // Trent, 2026-09-23: "Once I finish morning, it should take me
     // automatically back to early morning." Needs a slot before the current
     // one — see the test above for why and how `E2E_TZ` provides it.
+    // Both clocks on 13:00 (E2E-8b), when the day's first periods have passed;
+    // before the second period of the day starts there is no earlier one, and
+    // this used to skip (00:00–08:59 on CI).
+    await pinClocks(page, mostRecent(13, 0, TEST_TZ))
     const slots = await fetchTimeSlots(page)
     const naturalIndex = naturalSlotIndex(slots)
-    const localNow = DateTime.now().setZone(TEST_TZ)
-    const started =
-      parseHHMM(slots[naturalIndex].start_time) <= localNow.hour * 60 + localNow.minute
-    test.skip(
-      naturalIndex === 0 || !started,
-      'no slot of the day has passed yet; set E2E_TZ to a later local time',
-    )
+    expect(naturalIndex, 'at 13:00 a period of the day has passed').toBeGreaterThan(0)
     const earliest = slots[0]
     const natural = slots[naturalIndex]
     const earliestAt = parseHHMM(earliest.start_time) + 1

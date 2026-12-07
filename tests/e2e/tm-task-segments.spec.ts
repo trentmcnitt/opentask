@@ -14,6 +14,7 @@
 import path from 'path'
 import Database from 'better-sqlite3'
 import { DateTime } from 'luxon'
+import { targetTodayTimeFor } from '@/lib/snooze'
 import {
   test,
   expect,
@@ -21,6 +22,10 @@ import {
   hideStraySegmentTasks,
   showAllNow,
   uniqueTitle,
+  testNow,
+  mostRecent,
+  pinClocks,
+  serverDayStart,
 } from './fixtures'
 import type { Page } from '@playwright/test'
 
@@ -49,10 +54,36 @@ const segmentRow = (page: Page, id: number) =>
 // not on other days — see `hideStraySegmentTasks`.
 test.beforeEach(() => hideStraySegmentTasks())
 
+/**
+ * Where "Target today" puts a target at the server's now (`testNow`): the
+ * app's own rule, `targetTodayTimeFor` (src/lib/snooze.ts), from the user's
+ * preferences, periods and day start.
+ */
+async function targetTodayAt(page: Page): Promise<number> {
+  const prefs = (await (await page.request.get('/api/user/preferences')).json()).data
+  const slots = (await (await page.request.get('/api/time-slots')).json()).data.time_slots
+  return Date.parse(
+    targetTodayTimeFor(
+      {
+        bulkSnoozeDefault: prefs.bulk_snooze_default,
+        defaultSnoozeOption: prefs.default_snooze_option,
+        morningTime: prefs.morning_time,
+      },
+      slots,
+      TEST_TZ,
+      await serverDayStart(page),
+      testNow(),
+    ),
+  )
+}
+
 test.describe('Task segments', () => {
   test('sit under the slots on /reminders; circle considers, Today targets, Defer all defers', async ({
     authenticatedPage: page,
   }) => {
+    // Both clocks on 10:30 (E2E-8b), well clear of a period start, so the
+    // target Today sets is one exact instant: the app's `targetTodayTimeFor`.
+    await pinClocks(page, mostRecent(10, 30, TEST_TZ))
     const titles = ['A', 'B', 'C'].map((s) => uniqueTitle(`TM seg ${s}`))
     const ids: number[] = []
     for (const title of titles) ids.push(await create(page, { title, horizon: 'days' }))
@@ -93,7 +124,10 @@ test.describe('Task segments', () => {
         .getByRole('button', { name: /^Target .* today/ })
         .click()
       await expect(segmentRow(page, ids[1])).toHaveCount(0)
-      await expect.poll(async () => (await stateOf(page, ids[1])).target_at).not.toBeNull()
+      const expected = await targetTodayAt(page)
+      await expect
+        .poll(async () => Date.parse(String((await stateOf(page, ids[1])).target_at)))
+        .toBe(expected)
 
       // Not today, all ("Defer all" until 2026-10-30) → off today's list, not considered.
       await days.getByRole('button', { name: /^Not today: all/ }).click()
@@ -194,7 +228,8 @@ async function inNaturalSlot(page: Page): Promise<{ id: number; due: string }> {
   const slots = ((await res.json()).data.time_slots as { id: number; start_time: string }[])
     .slice()
     .sort((a, b) => a.start_time.localeCompare(b.start_time))
-  const now = DateTime.now().setZone(TEST_TZ)
+  // The server's clock (`testNow`): the pinned instant when a test pins one.
+  const now = DateTime.fromJSDate(testNow()).setZone(TEST_TZ)
   const start = (s: { start_time: string }) => {
     const [h, m] = s.start_time.split(':').map(Number)
     return h * 60 + m
