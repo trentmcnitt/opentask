@@ -12,13 +12,11 @@ import {
   formatJustAddedAge,
   formatJustAddedLabel,
   isDeckUpdate,
-  isJustAdded,
   justAddedEntryKey,
   justAddedEvent,
   justAddedItemKind,
   justAddedTag,
   justAddedWhere,
-  nextJustAddedExpiry,
   nextJustAddedTick,
   selectJustAddedEntries,
 } from '@/lib/just-added'
@@ -115,51 +113,23 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-describe('isJustAdded', () => {
+// The card's window, read through `justAddedEvent` (what `selectJustAddedEntries` lists).
+describe('justAddedEvent: the window', () => {
   test('the window is 15 minutes, and exactly 15 minutes old is out', () => {
-    expect(isJustAdded(makeTask({ id: 1, created_at: ago(0) }), NOW)).toBe(true)
-    expect(isJustAdded(makeTask({ id: 1, created_at: ago(14 * MIN + 59_000) }), NOW)).toBe(true)
-    expect(isJustAdded(makeTask({ id: 1, created_at: ago(15 * MIN) }), NOW)).toBe(false)
-    expect(isJustAdded(makeTask({ id: 1, created_at: ago(HOUR) }), NOW)).toBe(false)
+    expect(justAddedEvent(makeTask({ id: 1, created_at: ago(0) }), NOW)).not.toBeNull()
+    expect(
+      justAddedEvent(makeTask({ id: 1, created_at: ago(14 * MIN + 59_000) }), NOW),
+    ).not.toBeNull()
+    expect(justAddedEvent(makeTask({ id: 1, created_at: ago(15 * MIN) }), NOW)).toBeNull()
+    expect(justAddedEvent(makeTask({ id: 1, created_at: ago(HOUR) }), NOW)).toBeNull()
   })
 
   test('a created_at a little ahead of this clock (server/client skew) is in', () => {
-    expect(isJustAdded(makeTask({ id: 1, created_at: ago(-5000) }), NOW)).toBe(true)
+    expect(justAddedEvent(makeTask({ id: 1, created_at: ago(-5000) }), NOW)).not.toBeNull()
   })
 
   test('an unparseable created_at is never pinned', () => {
-    expect(isJustAdded(makeTask({ id: 1, created_at: 'garbage' }), NOW)).toBe(false)
-  })
-})
-
-describe('nextJustAddedExpiry', () => {
-  test('is the earliest moment a task in the window turns 15 minutes old', () => {
-    const tasks = [
-      makeTask({ id: 1, created_at: ago(2 * MIN) }),
-      makeTask({ id: 2, created_at: ago(12 * MIN) }), // ages out first, in 3 minutes
-      makeTask({ id: 3, created_at: ago(HOUR) }), // already out — no timer for it
-    ]
-    expect(nextJustAddedExpiry(tasks, NOW)).toBe(NOW + 3 * MIN)
-  })
-
-  test('null when nothing is in the window, so no timer is scheduled', () => {
-    expect(nextJustAddedExpiry([makeTask({ id: 1, created_at: ago(HOUR) })], NOW)).toBeNull()
-    expect(nextJustAddedExpiry([], NOW)).toBeNull()
-  })
-
-  test('advancing to each expiry walks the tasks out one by one', () => {
-    const tasks = [
-      makeTask({ id: 1, created_at: ago(1 * MIN) }),
-      makeTask({ id: 2, created_at: ago(4 * MIN) }),
-    ]
-    const first = nextJustAddedExpiry(tasks, NOW)!
-    expect(first).toBe(NOW + 11 * MIN)
-    expect(tasks.filter((t) => isJustAdded(t, first)).map((t) => t.id)).toEqual([1])
-    const second = nextJustAddedExpiry(tasks, first)!
-    expect(second).toBe(NOW + 14 * MIN)
-    expect(tasks.filter((t) => isJustAdded(t, second))).toEqual([])
-    expect(nextJustAddedExpiry(tasks, second)).toBeNull()
-    expect(first).toBe(Date.parse(tasks[1].created_at) + JUST_ADDED_WINDOW_MS)
+    expect(justAddedEvent(makeTask({ id: 1, created_at: 'garbage' }), NOW)).toBeNull()
   })
 })
 
@@ -173,7 +143,7 @@ describe('nextJustAddedTick', () => {
       if (tick === null) break
       expect(tick).toBeGreaterThan(now)
       now = tick
-      badges.push(isJustAdded(task, now) ? formatJustAddedAge(task, now) : 'gone')
+      badges.push(justAddedEvent(task, now) ? formatJustAddedAge(task, now) : 'gone')
     }
     expect(nextJustAddedTick([task], NOW)).toBe(NOW + 20_000)
     expect(badges).toEqual([
@@ -191,7 +161,8 @@ describe('nextJustAddedTick', () => {
       '14m ago',
       'gone',
     ])
-    expect(now).toBe(nextJustAddedExpiry([task], NOW))
+    // The last tick is the age-out: 15 minutes after the add.
+    expect(now).toBe(NOW - (2 * MIN + 40_000) + JUST_ADDED_WINDOW_MS)
   })
 
   test('the soonest across tasks; a created_at ahead of this clock ticks a minute after it', () => {
@@ -244,8 +215,8 @@ describe('selectJustAddedEntries', () => {
     expect(formatJustAddedLabel(entries[0], NOW)).toBe('Targeted 1m ago')
     // The window runs from the targeting: in at 14m after it, out at 15m —
     // though the add itself left the window long before.
-    expect(isJustAdded(task, NOW + 13 * MIN)).toBe(true)
-    expect(isJustAdded(task, NOW + 14 * MIN)).toBe(false)
+    expect(justAddedEvent(task, NOW + 13 * MIN)).not.toBeNull()
+    expect(justAddedEvent(task, NOW + 14 * MIN)).toBeNull()
   })
 
   test('an old targeting never revives an add: only the latest event counts', () => {
@@ -261,7 +232,9 @@ describe('the targeted event drives the clock, the tag and Clear', () => {
       created_at: ago(14 * MIN + 30_000),
       segment_targeted_at: ago(40_000),
     })
-    expect(nextJustAddedExpiry([task], NOW)).toBe(NOW - 40_000 + JUST_ADDED_WINDOW_MS)
+    const out = NOW - 40_000 + JUST_ADDED_WINDOW_MS
+    expect(justAddedEvent(task, out - 1)).not.toBeNull()
+    expect(justAddedEvent(task, out)).toBeNull()
     expect(nextJustAddedTick([task], NOW)).toBe(NOW + 20_000)
   })
 

@@ -98,7 +98,7 @@ import { getDb } from '@/core/db'
 import { dayBoundaryForUser } from '@/core/tasks/rollover-time'
 import { log } from '@/lib/logger'
 import { parseEnvInt } from '@/lib/env'
-import { isApnsConfigured, sendApnsSlotReminder, slotWaitingBody } from '@/core/notifications/apns'
+import { sendApnsSlotReminder, slotWaitingBody } from '@/core/notifications/apns'
 import { pendingSlotNotifications, waitingBySlot } from '@/core/notifications/slot-reminders'
 import { listTimeSlots } from '@/core/time-slots'
 import { parseHHMM, type TimeSlot } from '@/lib/time-slot-assign'
@@ -106,7 +106,7 @@ import { openTaskDaySpan, periodOpensAt } from '@/lib/opentask-day'
 import { notifiableUsers, type NotifiableUser } from '@/core/notifications/notifiable-users'
 import { nagIntervalMinutes, userNagTiers, type NagTiers } from '@/core/notifications/nag-ladder'
 import { claimNagSend, nagPace, nagSendDue, SLOT_NAG_KEY } from '@/core/notifications/nag-sends'
-import { runTick, type Channels, type SourcePlan, type TickSource } from '@/core/notifications/tick'
+import { type Channels, type SourcePlan, type TickSource } from '@/core/notifications/tick'
 
 const DEFAULT_RETENTION_DAYS = 30
 
@@ -319,12 +319,6 @@ export const SLOT_NAG_SOURCE: TickSource = {
   name: 'Slot nag checker',
   minuteKey: 'tick-slot-nag',
   plan: planSlotNagSends,
-}
-
-/** The slot nag on its own (tests): one tick with this source alone. */
-export async function checkSlotNags(nowOverride?: Date): Promise<void> {
-  if (!isApnsConfigured()) return
-  await runTick([SLOT_NAG_SOURCE], nowOverride ?? new Date())
 }
 
 /**

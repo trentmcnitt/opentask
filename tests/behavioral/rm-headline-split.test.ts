@@ -14,17 +14,24 @@ import { describe, expect, test } from 'vitest'
 import {
   dayCountLabel,
   dayCountRuns,
-  dayCountText,
   dayDoneRuns,
-  dayDoneText,
   headlineCounts,
   summarizeReminders,
   tasksWaitingText,
   waitingSoFarRuns,
-  waitingSoFarText,
 } from '@/lib/reminders-summary'
 import { segmentCounts } from '@/lib/task-segments'
+import type { CountPart, HeadlineCounts } from '@/lib/reminders-summary'
 import type { TimeSlot } from '@/lib/time-slot-assign'
+
+/** The runs as the headline draws them, joined by " · " (what the user reads). */
+const SEP = ' · '
+const waitingSoFarText = (c: HeadlineCounts) => waitingSoFarRuns(c).join(SEP)
+const dayCountText = (c: HeadlineCounts) =>
+  dayCountRuns(c)
+    .map((run: CountPart[]) => run.map((p) => p.text).join(''))
+    .join(SEP)
+const dayDoneText = (c: HeadlineCounts) => dayDoneRuns(c).join(SEP)
 
 const TZ = 'America/Chicago'
 // 10:00 Chicago: Morning (08:00) has started, Evening (18:00) has not.

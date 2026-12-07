@@ -14,7 +14,6 @@
 import { describe, test, expect } from 'vitest'
 import {
   trackStream,
-  periodSuffix,
   trackStripeClass,
   TRACK_NEUTRAL_CLASS,
   type TrackStreamItem,
@@ -136,21 +135,6 @@ describe('the colour a cluster is drawn in', () => {
     const items = trackStream([quota('Eggs', ['ai-failed'])], CONFIG)
     expect(items.map((i) => i.color)).toEqual([null, null])
     expect(titles(items)).toEqual(['Other'])
-  })
-})
-
-describe('the period suffix on a chip', () => {
-  test('is two letters at most, one per period', () => {
-    expect(periodSuffix('today')).toBe('d')
-    expect(periodSuffix('this week')).toBe('wk')
-    expect(periodSuffix('this month')).toBe('mo')
-    expect(periodSuffix('this year')).toBe('yr')
-  })
-
-  test('is nothing at all when the period is not one we know', () => {
-    // A quota with no rule has no period; printing the raw string inside a chip
-    // would be worse than printing nothing.
-    expect(periodSuffix('every other Tuesday')).toBeNull()
   })
 })
 

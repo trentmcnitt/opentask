@@ -6,7 +6,7 @@ import { CALENDAR_DAY_START } from '@/lib/opentask-day'
  * `naturalSlotIndex` picks the GROUP index the day is naturally in right now —
  * the dashboard Reminders panel's default page, mirroring
  * `RemindersTimeline.naturalSlotIndex` in `ios/OpenTaskWidgets/RemindersWidget.swift`.
- * Unlike `currentSlot`, it always resolves to an index (a pager has to land on
+ * It always resolves to an index (a pager has to land on
  * something) and it never lands on the trailing un-slotted group by falling
  * back — only by finding nothing slotted at all.
  */

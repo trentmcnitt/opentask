@@ -14,7 +14,6 @@ import {
   cadenceMark,
   describeCadence,
   describeTimeOfDay,
-  isCompleteSchedule,
   readSchedule,
   sameSchedule,
   slotAtMinutes,
@@ -156,7 +155,7 @@ describe('writing a schedule', () => {
     )
   })
 
-  test('a repeating schedule without a time is incomplete, and building it throws', () => {
+  test('building a repeating schedule without a time throws', () => {
     const s = {
       cadence: 'daily' as const,
       days: [],
@@ -164,17 +163,7 @@ describe('writing a schedule', () => {
       time: null,
       custom: null,
     }
-    expect(isCompleteSchedule(s)).toBe(false)
     expect(() => buildSchedule(s)).toThrow()
-  })
-
-  test('weekly with no days is incomplete', () => {
-    expect(
-      isCompleteSchedule({ cadence: 'weekly', days: [], monthDay: 1, time: 420, custom: null }),
-    ).toBe(false)
-    expect(
-      isCompleteSchedule({ cadence: 'weekly', days: [0], monthDay: 1, time: 420, custom: null }),
-    ).toBe(true)
   })
 })
 

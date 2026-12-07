@@ -63,7 +63,6 @@ export function getUndoHistory(userId: number, limit: number = 50): UndoLogEntry
 /**
  * Count undoable actions (non-undone entries) for a user.
  * When `afterId` is provided, only counts entries with id > afterId (session-scoped).
- * Also used as the boolean check: count > 0 means canUndo.
  */
 export function countUndoable(userId: number, afterId?: number): number {
   const db = getDb()
@@ -95,20 +94,6 @@ export function countRedoable(userId: number, afterId?: number): number {
     .prepare('SELECT COUNT(*) as count FROM undo_log WHERE user_id = ? AND undone = 1')
     .get(userId) as { count: number }
   return row.count
-}
-
-/**
- * Check if user can undo (has non-undone actions)
- */
-export function canUndo(userId: number): boolean {
-  return countUndoable(userId) > 0
-}
-
-/**
- * Check if user can redo (has undone actions)
- */
-export function canRedo(userId: number): boolean {
-  return countRedoable(userId) > 0
 }
 
 /**

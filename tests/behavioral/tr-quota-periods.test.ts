@@ -5,7 +5,7 @@
  * WEEKLY, so editing only the target rewrote the schedule underneath the user.
  */
 import { describe, test, expect } from 'vitest'
-import { quotaFreqOf, periodLabel, periodShort, groupByPeriod, QUOTA_PERIODS } from '@/lib/track'
+import { quotaFreqOf, periodLabel, groupByPeriod, QUOTA_PERIODS } from '@/lib/track'
 import type { Task } from '@/types'
 
 const task = (rrule: string | null): Task => ({ rrule }) as Task
@@ -15,7 +15,6 @@ describe('quota periods', () => {
     for (const p of QUOTA_PERIODS) {
       expect(quotaFreqOf(`FREQ=${p.freq}`)).toBe(p.freq)
       expect(periodLabel(`FREQ=${p.freq}`)).toBe(p.label)
-      expect(periodShort(p.label)).toBe(p.short)
     }
   })
 

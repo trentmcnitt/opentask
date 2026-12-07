@@ -378,24 +378,6 @@ export function quotaPeriodKey(rrule: string | null | undefined): string {
   return period.interval > 1 ? `${period.freq}/${period.interval}` : period.freq
 }
 
-/** "this week" → "week", for the period tag on a Quotas page row. */
-export function periodShort(label: string): string {
-  return QUOTA_PERIODS.find((p) => p.label === label)?.short ?? label
-}
-
-/**
- * "this week" → "wk", for the two-letter suffix a chip's count carries.
- *
- * Null rather than the label when the period is not one this app knows: the
- * suffix is decoration on a count, and printing "0/3·this week" inside a chip
- * would be worse than printing nothing. In the table with everything else about
- * a period, because that table exists precisely because this mapping used to be
- * written out in five places and two of them had drifted.
- */
-export function periodSuffix(label: string): string | null {
-  return QUOTA_PERIODS.find((p) => p.label === label)?.suffix ?? null
-}
-
 export interface TrackSummary {
   /** Logged, each quota capped at its target — overflow on one never pays for another. */
   done: number

@@ -12,14 +12,7 @@
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import { ZodError } from 'zod'
-import {
-  buildRule,
-  defaultRuleDraft,
-  describeRuleDraft,
-  parseRule,
-  parseRuleTime,
-  weeklyDayMissing,
-} from '@/lib/rrule-draft'
+import { buildRule, defaultRuleDraft, parseRule, weeklyDayMissing } from '@/lib/rrule-draft'
 import { shiftRuleDays, shiftedRuleHolds } from '@/core/recurrence/rule-shift'
 import { computeFirstOccurrence, isValidRRule } from '@/core/recurrence'
 import { validateTaskCreate, validateTaskUpdate } from '@/core/validation'
@@ -31,9 +24,11 @@ import { skipOccurrence } from '@/core/tasks/skip'
 import { setupTestDb, teardownTestDb, TEST_TIMEZONE, TEST_USER_ID } from '../helpers/setup'
 import { CALENDAR_DAY_START } from '@/lib/opentask-day'
 
-/** parse → build at the rule's own time. */
+/** parse → build at the rule's own time (its BYHOUR / BYMINUTE, else 9:00). */
 function roundTrip(rrule: string): string {
-  const { hour, minute } = parseRuleTime(rrule)
+  const part = (key: string) => new RegExp(`${key}=(\\d+)`).exec(rrule)?.[1]
+  const hour = Number(part('BYHOUR') ?? 9)
+  const minute = Number(part('BYMINUTE') ?? 0)
   return buildRule(parseRule(rrule)!, { hour, minute })
 }
 
@@ -98,36 +93,6 @@ describe('RD-DRAFT: parse and build round-trip', () => {
     const draft = parseRule('FREQ=MONTHLY;BYDAY=1SA;BYHOUR=8;BYMINUTE=0')!
     expect(buildRule({ ...draft, monthWeekday: null, monthDay: 7 }, '08:00')).toBe(
       'FREQ=MONTHLY;BYMONTHDAY=7;BYHOUR=8;BYMINUTE=0',
-    )
-  })
-
-  test('parseRuleTime: the rule, else initialTime, else 9:00', () => {
-    expect(parseRuleTime('FREQ=DAILY;BYHOUR=18;BYMINUTE=30', '07:00')).toEqual({
-      hour: 18,
-      minute: 30,
-    })
-    expect(parseRuleTime('FREQ=DAILY', '07:15')).toEqual({ hour: 7, minute: 15 })
-    expect(parseRuleTime(null, null)).toEqual({ hour: 9, minute: 0 })
-  })
-
-  test('describeRuleDraft — the picker preview', () => {
-    const t = { hour: 16, minute: 0 }
-    expect(describeRuleDraft(parseRule('FREQ=WEEKLY;BYDAY=FR')!, t)).toBe(
-      'Every week on Friday at 4:00 PM',
-    )
-    expect(describeRuleDraft(parseRule('FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR')!, t)).toBe(
-      'Weekdays at 4:00 PM',
-    )
-    // The interval is never dropped (2026-11-22: every other weekend read "Weekends").
-    expect(describeRuleDraft(parseRule('FREQ=WEEKLY;INTERVAL=2;BYDAY=SA,SU')!, t)).toBe(
-      'Every 2 weeks on weekends at 4:00 PM',
-    )
-    expect(describeRuleDraft(parseRule('FREQ=WEEKLY;BYDAY=SA,SU')!, t)).toBe('Weekends at 4:00 PM')
-    expect(describeRuleDraft(parseRule('FREQ=MONTHLY;BYDAY=1SA')!, t)).toBe(
-      'Every month on the 1st Sat at 4:00 PM',
-    )
-    expect(describeRuleDraft({ ...defaultRuleDraft('DAILY'), interval: 2 }, t)).toBe(
-      'Every 2 days at 4:00 PM',
     )
   })
 

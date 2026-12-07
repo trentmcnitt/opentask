@@ -152,14 +152,6 @@ export function buildSchedule(schedule: ReminderSchedule): string | null {
   }
 }
 
-/** Whether Save should be allowed: a weekly schedule needs at least one day. */
-export function isCompleteSchedule(schedule: ReminderSchedule): boolean {
-  if (schedule.cadence === 'once') return true
-  if (schedule.time === null) return false
-  if (schedule.cadence === 'weekly') return schedule.days.length > 0
-  return true
-}
-
 export function sameSchedule(a: ReminderSchedule, b: ReminderSchedule): boolean {
   if (a.cadence !== b.cadence) return false
   if (a.cadence === 'once') return true

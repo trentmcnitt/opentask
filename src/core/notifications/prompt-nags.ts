@@ -93,8 +93,8 @@ import { parseJsonColumn } from '@/core/tasks/read'
 import { dayBoundaryForUser } from '@/core/tasks/rollover-time'
 import { APP_URL, quotaPushLabel } from '@/core/notifications/format'
 import { dismissPromptNotifications } from '@/core/notifications/dismiss'
-import { isApnsConfigured, promptCollapseId, sendApnsPromptNag } from '@/core/notifications/apns'
-import { isWebPushConfigured, sendPushNotification } from '@/core/notifications/web-push'
+import { promptCollapseId, sendApnsPromptNag } from '@/core/notifications/apns'
+import { sendPushNotification } from '@/core/notifications/web-push'
 import { mergeSettled, type DeliveryResult } from '@/core/notifications/delivery-result'
 import { notifiableUsers } from '@/core/notifications/notifiable-users'
 import { nagIntervalMinutes, userNagTiers, type NagTiers } from '@/core/notifications/nag-ladder'
@@ -105,7 +105,6 @@ import {
 } from '@/core/notifications/reminder-nag-rule'
 import { CONSIDERED_ACTION, openedPeriods } from '@/core/notifications/reminder-nags'
 import {
-  runTick,
   type Channels,
   type Delivery,
   type PushKind,
@@ -478,12 +477,6 @@ export const PROMPT_NAG_SOURCE: TickSource = {
   name: 'Prompt push checker',
   minuteKey: 'tick-prompt-nags',
   plan: planPromptNagSends,
-}
-
-/** The named prompt pushes on their own (tests): one tick with this source alone. */
-export async function checkPromptNags(nowOverride?: Date): Promise<void> {
-  if (!isWebPushConfigured() && !isApnsConfigured()) return
-  await runTick([PROMPT_NAG_SOURCE], nowOverride ?? new Date())
 }
 
 /** Fields whose change can take a quota's prompt out of its named push. */

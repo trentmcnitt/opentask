@@ -73,8 +73,6 @@ const NEXT_INSTANT =
 const OCCURRENCE_DATE =
   'a rule’s or an occurrence’s own date (where a repeat, its relative target or its end falls, as the rule computes it)'
 const DELIBERATE_CALENDAR = 'compared with the calendar date on purpose'
-const WEEKDAY_HELPER =
-  'a helper returning the weekday of the DateTime it is given — its callers own which day that is'
 const NIGHT_HELPER =
   'the L9 night helper itself (src/lib/night-day.ts): a null day start reads the calendar (the switch off)'
 
@@ -354,11 +352,6 @@ const ALLOWLIST: Record<string, [number, string]> = {
   "src/core/ai/quick-take.ts: const currentTime = DateTime.now().setZone(timezone).toFormat('ccc, LLL d, h:mm a')":
     [1, SHELVED],
   // ── Helpers (TQ-G01 v2) ──
-  'src/core/recurrence/timezone.ts: export function getDayOfWeek(dt: DateTime): number {': [
-    1,
-    `${WEEKDAY_HELPER} (getDayOfWeek)`,
-  ],
-  'src/core/recurrence/timezone.ts: return dt.weekday - 1': [1, `${WEEKDAY_HELPER} (getDayOfWeek)`],
   'src/lib/night-day.ts: const today = dayStart ? openTaskDayOf(now, timezone, dayStart) : calendarDateOf(now, timezone)':
     [1, `${NIGHT_HELPER}`],
   // ── Not a user's day (TQ-G01 v2) ──

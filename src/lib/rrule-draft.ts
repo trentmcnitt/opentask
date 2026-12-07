@@ -30,7 +30,7 @@
  * (`draftToPatch`), so the rule text alone says whether the pattern changed.
  */
 
-import { formatTime, monthlyDay, parseRRuleParts, weeklyDaySet } from '@/lib/format-rrule'
+import { monthlyDay, parseRRuleParts } from '@/lib/format-rrule'
 
 export type RuleFrequency = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY'
 export type RuleEndType = 'never' | 'count' | 'date'
@@ -101,23 +101,6 @@ export function parseHHMM(
 /** { hour, minute } → "HH:MM". */
 export function toHHMM(hour: number, minute: number): string {
   return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
-}
-
-/**
- * The rule's time of day as written (BYHOUR/BYMINUTE), else `initialTime`
- * ("HH:MM"), else 9:00 — the picker's starting time.
- */
-export function parseRuleTime(
-  rrule: string | null | undefined,
-  initialTime?: string | null,
-): { hour: number; minute: number } {
-  const fallback = parseHHMM(initialTime) ?? { hour: 9, minute: 0 }
-  if (!rrule) return fallback
-  const parts = parseRRuleParts(rrule)
-  return {
-    hour: parts.BYHOUR ? parseInt(parts.BYHOUR) : fallback.hour,
-    minute: parts.BYMINUTE ? parseInt(parts.BYMINUTE) : fallback.minute,
-  }
 }
 
 /**
@@ -193,49 +176,6 @@ export function monthWeekdayLabel(w: MonthlyWeekday, withArticle: boolean): stri
   const setPos = w.setPos && /^[+-]?\d+$/.test(w.setPos) ? parseInt(w.setPos) : null
   const text = monthlyDay(w.byDay.split(',')[0], setPos)
   return withArticle ? text : text.replace(/^the /, '')
-}
-
-function monthlyPreview(monthDay: number | 'last', monthWeekday: MonthlyWeekday | null): string {
-  if (monthWeekday) return monthWeekdayLabel(monthWeekday, true)
-  return monthDay === 'last' ? 'the last day' : `day ${monthDay}`
-}
-
-/**
- * The draft in words, as the picker previews it: "Every week on Friday at
- * 4:00 PM", "Every month on the 1st Sat at 8:00 AM", "Weekdays at 9:00 AM".
- */
-export function describeRuleDraft(
-  draft: RuleDraft,
-  time: { hour: number; minute: number },
-): string {
-  const n = draft.interval
-  let base = ''
-  switch (draft.freq) {
-    case 'DAILY':
-      base = n === 1 ? 'Every day' : `Every ${n} days`
-      break
-    case 'WEEKLY': {
-      base = n === 1 ? 'Every week' : `Every ${n} weeks`
-      // Weekdays or weekends, with the interval ("Every 2 weeks on weekends").
-      // Seven days stays "Every week on …" here, as before.
-      const shortcut = draft.days.length === 7 ? null : weeklyDaySet(n, draft.days)
-      if (shortcut) base = shortcut
-      else if (draft.days.length > 0) {
-        const names = draft.days.map((d) => DAYS_OF_WEEK.find((day) => day.id === d)?.full || d)
-        base += ` on ${names.join(', ')}`
-      }
-      break
-    }
-    case 'MONTHLY':
-      base = n === 1 ? 'Every month' : `Every ${n} months`
-      base += ` on ${monthlyPreview(draft.monthDay, draft.monthWeekday)}`
-      break
-    case 'YEARLY':
-      base = n === 1 ? 'Every year' : `Every ${n} years`
-      break
-  }
-  base += ` at ${formatTime(time.hour, time.minute)}`
-  return base
 }
 
 /**

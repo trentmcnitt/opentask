@@ -88,33 +88,3 @@ export function deriveAnchorFields(
     anchor_dom: anchorDom,
   }
 }
-
-/**
- * Extract the time-of-day from an RRULE or due_at
- * Returns { hour, minute } in local timezone
- */
-export function extractTimeOfDay(
-  rrule: string | null,
-  dueAt: string | null,
-  timezone: string,
-): { hour: number; minute: number } | null {
-  if (rrule) {
-    const components = parseRRule(rrule)
-    if (components.byhour !== undefined) {
-      return {
-        hour: components.byhour,
-        minute: components.byminute ?? 0,
-      }
-    }
-  }
-
-  if (dueAt) {
-    const localDt = utcToLocal(dueAt, timezone)
-    return {
-      hour: localDt.hour,
-      minute: localDt.minute,
-    }
-  }
-
-  return null
-}

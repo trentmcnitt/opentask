@@ -181,35 +181,6 @@ export function groupBySlot<T extends SlottableItem>(
   return result
 }
 
-/**
- * The slot the day is "in" right now: the slot with the latest `start_time`
- * at or before the current local time. Before the first slot starts there is
- * no current slot (null) — the day hasn't reached its first moment yet.
- *
- * Used by the Reminders surface to decide which slot opens by default: the
- * user asked for the screen to read as "a handful", and the current slot is
- * the only one whose thoughts are timely. Everything else stays one tap away.
- */
-export function currentSlot(
-  slots: TimeSlot[],
-  timezone: string,
-  now: Date = new Date(),
-): TimeSlot | null {
-  const local = DateTime.fromJSDate(now).setZone(timezone)
-  const minutes = local.hour * 60 + local.minute
-  let best: TimeSlot | null = null
-  let bestStart = -1
-  for (const slot of slots) {
-    const start = parseHHMM(slot.start_time)
-    if (start === null || start > minutes) continue
-    if (start > bestStart) {
-      bestStart = start
-      best = slot
-    }
-  }
-  return best
-}
-
 /** A group of items sitting in a slot (or the un-slotted bucket) — the minimal
  * shape `naturalSlotIndex` needs, so it works on `ReminderGroup[]` (the
  * Reminders hook's shape) without this module importing that type. */
@@ -228,10 +199,8 @@ export interface SlotIndexed {
  * whose `start_time` is at or before the current local time, else the FIRST
  * slotted group (never the trailing un-slotted one) if the day hasn't reached
  * its first boundary yet — "here's what's coming" reads better at 5am than an
- * empty un-slotted pile. `currentSlot` above answers a narrower question (is
- * there a TimeSlot the clock is in right now) and returns null before the
- * first boundary; this always resolves to an index because a pager has to
- * land on something.
+ * empty un-slotted pile. It always resolves to an index, because a pager has
+ * to land on something.
  */
 /**
  * Wall-clock minutes from the day start (`dayStart`, HH:MM) to `minuteOfDay`
