@@ -35,17 +35,46 @@ async function titleOf(page: Page, id: number): Promise<string> {
   return (await (await page.request.get(`/api/tasks/${id}`)).json()).data.title
 }
 
-/** A settled `days` one-off made two days ago: it waits in today's Days segment. */
-async function daysTask(page: Page, title: string, extra: object = {}): Promise<number> {
+/**
+ * Two days before now, to the second (the stamp's format): the instant
+ * `daysTask` backdates to. A test that picks several rows takes ONE and
+ * passes it to each `daysTask`, so the rows share it exactly (below).
+ */
+function twoDaysAgo(): string {
+  const at = new Date(Date.now() - 2 * 864e5)
+  at.setUTCMilliseconds(0)
+  return at.toISOString().replace('.000Z', 'Z')
+}
+
+/**
+ * A settled `days` one-off made at `createdAt` (two days ago): it waits in
+ * today's Days segment.
+ *
+ * WHY AN EXPLICIT INSTANT (2026-12-07): this stamped SQLite's own 'now' minus
+ * two days, once per task. Three calls in a row usually landed in the same
+ * second, and the Newest view, which orders by `created_at`, kept them in the
+ * list's own order; when the calls straddled a second boundary (more often
+ * under CI's load) the later rows were newer and drawn first. The multi-pick
+ * Share and Copy tests read the drawn order, but the bar shares the selection
+ * in the page's task order, so they failed only then: "Share with three
+ * picked" on #542 and #545. Rows made in one test now share one instant.
+ */
+async function daysTask(
+  page: Page,
+  title: string,
+  extra: object = {},
+  createdAt: string = twoDaysAgo(),
+): Promise<number> {
   const res = await page.request.post('/api/tasks', {
     data: { title, horizon: 'days', ...extra },
   })
   const id = (await res.json()).data.id as number
   const db = new Database(path.join(process.cwd(), 'data', 'test-e2e.db'))
   try {
-    db.prepare(
-      `UPDATE tasks SET new_ended_at = created_at, created_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-2 day') WHERE id = ?`,
-    ).run(id)
+    db.prepare(`UPDATE tasks SET new_ended_at = created_at, created_at = ? WHERE id = ?`).run(
+      createdAt,
+      id,
+    )
   } finally {
     db.close()
   }
@@ -295,12 +324,18 @@ test('Share with three picked: one text, a block per task in the list’s order,
   const t1 = uniqueTitle('TE multi one')
   const t2 = uniqueTitle('TE multi two')
   const t3 = uniqueTitle('TE multi three')
+  const madeAt = twoDaysAgo()
   const ids = [
-    await daysTask(page, t1),
-    await daysTask(page, t2, {
-      notes: 'Bring the receipt.\n\nAsk about the warranty.\n[relay fetch <abc123@example.test>]',
-    }),
-    await daysTask(page, t3),
+    await daysTask(page, t1, {}, madeAt),
+    await daysTask(
+      page,
+      t2,
+      {
+        notes: 'Bring the receipt.\n\nAsk about the warranty.\n[relay fetch <abc123@example.test>]',
+      },
+      madeAt,
+    ),
+    await daysTask(page, t3, {}, madeAt),
   ]
   try {
     await page.addInitScript(() => {
@@ -366,13 +401,16 @@ test('Share with images: the payload is the 1080 px PNG card alone', async ({ pa
     (_, i) => `Step ${i + 1}: the spare key is under the third flowerpot by the gate.`,
   ).join('\n')
   const one = uniqueTitle('TE card one')
+  const madeAt = twoDaysAgo()
   const ids = [
-    await daysTask(page, one, {
-      notes: note,
-      deadline_at: new Date(Date.now() + 4 * 864e5).toISOString(),
-    }),
-    await daysTask(page, uniqueTitle('TE card two'), { notes: 'Bring the receipt.' }),
-    await daysTask(page, uniqueTitle('TE card three')),
+    await daysTask(
+      page,
+      one,
+      { notes: note, deadline_at: new Date(Date.now() + 4 * 864e5).toISOString() },
+      madeAt,
+    ),
+    await daysTask(page, uniqueTitle('TE card two'), { notes: 'Bring the receipt.' }, madeAt),
+    await daysTask(page, uniqueTitle('TE card three'), {}, madeAt),
   ]
   try {
     await page.addInitScript(() => {
@@ -458,7 +496,11 @@ test('⋯ → Copy: the very text a Share sends, to the clipboard, for two picke
   test.skip(browserName !== 'chromium', 'clipboard read needs Chromium')
   const a = uniqueTitle('TE copy one')
   const b = uniqueTitle('TE copy two')
-  const ids = [await daysTask(page, a, { notes: 'Left shelf.' }), await daysTask(page, b)]
+  const madeAt = twoDaysAgo()
+  const ids = [
+    await daysTask(page, a, { notes: 'Left shelf.' }, madeAt),
+    await daysTask(page, b, {}, madeAt),
+  ]
   try {
     await context.grantPermissions(['clipboard-read', 'clipboard-write'])
     await withPreferences(page, { default_grouping: 'new' }, async () => {
