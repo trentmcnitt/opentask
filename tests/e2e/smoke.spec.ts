@@ -14,12 +14,12 @@ test.describe('OpenTask Smoke Tests', () => {
     await expect(page).toHaveTitle(/OpenTask/i)
   })
 
-  test('API health check', async ({ request }) => {
-    // Test that the API is responding
+  test('API health check: the task list refuses a request with no credentials', async ({
+    request,
+  }) => {
+    // This request context carries no session and no token: the API is up and
+    // says 401. A 200 here would be an auth bypass, not a healthy API.
     const response = await request.get('/api/tasks')
-
-    // Should return 401 (unauthorized) or 200 (if authenticated)
-    // Either means the API is running
-    expect([200, 401]).toContain(response.status())
+    expect(response.status()).toBe(401)
   })
 })

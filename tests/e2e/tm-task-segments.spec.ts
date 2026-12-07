@@ -57,6 +57,14 @@ test.describe('Task segments', () => {
     const ids: number[] = []
     for (const title of titles) ids.push(await create(page, { title, horizon: 'days' }))
     backdateCreated(ids, { inSegments: true })
+    // A reminder, so there is a slot card to be under (the check below ran
+    // only when one happened to be there).
+    const slotNow = await inNaturalSlot(page)
+    const remId = await create(page, {
+      title: uniqueTitle('TM seg rem'),
+      is_reminder: true,
+      due_at: slotNow.due,
+    })
     try {
       await page.goto('/reminders')
       const days = page.locator('[data-task-segment="days"]')
@@ -65,11 +73,10 @@ test.describe('Task segments', () => {
 
       // Under the reminder slots (Trent, 10-11): below the last slot card.
       const slot = page.locator('[data-slot-key]').last()
-      if (await slot.count()) {
-        const segBox = await days.boundingBox()
-        const slotBox = await slot.boundingBox()
-        expect(segBox!.y).toBeGreaterThan(slotBox!.y)
-      }
+      await expect(slot).toBeVisible()
+      const segBox = await days.boundingBox()
+      const slotBox = await slot.boundingBox()
+      expect(segBox!.y).toBeGreaterThan(slotBox!.y)
 
       // Circle → considered (never a completion).
       await segmentRow(page, ids[0])
@@ -98,7 +105,7 @@ test.describe('Task segments', () => {
       // Defer all never touches a row already considered.
       expect((await stateOf(page, ids[0])).segment_deferred_at).toBeNull()
     } finally {
-      await trash(page, ids)
+      await trash(page, [...ids, remId])
     }
   })
 

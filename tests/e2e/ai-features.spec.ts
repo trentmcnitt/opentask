@@ -1,4 +1,4 @@
-import { test, expect, waitForTaskCreate } from './fixtures'
+import { test, expect, waitForPrefsLoaded, waitForTaskCreate } from './fixtures'
 
 /**
  * AI feature E2E tests.
@@ -19,14 +19,17 @@ test.describe('AI features (disabled)', () => {
     await expect(page.getByRole('menuitem', { name: 'AI Status' })).not.toBeVisible()
   })
 
-  test('AI chip does not render when AI is disabled', async ({ authenticatedPage: page }) => {
-    // Wait for initial data to load (task rows confirm hydration + data fetch).
-    // Do NOT use networkidle — the SSE sync stream keeps a connection open.
-    await page.waitForSelector('[id^="task-row-"], .text-4xl', { timeout: 10_000 })
-
-    // When AI returns 503, hasData is false so the AI filter chip in FilterBar
-    // doesn't render and no AI-related UI is shown.
-    await expect(page.getByText('tasks highlighted')).not.toBeVisible()
+  test('AI control does not render when AI is disabled', async ({ authenticatedPage: page }) => {
+    // Reload and wait until the preferences read has landed with the rows in:
+    // the control is drawn from it (`ai_available`), so a check before it
+    // would pass on any build. (It used to look for "tasks highlighted", a
+    // label the app no longer has anywhere.)
+    await waitForPrefsLoaded(
+      page,
+      () => page.reload(),
+      page.locator('[id^="task-row-"], .text-4xl').first(),
+    )
+    await expect(page.getByRole('button', { name: 'AI settings' })).toHaveCount(0)
   })
 
   test('task creation works normally without AI enrichment', async ({

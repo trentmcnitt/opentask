@@ -59,12 +59,15 @@ test('the widget tap lands on the Reminders card; the param goes; the re-tap rul
     const anchor = page.locator('[data-task-list-landing]')
     const cardBox = (await card.boundingBox())!
     expect((await anchor.boundingBox())!.y).toBeGreaterThanOrEqual(cardBox.y + cardBox.height)
-    // Afterwards the re-tap rule as ever: not at the top → the top; at the top → the tasks.
+    // Afterwards the re-tap rule as ever: not at the top → the top; at the top
+    // → the tasks. Both halves, every time: the card can land at the top
+    // (where only the second half would run), so the page is first put
+    // somewhere below it (`room` leaves the space).
     const dashboard = page.locator('nav').getByRole('link', { name: 'Dashboard', exact: true })
-    if ((await page.evaluate(() => window.scrollY)) > 8) {
-      await dashboard.click()
-      await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
-    }
+    await page.evaluate(() => window.scrollTo(0, 200))
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(200)
+    await dashboard.click()
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
     await dashboard.click()
     await onTheLine(anchor)
   } finally {

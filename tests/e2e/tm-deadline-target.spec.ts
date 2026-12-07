@@ -77,7 +77,7 @@ async function snoozeButton(page: Page, id: number, title: string): Promise<Loca
 }
 
 test.describe('Deadline: the snooze menu', () => {
-  test('"Morning of the deadline" moves the target to the deadline\'s morning; a picked target offers Remove target', async ({
+  test('"Morning of the deadline" moves the target to the deadline\'s day, a picked target; the clock\'s menu has no Remove target', async ({
     page,
   }) => {
     const title = uniqueTitle('TM8 deadline day')

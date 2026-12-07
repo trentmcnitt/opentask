@@ -117,7 +117,7 @@ async function freshToast(page: Page, id: number): Promise<Locator> {
  * toaster's, and at every point the two share, and at the menu's own
  * centre, the hit element is inside the menu.
  */
-async function expectAbove(menu: Locator, label: string) {
+async function expectAbove(menu: Locator, label: string, { overlaps = true } = {}) {
   await expect(menu, label).toBeVisible()
   // A sheet slides in: measure where it comes to rest.
   await menu.evaluate((el) =>
@@ -173,6 +173,11 @@ async function expectAbove(menu: Locator, label: string) {
   expect(result.menuLayer, `${label}: ${JSON.stringify(result)}`).toBeGreaterThan(
     result.toasterLayer,
   )
+  // "No misses" holds trivially where the menu and the toast share no point:
+  // where they should overlap, say so first.
+  if (overlaps) {
+    expect(result.overlapPoints, `${label}: ${JSON.stringify(result)}`).toBeGreaterThan(0)
+  }
   expect(result.misses, `${label}: ${JSON.stringify(result)}`).toEqual([])
   await page.keyboard.press('Escape')
   await expect(menu).toBeHidden()
@@ -243,7 +248,9 @@ test('a dashboard row’s target menu (a DropdownMenu) opens above a toast', asy
     await chip.evaluate((el) => el.scrollIntoView({ block: 'end', behavior: 'instant' }))
     await freshToast(page, ids[0])
     await chip.tap()
-    await expectAbove(page.locator(OPEN_MENU).last(), 'row target menu')
+    // This menu opens clear of the bottom-centre toast (no shared point), so
+    // the overlap is not asserted here; making it overlap is E2E-21.
+    await expectAbove(page.locator(OPEN_MENU).last(), 'row target menu', { overlaps: false })
   } finally {
     await page.request.post('/api/tasks/bulk/delete', { data: { ids } })
   }
