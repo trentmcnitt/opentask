@@ -7,14 +7,13 @@
 
 import { canonicalLabel } from '@/lib/label-vocabulary'
 import { NextRequest } from 'next/server'
-import { getAuthUser, AuthError } from '@/core/auth'
-import { success, unauthorized, badRequest, handleError, handleZodError } from '@/lib/api-response'
+import { getAuthUser } from '@/core/auth'
+import { success, unauthorized, badRequest, routeError } from '@/lib/api-response'
 import { formatTaskResponse, formatTasksResponse } from '@/lib/format-task'
 import { getTasks, getTaskById, createTask, type TaskKind } from '@/core/tasks'
 import { validateTaskCreate } from '@/core/validation'
 import { isAIEnabled, enrichSingleTask, describeEnrichment } from '@/core/ai'
 import { log } from '@/lib/logger'
-import { ZodError } from 'zod'
 import { withLogging } from '@/lib/with-logging'
 import { notifyDemoEngagement } from '@/lib/demo-notify'
 import { requestUndoId } from '@/core/request-context'
@@ -142,11 +141,7 @@ export const GET = withLogging(async function GET(request: NextRequest) {
       count: formattedTasks.length,
     })
   } catch (err) {
-    if (err instanceof AuthError) {
-      return unauthorized(err.message)
-    }
-    log.error('api', 'GET /api/tasks error:', err)
-    return handleError(err)
+    return routeError(err, 'GET /api/tasks')
   }
 })
 
@@ -187,13 +182,6 @@ export const POST = withLogging(async function POST(request: NextRequest) {
     const current = getTaskById(task.id) ?? task
     return success({ ...formatTaskResponse(current, user.timezone), ai, undo_id: undoId }, 201)
   } catch (err) {
-    if (err instanceof AuthError) {
-      return unauthorized(err.message)
-    }
-    if (err instanceof ZodError) {
-      return handleZodError(err)
-    }
-    log.error('api', 'POST /api/tasks error:', err)
-    return handleError(err)
+    return routeError(err, 'POST /api/tasks', { zod: true })
   }
 })

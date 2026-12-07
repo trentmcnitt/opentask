@@ -14,13 +14,11 @@
  */
 
 import { NextRequest } from 'next/server'
-import { requireAuth, AuthError } from '@/core/auth'
-import { success, unauthorized, handleError, handleZodError } from '@/lib/api-response'
+import { requireAuth } from '@/core/auth'
+import { success, routeError } from '@/lib/api-response'
 import { bulkDone } from '@/core/tasks'
 import { validateBulkComplete } from '@/core/validation'
-import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
-import { ZodError } from 'zod'
 import { requestUndoId } from '@/core/request-context'
 
 export const POST = withLogging(async function POST(request: NextRequest) {
@@ -52,9 +50,6 @@ export const POST = withLogging(async function POST(request: NextRequest) {
       undo_id: requestUndoId(),
     })
   } catch (err) {
-    if (err instanceof AuthError) return unauthorized(err.message)
-    if (err instanceof ZodError) return handleZodError(err)
-    log.error('api', 'POST /api/tasks/bulk/complete error:', err)
-    return handleError(err)
+    return routeError(err, 'POST /api/tasks/bulk/complete', { zod: true })
   }
 })

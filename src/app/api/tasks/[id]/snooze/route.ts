@@ -8,20 +8,10 @@
 
 import { NextRequest } from 'next/server'
 import { getAuthUser } from '@/core/auth'
-import { AppError } from '@/core/errors'
-import {
-  success,
-  unauthorized,
-  badRequest,
-  handleError,
-  handleZodError,
-  parseRouteId,
-} from '@/lib/api-response'
+import { success, unauthorized, badRequest, parseRouteId, routeError } from '@/lib/api-response'
 import { formatTaskResponse } from '@/lib/format-task'
 import { snoozeTask } from '@/core/tasks'
 import { validateSnooze } from '@/core/validation'
-import { log } from '@/lib/logger'
-import { ZodError } from 'zod'
 import type { RouteContext } from '@/types/api'
 import { withLogging } from '@/lib/with-logging'
 import { notifyDemoEngagement } from '@/lib/demo-notify'
@@ -60,10 +50,6 @@ export const POST = withLogging(async function POST(request: NextRequest, contex
       capped_at_deadline: result.cappedAtDeadline,
     })
   } catch (err) {
-    if (err instanceof ZodError) {
-      return handleZodError(err)
-    }
-    if (!(err instanceof AppError)) log.error('api', 'POST /api/tasks/:id/snooze error:', err)
-    return handleError(err)
+    return routeError(err, 'POST /api/tasks/:id/snooze', { zod: true })
   }
 })

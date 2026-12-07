@@ -11,12 +11,10 @@
  */
 
 import { NextRequest } from 'next/server'
-import { z, ZodError } from 'zod'
+import { z } from 'zod'
 import { requireAuth } from '@/core/auth'
-import { AppError } from '@/core/errors'
-import { success, badRequest, handleError, handleZodError, parseRouteId } from '@/lib/api-response'
+import { success, badRequest, parseRouteId, routeError } from '@/lib/api-response'
 import { getProgressEvents, PROGRESS_EVENTS_LIMIT } from '@/core/tasks/quotas'
-import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
 import type { RouteContext } from '@/types/api'
 
@@ -49,9 +47,6 @@ export const GET = withLogging(async function GET(request: NextRequest, context:
       }),
     )
   } catch (err) {
-    if (err instanceof ZodError) return handleZodError(err)
-    if (!(err instanceof AppError))
-      log.error('api', 'GET /api/tasks/:id/progress-events error:', err)
-    return handleError(err)
+    return routeError(err, 'GET /api/tasks/:id/progress-events', { zod: true })
   }
 })

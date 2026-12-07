@@ -10,11 +10,9 @@
 
 import { NextRequest } from 'next/server'
 import { getAuthUser } from '@/core/auth'
-import { AppError } from '@/core/errors'
-import { success, unauthorized, badRequest, handleError, parseRouteId } from '@/lib/api-response'
+import { success, unauthorized, badRequest, parseRouteId, routeError } from '@/lib/api-response'
 import { formatTaskResponse } from '@/lib/format-task'
 import { markDone } from '@/core/tasks'
-import { log } from '@/lib/logger'
 import type { RouteContext } from '@/types/api'
 import { withLogging } from '@/lib/with-logging'
 import { notifyDemoEngagement } from '@/lib/demo-notify'
@@ -59,7 +57,6 @@ export const POST = withLogging(async function POST(request: NextRequest, contex
       undo_id: requestUndoId(),
     })
   } catch (err) {
-    if (!(err instanceof AppError)) log.error('api', 'POST /api/tasks/:id/done error:', err)
-    return handleError(err)
+    return routeError(err, 'POST /api/tasks/:id/done')
   }
 })
