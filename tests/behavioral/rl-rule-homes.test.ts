@@ -12,11 +12,15 @@
  * Changing a rule on purpose: change the code and its block together, and the
  * registry entry (home, symbol, pins) when they moved.
  *
- * Tightened 2026-12-06 (cleanup audit TEST-4): no check may be satisfied by a
- * comment — a block's symbol must be on a code line (RL-G04; six blocks whose
- * symbol is their own words are listed, with why, in COMMENT_SYMBOLS), a pin
- * must be a running test (RL-G07: not commented out, not .skip/.todo/.fails/
- * .only) — and a rule with no pin says why (RL-G09).
+ * Tightened 2026-12-06 (cleanup audit TEST-4): a whole-line comment no longer
+ * satisfies a check — a block's symbol must be on a code line (RL-G04; six
+ * blocks whose symbol is their own words are listed, with why, in
+ * COMMENT_SYMBOLS), a pin's own title must be a plain test/it/describe on a
+ * code line (RL-G07: not a commented-out line, not .skip/.todo/.fails/.only)
+ * — and a rule with no pin says why (RL-G09). Known gaps, not closed here: a
+ * pin inside an enclosing `describe.skip(` / `describe.todo(` still passes,
+ * and so does one inside a `/* … *\/` block whose inner lines don't start
+ * with `*` (only whole lines starting with a comment marker are skipped).
  */
 
 import { describe, expect, test } from 'vitest'
@@ -39,10 +43,11 @@ const DOC_CITE = /\bRULE ([A-Z][A-Z0-9-]*[A-Z0-9])/g
 const registry: Record<string, RuleEntry> = RULE_REGISTRY
 
 /**
- * A comment line, which no check below may be satisfied by (2026-12-06,
- * TEST-4): a RULE block that names its own symbol, or a commented-out test
- * that names a pin, would otherwise pass forever. Whole-line comments only:
- * `//`, `/*` and a doc block's `*` lines, and `--` in SQL.
+ * A comment line, which the checks below skip (2026-12-06, TEST-4): a RULE
+ * block that names its own symbol, or a commented-out test that names a pin,
+ * would otherwise pass forever. Whole lines only, by their first characters:
+ * `//`, `/*` and a doc block's `*` lines, and `--` in SQL — not the inside of
+ * a `/* … *\/` block whose lines start otherwise.
  */
 function isCommentLine(file: string, line: string): boolean {
   const t = line.trim()
@@ -182,9 +187,10 @@ describe('RL-G: every task-state rule has one commented home (src/lib/rule-regis
   // A Swift pin (ios/Tests/Logic/*.swift) names a `// MARK:` line that names
   // the id: XCTest method names can't start with "TNC-1". A TypeScript pin
   // names a plain `test(`, `it(` or `describe(` on a code line: not a
-  // commented-out one, and not `.skip`, `.todo`, `.fails` or `.only` (a pin
-  // that doesn't run, or runs alone, pins nothing).
-  test('RL-G07: every pin names a file that holds a running test or describe titled with its id', () => {
+  // commented-out line, and not `.skip`, `.todo`, `.fails` or `.only` on the
+  // pin itself (a pin that doesn't run, or runs alone, pins nothing). An
+  // enclosing `describe.skip(` is not seen (see the header's known gaps).
+  test('RL-G07: every pin names a file that holds a plain test or describe, on a code line, titled with its id', () => {
     const wrong: string[] = []
     for (const [id, { pins }] of Object.entries(registry)) {
       for (const pin of pins) {

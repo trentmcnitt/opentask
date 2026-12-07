@@ -13,9 +13,10 @@
  * missing, moves to another file, loses its Why or Ruling line, drifts more
  * than 40 lines from its symbol (on a code line, not the block's own words),
  * appears twice, or appears without an entry here; when a pointer names the
- * wrong home; when a pinned test is gone, commented out or skipped; when a
- * rule has no pin and no `unpinned` reason; or when the docs cite an id that
- * is not here. To change a rule: change the code
+ * wrong home; when a pinned test is gone, or its own title line is commented
+ * out or marked .skip/.todo/.fails/.only (an enclosing skipped describe is
+ * not seen); when a rule has no pin and no `unpinned` reason; or when the
+ * docs cite an id that is not here. To change a rule: change the code
  * and its block together, then this entry and the pins if they moved.
  *
  * - `home`: the file the block is in.
