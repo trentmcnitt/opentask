@@ -33,16 +33,38 @@ const THEMES = ['light', 'dark'] as const
  * Serve the preferences read with AI available and, when given, this
  * `ai_context_updated_at` (`undefined` keeps the server's). Only the GET is
  * changed; writes go through untouched.
+ *
+ * The handler fetches the real answer first, so a read the page starts late
+ * (the dashboard's, right before a test's last assertion) can still be in
+ * its `route.fetch()` when the test ends — the page then closes under it and
+ * the fetch fails the test ("route.fetch: Test ended.", CI 2026-12-07,
+ * `:200` dark). So every handler run is tracked, and the AI describe's
+ * `afterEach` waits for them all (`aiReadsSettled`) while the page is open.
  */
+const aiReads = new Set<Promise<void>>()
+
 async function withAiOn(page: Page, stamp?: string | null) {
   await page.route('**/api/user/preferences', async (route) => {
     if (route.request().method() !== 'GET') return route.continue()
-    const response = await route.fetch()
-    const body = await response.json()
-    body.data.ai_available = true
-    if (stamp !== undefined) body.data.ai_context_updated_at = stamp
-    await route.fulfill({ response, json: body })
+    const run = (async () => {
+      const response = await route.fetch()
+      const body = await response.json()
+      body.data.ai_available = true
+      if (stamp !== undefined) body.data.ai_context_updated_at = stamp
+      await route.fulfill({ response, json: body })
+    })()
+    aiReads.add(run)
+    try {
+      await run
+    } finally {
+      aiReads.delete(run)
+    }
   })
+}
+
+/** Every `withAiOn` read answered, including any that started while waiting. */
+async function aiReadsSettled() {
+  while (aiReads.size > 0) await Promise.allSettled([...aiReads])
 }
 
 /** The seeded user's stamp, read and written straight from the E2E database (never via the API, which can't clear it). */
@@ -113,10 +135,20 @@ for (const theme of THEMES) {
       // not what this test is about, so the click waits for the top bar. Its
       // listener is added in the same commit's effects, which have run by the
       // time the click's stability check (two animation frames) is done.
+      //
+      // And it must be the in-place path that opened it: no request for
+      // `?action=process` at all. The URL check alone can't tell (the fallback
+      // strips its param on arrival), so once the fallback opens Process
+      // reliably it would pass here too.
+      const fallbacks: string[] = []
+      page.on('request', (r) => {
+        if (new URL(r.url()).searchParams.get('action') === 'process') fallbacks.push(r.url())
+      })
       await expect(page.getByRole('banner')).toBeVisible()
       await process.click()
       await expect(page.locator('[data-process-modal]')).toBeVisible()
       await expect(page).toHaveURL(/\/$/)
+      expect(fallbacks, 'the left bar took the ?action=process fallback').toEqual([])
     })
 
     test('desktop: from a page without the top bar, Process goes to the dashboard and opens there', async ({
@@ -196,6 +228,10 @@ for (const theme of THEMES) {
 
   test.describe(`AI context in Settings › AI (${theme})`, () => {
     test.use({ colorScheme: theme })
+    // `withAiOn`'s reads are answered before the page closes (see there).
+    test.afterEach(async () => {
+      await aiReadsSettled()
+    })
 
     test('the old "Review AI context" link is gone from the left bar and the ☰ menu', async ({
       authenticatedPage: page,
