@@ -19,7 +19,18 @@
  * grouping is put back by `withPreferences`; the switch goes off after.
  */
 import { DateTime } from 'luxon'
-import { test, expect, holdUntil, uniqueTitle, withPreferences } from './fixtures'
+import { deadlineDayTarget } from '@/lib/task-segments'
+import {
+  test,
+  expect,
+  holdUntil,
+  uniqueTitle,
+  withPreferences,
+  mostRecent,
+  pinClocks,
+  serverDayStart,
+  testNow,
+} from './fixtures'
 import type { Locator, Page } from '@playwright/test'
 
 const TZ = process.env.E2E_TZ || 'America/Chicago'
@@ -80,11 +91,15 @@ test.describe('Deadline: the snooze menu', () => {
   test('"Morning of the deadline" moves the target to the deadline\'s morning; a picked target offers Remove target', async ({
     page,
   }) => {
+    // Both clocks on 13:00 (E2E-8b), so the target the pick stores is the
+    // app's own deadline-day target, exactly.
+    await pinClocks(page, mostRecent(13, 0, TZ))
+    const now = DateTime.fromJSDate(testNow()).setZone(TZ)
     const title = uniqueTitle('TM8 deadline day')
-    const deadline = DateTime.now().setZone(TZ).plus({ days: 3 }).set({ hour: 17, minute: 0 })
+    const deadline = now.plus({ days: 3 }).set({ hour: 17, minute: 0, second: 0, millisecond: 0 })
     const id = await create(page, {
       title,
-      target_at: DateTime.now().setZone(TZ).plus({ days: 1 }).set({ hour: 10 }).toUTC().toISO(),
+      target_at: now.plus({ days: 1 }).set({ hour: 10 }).toUTC().toISO(),
       deadline_at: deadline.toUTC().toISO(),
     })
     try {
@@ -107,6 +122,13 @@ test.describe('Deadline: the snooze menu', () => {
           .poll(async () => localDay((await stateOf(page, id)).target_at))
           .toBe(deadline.toISODate())
         const after = await stateOf(page, id)
+        const prefs = (await (await page.request.get('/api/user/preferences')).json()).data
+        const expected = deadlineDayTarget(
+          String(after.deadline_at),
+          { timezone: TZ, morningTime: prefs.morning_time },
+          await serverDayStart(page),
+        )
+        expect(Date.parse(String(after.target_at))).toBe(Date.parse(expected))
         expect(Date.parse(String(after.target_at))).toBeLessThanOrEqual(
           Date.parse(String(after.deadline_at)),
         )
