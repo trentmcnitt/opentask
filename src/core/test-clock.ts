@@ -13,12 +13,23 @@
  * `Date` with a subclass whose `Date.now()` and zero-argument `new Date()` are
  * the real clock plus a fixed offset (`instant` − real now at the call). The
  * clock keeps running at the real rate from the pinned instant; nothing is
- * frozen, and timers (`setTimeout`, the cron scheduler) are untouched. Luxon's
+ * frozen, and timers (`setTimeout`) are untouched. Luxon's
  * `DateTime.now()` reads `Date.now()`, so it follows. `new Date(x)` with an
  * argument is unchanged, and `instanceof Date` still holds for dates made
  * before the swap (`Symbol.hasInstance`). `setTestClock(null)` puts the real
  * `Date` back. Every request in the process sees the same clock, so a spec
  * that pins it must run alone (E2E runs one test at a time) and reset it.
+ *
+ * THE CRON SCHEDULER IS RESTARTED ON EVERY CHANGE (2026-12-07). node-cron
+ * remembers when each task should next run, on the clock it last saw. Moved
+ * forward — the reset after a spec pinned the clock hours back — it treats
+ * every minute in between as a missed run: at its next tick it loops through
+ * them all, synchronously, logging a warning for each (2,700 warnings for a
+ * 15-hour pin). That blocked the whole server for 2 to 5 seconds, a minute
+ * after the reset, on whatever spec ran next: the cause of E2E flakes that
+ * timed out waiting on any server answer (row-corner.spec.ts "More sheet:
+ * Remove target" on CI, 2026-12-07). Stopping and starting each task makes
+ * it compute its next run afresh from the new clock: no catch-up.
  *
  * KNOWN GAPS:
  * - SQL defaults (`strftime('%Y-%m-%dT%H:%M:%SZ', 'now')` in schema.sql and a
@@ -35,6 +46,8 @@
  *   `page.clock`), and an edge-runtime proxy, if one is ever added, has its own.
  */
 
+import cron from 'node-cron'
+
 let realDate: DateConstructor | null = null
 
 /**
@@ -42,6 +55,19 @@ let realDate: DateConstructor | null = null
  * clock back with `null`. Re-pinning replaces the previous offset.
  */
 export function setTestClock(instant: Date | null): void {
+  setClock(instant)
+  restartCronTasks()
+}
+
+/** Stop and start every scheduled cron task, so each plans from the clock as it is now. */
+function restartCronTasks(): void {
+  for (const task of cron.getTasks().values()) {
+    task.stop()
+    task.start()
+  }
+}
+
+function setClock(instant: Date | null): void {
   if (realDate) {
     globalThis.Date = realDate
     realDate = null
