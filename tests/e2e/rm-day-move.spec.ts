@@ -27,8 +27,6 @@ import {
   expect,
   uniqueTitle,
   holdUntil,
-  TEST_EMAIL,
-  TEST_PASSWORD,
   remindersCardOn,
   mostRecent,
   pinClocks,
@@ -42,12 +40,29 @@ const PIN = mostRecent(10, 0, TZ)
 /** HH:MM on the pinned day, as a UTC ISO instant. */
 const pinnedAt = (hour: number, minute = 0) => PIN.set({ hour, minute }).toUTC().toISO() as string
 
+/** The E2E user's API token, seeded in globalSetup.ts. */
+const E2E_TOKEN = 'a'.repeat(64)
+
+/**
+ * Signed in through the API (`POST /api/auth/session-from-token`, the native
+ * apps' way in), not the login form; the session cookie lands in the page's
+ * context, and every test here opens its own page next.
+ *
+ * WHY NOT THE FORM (2026-12-07). The form leaves the dashboard loading, and
+ * each test's first `goto` cut that load short. In WebKit a script chunk cut
+ * off by a navigation fails as a ChunkLoadError, and the app's error
+ * boundary reloads the page once for a chunk error (`reloadOnceForChunkError`,
+ * src/lib/chunk-error.ts) — a reload of `/` that interrupted the `goto`
+ * ("Navigation to / is interrupted by another navigation to /", #592's
+ * WebKit job; the trace shows the cancelled fetches, then the ChunkLoadError,
+ * then the second navigation). Signed in this way, no app page is loading
+ * when a test navigates. Nothing in this file is about signing in.
+ */
 async function signIn(page: Page) {
-  await page.goto('/login')
-  await page.getByLabel('Username').fill(TEST_EMAIL)
-  await page.getByLabel('Password').fill(TEST_PASSWORD)
-  await page.getByRole('button', { name: /sign in/i }).click()
-  await page.waitForURL('/', { timeout: 10_000 })
+  const res = await page.request.post('/api/auth/session-from-token', {
+    headers: { Authorization: `Bearer ${E2E_TOKEN}` },
+  })
+  expect(res.ok(), await res.text()).toBeTruthy()
 }
 
 interface Slot {
