@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeEach } from 'vitest'
-import { apiFetch, resetTestData } from './helpers'
+import { apiFetch, apiFetchB, resetTestData } from './helpers'
 
 describe('Bulk operations integration', () => {
   beforeEach(async () => {
@@ -153,6 +153,62 @@ describe('Bulk operations integration', () => {
     const after8 = (await (await apiFetch('/api/tasks/8')).json()).data
     expect(after7.done).toBe(false)
     expect(after8.done).toBe(false)
+  })
+})
+
+// The select bar's Trash. Bulk delete is a soft delete (AGENTS.md Critical Requirements):
+// the tasks move to the trash, stay readable, and one Undo brings them all back.
+describe('Bulk delete integration', () => {
+  beforeEach(async () => {
+    await resetTestData()
+  })
+
+  const trashIds = async (): Promise<number[]> => {
+    const res = await apiFetch('/api/trash')
+    expect(res.status).toBe(200)
+    return (await res.json()).data.tasks.map((t: { id: number }) => t.id)
+  }
+  const task = async (id: number) => {
+    const res = await apiFetch(`/api/tasks/${id}`)
+    expect(res.status).toBe(200)
+    return (await res.json()).data
+  }
+
+  test('POST bulk/delete moves the tasks to the trash; POST undo restores them', async () => {
+    const ids = [7, 8]
+    const before = await Promise.all(ids.map(task))
+    expect(before.map((t) => t.deleted_at)).toEqual([null, null])
+    expect(await trashIds()).toEqual([])
+
+    const res = await apiFetch('/api/tasks/bulk/delete', { method: 'POST', body: { ids } })
+    expect(res.status).toBe(200)
+    expect((await res.json()).data.tasks_affected).toBe(2)
+
+    // Soft: listed in the trash, and each task still reads back with its fields intact.
+    expect((await trashIds()).sort()).toEqual(ids)
+    for (const [i, id] of ids.entries()) {
+      const trashed = await task(id)
+      expect(trashed.deleted_at).not.toBeNull()
+      expect(trashed.title).toBe(before[i].title)
+      expect(trashed.project_id).toBe(before[i].project_id)
+      expect(trashed.priority).toBe(before[i].priority)
+    }
+
+    const undo = await apiFetch('/api/undo', { method: 'POST' })
+    expect(undo.status).toBe(200)
+    expect((await undo.json()).data.undone_action).toBe('bulk_delete')
+
+    expect(await trashIds()).toEqual([])
+    for (const id of ids) expect((await task(id)).deleted_at).toBeNull()
+  })
+
+  test("POST bulk/delete refuses another user's tasks and trashes nothing", async () => {
+    // Tasks 7 and 8 belong to User A; User B asks to delete them.
+    const res = await apiFetchB('/api/tasks/bulk/delete', { method: 'POST', body: { ids: [7, 8] } })
+    expect(res.status).toBe(400)
+
+    expect(await trashIds()).toEqual([])
+    for (const id of [7, 8]) expect((await task(id)).deleted_at).toBeNull()
   })
 })
 
