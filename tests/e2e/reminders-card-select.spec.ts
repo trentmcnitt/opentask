@@ -74,9 +74,7 @@ async function cardOn(page: Page, slotId: number): Promise<Locator> {
 
 test.describe.configure({ mode: 'serial' })
 
-test.beforeEach(async ({ authenticatedPage: page }) => {
-  await page.request.patch('/api/user/preferences', { data: { quota_prompts_enabled: true } })
-})
+// Quota reminders are on: every test starts on the baseline (`BASELINE_PREFERENCES`).
 
 for (const [name, viewport] of [
   ['phone', { width: 375, height: 812 }],

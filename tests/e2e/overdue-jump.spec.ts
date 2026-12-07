@@ -14,7 +14,7 @@
  * From `md` up the same button is fixed at the viewport's bottom-right
  * (Trent, 2026-09-28) — it stays on screen while a long list scrolls.
  */
-import { test, expect, uniqueTitle, fromTheTop } from './fixtures'
+import { test, expect, uniqueTitle, fromTheTop, setPreferencesForTest } from './fixtures'
 import type { Locator, Page } from '@playwright/test'
 import { DateTime } from 'luxon'
 
@@ -103,18 +103,11 @@ async function scrollToBottom(page: Page) {
 test.describe('Overdue jump: filter + scroll to the first group', () => {
   let taskIds: number[] = []
   let projectIds: number[] = []
-  let grouping = 'slot'
-
   test.beforeEach(async ({ authenticatedPage: page }) => {
-    grouping = (await (await page.request.get('/api/user/preferences')).json()).data
-      .default_grouping as string
     // New: one flat, uncapped list, so every filtered row is on the page and
     // it is tall enough to scroll. (All, grouped by project, caps each
     // project at the user's `project_preview_count`.)
-    const written = await page.request.patch('/api/user/preferences', {
-      data: { filters_expanded: false, default_grouping: 'new' },
-    })
-    expect(written.ok()).toBeTruthy()
+    await setPreferencesForTest(page, { filters_expanded: false, default_grouping: 'new' })
 
     const startOfToday = DateTime.now().setZone(TEST_TZ).startOf('day')
     const project = await post(page, '/api/projects', { name: uniqueTitle('Jump project') })
@@ -156,7 +149,6 @@ test.describe('Overdue jump: filter + scroll to the first group', () => {
   test.afterEach(async ({ authenticatedPage: page }) => {
     for (const id of taskIds.splice(0)) await page.request.delete(`/api/tasks/${id}`)
     for (const id of projectIds.splice(0)) await page.request.delete(`/api/projects/${id}`)
-    await page.request.patch('/api/user/preferences', { data: { default_grouping: grouping } })
   })
 
   test.describe('phone', () => {

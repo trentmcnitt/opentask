@@ -5,6 +5,7 @@ import {
   openQuickPanel,
   openTaskDay,
   serverDayStart,
+  setPreferencesForTest,
   uniqueTitle,
   waitForPreferenceSave,
   waitForPrefsLoaded,
@@ -39,10 +40,7 @@ const filtersToggle = (page: Page) => page.getByRole('button', { name: /^Filters
  * closes it by hand afterwards, with no load left in flight to undo it.
  */
 async function loadWithFiltersOpen(page: Page): Promise<void> {
-  const written = await page.request.patch('/api/user/preferences', {
-    data: { filters_expanded: true },
-  })
-  expect(written.ok()).toBeTruthy()
+  await setPreferencesForTest(page, { filters_expanded: true })
   await waitForPrefsLoaded(page, () => page.reload(), filtersToggle(page))
   await expect(filtersToggle(page)).toHaveAttribute('aria-expanded', 'true')
   await expect(page.locator('#dashboard-filter-chips')).toBeVisible()
@@ -325,10 +323,7 @@ test.describe('?filter=overdue deep link', () => {
     await page.setViewportSize({ width: 1280, height: 800 })
     // ESTABLISH THE PRECONDITION RATHER THAN INHERIT IT — see the filter
     // section tests above. Collapsed chips prove the link opens them itself.
-    const written = await page.request.patch('/api/user/preferences', {
-      data: { filters_expanded: false },
-    })
-    expect(written.ok()).toBeTruthy()
+    await setPreferencesForTest(page, { filters_expanded: false })
 
     const ids: number[] = []
     try {

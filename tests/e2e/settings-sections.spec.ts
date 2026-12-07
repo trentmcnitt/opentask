@@ -12,17 +12,8 @@
  * The E2E user is shared with every spec, so any preference changed here is
  * put back before the test ends.
  */
-import { test, expect, waitForPreferenceSave } from './fixtures'
+import { test, expect, setPreferencesForTest, waitForPreferenceSave } from './fixtures'
 import type { Page } from '@playwright/test'
-
-async function pref(page: Page, field: string): Promise<unknown> {
-  return (await (await page.request.get('/api/user/preferences')).json()).data[field]
-}
-
-async function setPref(page: Page, data: Record<string, unknown>): Promise<void> {
-  const res = await page.request.patch('/api/user/preferences', { data })
-  expect(res.ok()).toBeTruthy()
-}
 
 /** Report `ai_available: true` on the preferences GET (E2E runs without AI). */
 async function reportAiAvailable(page: Page): Promise<void> {
@@ -63,53 +54,44 @@ test.describe('Settings sections', () => {
   test('an auto-snooze row opens its own custom editor and saves it', async ({
     authenticatedPage: page,
   }) => {
-    // Read from the page: the preferences GET doesn't return this field.
+    // Put back when the test ends, however it ends.
+    await setPreferencesForTest(page, { auto_snooze_low_minutes: 240 })
     await page.goto('/settings')
     const low = autoSnoozeRow(page, 'Low nag')
-    const before = Number(await low.locator('select').inputValue())
-    try {
-      await low.locator('select').selectOption('custom')
+    await low.locator('select').selectOption('custom')
 
-      // Only this row swapped to the minutes field; the other four keep their selects.
-      await expect(page.getByPlaceholder('min')).toHaveCount(1)
-      await expect(low.getByPlaceholder('min')).toBeVisible()
-      for (const other of ['Default', 'Medium', 'High', 'Urgent']) {
-        await expect(autoSnoozeRow(page, `${other} nag`).locator('select')).toBeVisible()
-      }
-
-      await low.getByPlaceholder('min').fill('7')
-      const saved = waitForPreferenceSave(page, 'auto_snooze_low_minutes')
-      await low.getByRole('button', { name: 'Set' }).click()
-      const response = await saved
-      expect(response.ok()).toBeTruthy()
-      expect(response.request().postDataJSON()).toEqual({ auto_snooze_low_minutes: 7 })
-      await expect(low.locator('select')).toHaveValue('7')
-    } finally {
-      await setPref(page, { auto_snooze_low_minutes: before })
+    // Only this row swapped to the minutes field; the other four keep their selects.
+    await expect(page.getByPlaceholder('min')).toHaveCount(1)
+    await expect(low.getByPlaceholder('min')).toBeVisible()
+    for (const other of ['Default', 'Medium', 'High', 'Urgent']) {
+      await expect(autoSnoozeRow(page, `${other} nag`).locator('select')).toBeVisible()
     }
+
+    await low.getByPlaceholder('min').fill('7')
+    const saved = waitForPreferenceSave(page, 'auto_snooze_low_minutes')
+    await low.getByRole('button', { name: 'Set' }).click()
+    const response = await saved
+    expect(response.ok()).toBeTruthy()
+    expect(response.request().postDataJSON()).toEqual({ auto_snooze_low_minutes: 7 })
+    await expect(low.locator('select')).toHaveValue('7')
   })
 
   test('the AI context field shows the saved context and tracks edits', async ({
     authenticatedPage: page,
   }) => {
-    const before = await pref(page, 'ai_context')
-    try {
-      await setPref(page, { ai_context: 'Saved E2E context' })
-      await reportAiAvailable(page)
-      await page.goto('/settings')
+    await setPreferencesForTest(page, { ai_context: 'Saved E2E context' })
+    await reportAiAvailable(page)
+    await page.goto('/settings')
 
-      const field = page.getByPlaceholder(/I work from home/)
-      await expect(field).toHaveValue('Saved E2E context')
-      const save = page.getByRole('button', { name: 'Save', exact: true })
-      await expect(save).toBeDisabled()
+    const field = page.getByPlaceholder(/I work from home/)
+    await expect(field).toHaveValue('Saved E2E context')
+    const save = page.getByRole('button', { name: 'Save', exact: true })
+    await expect(save).toBeDisabled()
 
-      await field.fill('Saved E2E context, edited')
-      await expect(save).toBeEnabled()
-      await field.fill('Saved E2E context')
-      await expect(save).toBeDisabled()
-    } finally {
-      await setPref(page, { ai_context: before })
-    }
+    await field.fill('Saved E2E context, edited')
+    await expect(save).toBeEnabled()
+    await field.fill('Saved E2E context')
+    await expect(save).toBeDisabled()
   })
 
   test('Connected App shows only inside the native wrapper', async ({

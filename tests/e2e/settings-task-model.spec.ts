@@ -15,7 +15,14 @@
  * changed.
  */
 import { DateTime } from 'luxon'
-import { test, expect, uniqueTitle, waitForPreferenceSave, waitForPrefsLoaded } from './fixtures'
+import {
+  test,
+  expect,
+  uniqueTitle,
+  setPreferencesForTest,
+  waitForPreferenceSave,
+  waitForPrefsLoaded,
+} from './fixtures'
 
 test.use({ viewport: { width: 1280, height: 900 } })
 
@@ -40,6 +47,8 @@ test('Default snooze "Next period": saved, read back, and used by a row tap', as
   authenticatedPage: page,
 }) => {
   const prefs = (await (await page.request.get('/api/user/preferences')).json()).data
+  // Put back when the test ends, however it ends.
+  await setPreferencesForTest(page, { default_snooze_option: prefs.default_snooze_option })
   const slots = (await (await page.request.get('/api/time-slots')).json()).data.time_slots as {
     start_time: string
   }[]
@@ -86,9 +95,6 @@ test('Default snooze "Next period": saved, read back, and used by a row tap', as
     // Computed either side of the tap, so a period starting mid-test can't flake it.
     expect([before, after]).toContain(new Date(until).toISOString())
   } finally {
-    await page.request.patch('/api/user/preferences', {
-      data: { default_snooze_option: prefs.default_snooze_option },
-    })
     await page.request.delete(`/api/tasks/${id}`)
   }
 })

@@ -52,7 +52,7 @@ async function hold(page: Page, row: Locator, bubble: Locator) {
 }
 
 async function withQuotaBubble(page: Page, run: (bubble: Locator) => Promise<void>) {
-  await page.request.patch('/api/user/preferences', { data: { quota_prompts_enabled: true } })
+  // Quota reminders are on: every test starts on the baseline (`BASELINE_PREFERENCES`).
   const slot = await firstSlot(page)
   const title = uniqueTitle('Fit quota')
   const res = await page.request.post('/api/tasks', {

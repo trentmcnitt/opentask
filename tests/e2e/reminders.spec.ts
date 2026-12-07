@@ -19,6 +19,7 @@ import {
   expect,
   expectCancelOnTopLine,
   hideStraySegmentTasks,
+  setPreferencesForTest,
   waitForGetsSettled,
 } from './fixtures'
 import type { Locator, Page } from '@playwright/test'
@@ -1429,15 +1430,9 @@ test.describe('Reminder details', () => {
       start_time: string
     }[]
     const chosen = slots[slots.length - 1]
-    const prefs = (await (await page.request.get('/api/user/preferences')).json()).data as {
-      default_reminder_slot_id: number | null
-    }
     let id: number | null = null
     try {
-      const set = await page.request.patch('/api/user/preferences', {
-        data: { default_reminder_slot_id: chosen.id },
-      })
-      expect(set.ok()).toBeTruthy()
+      await setPreferencesForTest(page, { default_reminder_slot_id: chosen.id })
       // The toast names the slot from the view's own `timeSlots`, which stay
       // empty until `/api/time-slots` answers — and the box is live before
       // that. The heading shows only once the view has mounted and started
@@ -1466,9 +1461,6 @@ test.describe('Reminder details', () => {
       expect(task.rrule).toBe(`FREQ=DAILY;BYHOUR=${hour};BYMINUTE=${minute}`)
     } finally {
       if (id) await deleteTasks(page, [id])
-      await page.request.patch('/api/user/preferences', {
-        data: { default_reminder_slot_id: prefs.default_reminder_slot_id ?? null },
-      })
     }
   })
 
