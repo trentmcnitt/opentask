@@ -34,7 +34,93 @@ export const TEST_PASSWORD = 'testpass123'
  */
 let prefsToRestore: Record<string, unknown> | null = null
 
-export const test = base.extend<{ authenticatedPage: Page; restorePreferences: void }>({
+/** A `time_slots` row (a reminder period), every column. */
+interface TimeSlotRow {
+  id: number
+  user_id: number
+  label: string
+  start_time: string
+  sort_order: number
+  created_at: string
+}
+
+function e2eDb(): Database.Database {
+  return new Database(path.join(process.cwd(), 'data', 'test-e2e.db'))
+}
+
+function readTimeSlots(): TimeSlotRow[] {
+  const db = e2eDb()
+  try {
+    return db.prepare('SELECT * FROM time_slots ORDER BY id').all() as TimeSlotRow[]
+  } finally {
+    db.close()
+  }
+}
+
+/**
+ * Put each user's `time_slots` rows back to `before`, straight in the E2E
+ * database: rows added since are deleted, changed ones rewritten, deleted ones
+ * re-inserted under their original id (so a preference or quota that names a
+ * period by id still finds it, as the app's own Undo does). Returns whether
+ * anything differed. Nothing references `time_slots` by foreign key.
+ *
+ * Only users who HAD periods in `before` are touched: a user with none had
+ * not been given the defaults yet (`backfillTimeSlots`, when the server first
+ * opens the database), and those are not the test's to remove.
+ */
+function restoreTimeSlotRows(before: TimeSlotRow[]): boolean {
+  const db = e2eDb()
+  try {
+    const users = new Set(before.map((r) => r.user_id))
+    const now = (db.prepare('SELECT * FROM time_slots ORDER BY id').all() as TimeSlotRow[]).filter(
+      (r) => users.has(r.user_id),
+    )
+    if (JSON.stringify(now) === JSON.stringify(before)) return false
+    const keep = new Set(before.map((r) => r.id))
+    const del = db.prepare('DELETE FROM time_slots WHERE id = ?')
+    const put = db.prepare(
+      `INSERT OR REPLACE INTO time_slots (id, user_id, label, start_time, sort_order, created_at)
+       VALUES (@id, @user_id, @label, @start_time, @sort_order, @created_at)`,
+    )
+    db.transaction(() => {
+      for (const row of now) if (!keep.has(row.id)) del.run(row.id)
+      for (const row of before) put.run(row)
+    })()
+    return true
+  } finally {
+    db.close()
+  }
+}
+
+export const test = base.extend<{
+  authenticatedPage: Page
+  restorePreferences: void
+  restoreTimeSlots: void
+}>({
+  /**
+   * The reminder periods' safety net (an automatic fixture, like
+   * `restorePreferences`). Specs rename, retime, remove and add periods on the
+   * shared users (reminder-periods, anchor-times, day-start, tm-target-menu,
+   * tq-segments-always) and put them back in `finally` — through the API, or
+   * only through a toast's Undo. A test that fails or times out midway can't,
+   * and every later spec reads the seeded five (Afternoon, Evening …) by name.
+   * This snapshots every user's periods before the test and, if they differ
+   * afterwards, puts them back; its teardown runs after a timeout too. It
+   * warns when it had to, naming the test: a passing test should never need it.
+   */
+  restoreTimeSlots: [
+    async ({ request }, use, testInfo) => {
+      // The server installs default periods when it first opens the database
+      // (the run's first request): make that happen before the snapshot.
+      expect((await request.get('/api/health')).ok()).toBeTruthy()
+      const before = readTimeSlots()
+      await use()
+      if (restoreTimeSlotRows(before)) {
+        console.warn(`restoreTimeSlots: "${testInfo.title}" left the periods changed; put back`)
+      }
+    },
+    { auto: true },
+  ],
   restorePreferences: [
     async ({ page }, use) => {
       await use()
