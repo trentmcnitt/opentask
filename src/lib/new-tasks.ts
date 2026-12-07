@@ -5,7 +5,7 @@
  * is no clock: a task stays New until it has been considered enough times
  * for its segment, or until New is ended for it. The five rules below, each
  * with its RULE block (the rules map); the seed for tasks older than the
- * columns is RULE NEW-SEED (src/core/db/index.ts).
+ * columns is RULE NEW-SEED (src/core/db/data-steps.ts).
  */
 import { byPriorityRank } from '@/lib/priority'
 import { setHorizonOrUnset, type HorizonValue } from '@/lib/task-segments'

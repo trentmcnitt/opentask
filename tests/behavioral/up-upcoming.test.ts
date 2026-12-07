@@ -726,7 +726,7 @@ describe('target_set_at guard', () => {
   const ALLOWED: Record<string, string> = {
     // Migrations and backfills: the column's own seed, and clearing quotas'
     // stray dates (a quota is never in Upcoming).
-    'src/core/db/index.ts': 'migrations',
+    'src/core/db/data-steps.ts': 'migrations',
     // §8 (2026-10-12): the one-time pass that gives deadline tasks their
     // automatic target and caps targets at their deadline.
     'src/core/db/migrate-deadline-targets.ts': 'migrations',

@@ -21,7 +21,10 @@ import path from 'path'
 
 const root = process.cwd()
 const schema = fs.readFileSync(path.join(root, 'src/core/db/schema.sql'), 'utf8')
-const migrations = fs.readFileSync(path.join(root, 'src/core/db/index.ts'), 'utf8')
+// runMigrations and the data steps it calls (CORE-18: moved out of index.ts).
+const migrations = ['src/core/db/migrations.ts', 'src/core/db/data-steps.ts']
+  .map((f) => fs.readFileSync(path.join(root, f), 'utf8'))
+  .join('\n')
 
 /**
  * The values of the `for (const <name> of [ ... ])` loop that ENCLOSES `at`:

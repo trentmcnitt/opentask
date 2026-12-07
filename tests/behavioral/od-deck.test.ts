@@ -779,7 +779,7 @@ describe('OD-G: every writer of a target applies the deck clear', () => {
    */
   const EXEMPT: Record<string, string> = {
     // Migrations and backfills: no deck exists before the column does.
-    'src/core/db/index.ts': 'migrations',
+    'src/core/db/data-steps.ts': 'migrations',
     'src/core/db/migrate-deadline-targets.ts': 'migrations',
     // The deadlines page (2026-10-22): only clears automatic targets.
     'src/core/db/migrate-deadline-leads.ts': 'migrations',

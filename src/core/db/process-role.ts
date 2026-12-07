@@ -3,7 +3,7 @@
  * a tsx script (`reset-demo-user.ts`, `create-token.ts`, the seeds), a test
  * runner, a build worker.
  *
- * WHY IT MATTERS: `runMigrations()` (src/core/db/index.ts) has data steps that
+ * WHY IT MATTERS: `runMigrations()` (src/core/db/migrations.ts) has data steps that
  * depend on the server-wide task-queue switch (`taskQueueEnabled()`,
  * `OPENTASK_TASK_QUEUE`). The switch is set in the SERVER's environment only;
  * a script opening the same database runs without it and, before this fix,

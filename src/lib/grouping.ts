@@ -24,7 +24,7 @@
  * `'slot'` are both retired values: still ACCEPTED on input so an old
  * client's PATCH doesn't 400, but stored, returned and rendered as
  * `'project'`. `runMigrations()` rewrites any stored one
- * (`restoreProjectGrouping` in `src/core/db/index.ts`).
+ * (`restoreProjectGrouping` in `src/core/db/data-steps.ts`).
  */
 export const GROUPINGS = ['project', 'new', 'unified'] as const
 

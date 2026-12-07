@@ -1,0 +1,597 @@
+/**
+ * The schema migrations and their order (moved verbatim from index.ts,
+ * CORE-18, 2026-12-07). `getDb()` applies schema.sql, then `runMigrations`:
+ * each column added to an existing table behind `hasColumn`, each destructive
+ * change, and the data steps (data-steps.ts) — the switch-dependent ones
+ * only in the server (`isServerProcess`).
+ */
+
+import { createHash } from 'crypto'
+import Database from 'better-sqlite3'
+import { log } from '@/lib/logger'
+import { migrateDeadlineTargets, type TargetMigrationCounts } from './migrate-deadline-targets'
+import { migrateRepeatAnchors, type RepeatAnchorCounts } from './migrate-repeat-anchor'
+import { migrateDeadlineLeads } from './migrate-deadline-leads'
+import { clearNetDecks } from './migrate-net-decks'
+import { taskQueueEnabled } from '@/core/tasks/task-queue'
+import { isServerProcess } from './process-role'
+import {
+  backfillLabelRegistry,
+  backfillTimeSlots,
+  clearQuotaDueDates,
+  hasColumn,
+  liftRuleEnds,
+  migrateAnchorTimes,
+  migrateEnrichmentNotifications,
+  migrateQuotaPrompts,
+  renameAiProposedLabel,
+  restoreProjectGrouping,
+  retireAiLockedLabel,
+  seedNewEnded,
+  stampRolloverDates,
+} from './data-steps'
+
+/**
+ * Run migrations for existing databases that need new columns.
+ * Each migration uses hasColumn() to be idempotent.
+ */
+export function runMigrations(database: Database.Database): void {
+  // AI UX refactor: new preference columns (2026-02)
+  if (!hasColumn(database, 'users', 'ai_wn_commentary_unfiltered')) {
+    database.exec(
+      'ALTER TABLE users ADD COLUMN ai_wn_commentary_unfiltered INTEGER NOT NULL DEFAULT 0',
+    )
+    // Preserve existing behavior: users who had WN annotations on should see them without filtering
+    database.exec('UPDATE users SET ai_wn_commentary_unfiltered = 1 WHERE ai_show_whats_next = 1')
+  }
+  if (!hasColumn(database, 'users', 'ai_wn_highlight')) {
+    database.exec('ALTER TABLE users ADD COLUMN ai_wn_highlight INTEGER NOT NULL DEFAULT 1')
+  }
+  if (!hasColumn(database, 'users', 'ai_insights_signal_chips')) {
+    database.exec(
+      'ALTER TABLE users ADD COLUMN ai_insights_signal_chips INTEGER NOT NULL DEFAULT 1',
+    )
+  }
+  if (!hasColumn(database, 'users', 'ai_insights_score_chips')) {
+    database.exec('ALTER TABLE users ADD COLUMN ai_insights_score_chips INTEGER NOT NULL DEFAULT 1')
+  }
+  // Quick Take user toggle (2026-02). VESTIGIAL: nothing reads or writes it
+  // any more; kept rather than dropped (no destructive migration).
+  if (!hasColumn(database, 'users', 'ai_quick_take')) {
+    database.exec('ALTER TABLE users ADD COLUMN ai_quick_take INTEGER NOT NULL DEFAULT 0')
+  }
+  // Priority-based notification intervals (2026-02)
+  if (!hasColumn(database, 'users', 'auto_snooze_urgent_minutes')) {
+    database.exec(
+      'ALTER TABLE users ADD COLUMN auto_snooze_urgent_minutes INTEGER NOT NULL DEFAULT 5',
+    )
+  }
+  if (!hasColumn(database, 'users', 'auto_snooze_high_minutes')) {
+    database.exec(
+      'ALTER TABLE users ADD COLUMN auto_snooze_high_minutes INTEGER NOT NULL DEFAULT 15',
+    )
+  }
+  // Independent cooldown for critical alerts (2026-02)
+  if (!hasColumn(database, 'tasks', 'last_critical_alert_at')) {
+    database.exec('ALTER TABLE tasks ADD COLUMN last_critical_alert_at TEXT')
+  }
+  // Per-user notification toggle (2026-02)
+  if (!hasColumn(database, 'users', 'notifications_enabled')) {
+    database.exec('ALTER TABLE users ADD COLUMN notifications_enabled INTEGER NOT NULL DEFAULT 1')
+  }
+  migrateEnrichmentNotifications(database)
+  migrateAnchorTimes(database)
+  // Project colors (2026-02)
+  if (!hasColumn(database, 'projects', 'color')) {
+    database.exec('ALTER TABLE projects ADD COLUMN color TEXT')
+  }
+  // Critical alert volume (2026-02)
+  if (!hasColumn(database, 'users', 'critical_alert_volume')) {
+    database.exec('ALTER TABLE users ADD COLUMN critical_alert_volume REAL NOT NULL DEFAULT 1.0')
+  }
+  // AI provider selection (2026-03). VESTIGIAL: nothing reads or writes it
+  // now except the one-time per-feature mode backfill below, which needs the
+  // column to exist. Kept rather than dropped (no destructive migration).
+  if (!hasColumn(database, 'users', 'ai_provider')) {
+    database.exec("ALTER TABLE users ADD COLUMN ai_provider TEXT NOT NULL DEFAULT 'default'")
+  }
+  // Insights session heartbeat (2026-10-21): a long chunked run is judged
+  // stale by time since its last chunk, not since it started
+  if (!hasColumn(database, 'ai_insights_sessions', 'heartbeat_at')) {
+    database.exec('ALTER TABLE ai_insights_sessions ADD COLUMN heartbeat_at TEXT')
+  }
+  if (!hasColumn(database, 'ai_activity_log', 'provider')) {
+    database.exec('ALTER TABLE ai_activity_log ADD COLUMN provider TEXT')
+  }
+  // Per-feature AI backend modes (2026-03)
+  if (!hasColumn(database, 'users', 'ai_enrichment_mode')) {
+    database.exec("ALTER TABLE users ADD COLUMN ai_enrichment_mode TEXT NOT NULL DEFAULT 'api'")
+    database.exec("ALTER TABLE users ADD COLUMN ai_quicktake_mode TEXT NOT NULL DEFAULT 'api'")
+    database.exec("ALTER TABLE users ADD COLUMN ai_whats_next_mode TEXT NOT NULL DEFAULT 'api'")
+    database.exec("ALTER TABLE users ADD COLUMN ai_insights_mode TEXT NOT NULL DEFAULT 'api'")
+    // Migrate from old ai_provider column: sdk → sdk, anthropic/openai/default → api
+    database.exec(
+      `UPDATE users SET
+        ai_enrichment_mode = CASE WHEN ai_provider = 'sdk' THEN 'sdk' ELSE 'api' END,
+        ai_quicktake_mode = CASE WHEN ai_provider = 'sdk' THEN 'sdk' ELSE 'api' END,
+        ai_whats_next_mode = CASE WHEN ai_provider = 'sdk' THEN 'sdk' ELSE 'api' END,
+        ai_insights_mode = CASE WHEN ai_provider = 'sdk' THEN 'sdk' ELSE 'api' END`,
+    )
+    // Migrate visibility toggles: show=0 → mode='off'
+    database.exec("UPDATE users SET ai_whats_next_mode = 'off' WHERE ai_show_whats_next = 0")
+    database.exec("UPDATE users SET ai_insights_mode = 'off' WHERE ai_show_insights = 0")
+    database.exec("UPDATE users SET ai_quicktake_mode = 'off' WHERE ai_show_commentary = 0")
+  }
+  // Process's own AI mode (2026-10-22). Process (src/core/ai/process.ts) read
+  // the Insights mode until the AI shelve hid the Insights row, so the column
+  // starts as a copy of each user's Insights mode — nobody's Process
+  // behaviour changes. Inside the guard, so it runs once: later Insights
+  // changes never touch it.
+  if (!hasColumn(database, 'users', 'ai_process_mode')) {
+    database.exec("ALTER TABLE users ADD COLUMN ai_process_mode TEXT NOT NULL DEFAULT 'api'")
+    database.exec('UPDATE users SET ai_process_mode = ai_insights_mode')
+  }
+  // Per-user AI query timeout (2026-03) — vestigial, kept for existing DBs
+  if (!hasColumn(database, 'users', 'ai_query_timeout_ms')) {
+    database.exec('ALTER TABLE users ADD COLUMN ai_query_timeout_ms INTEGER')
+  }
+  // Per-feature per-user AI query timeouts (2026-03)
+  if (!hasColumn(database, 'users', 'ai_enrichment_timeout_ms')) {
+    database.exec('ALTER TABLE users ADD COLUMN ai_enrichment_timeout_ms INTEGER')
+    database.exec('ALTER TABLE users ADD COLUMN ai_quicktake_timeout_ms INTEGER')
+    database.exec('ALTER TABLE users ADD COLUMN ai_whats_next_timeout_ms INTEGER')
+    database.exec('ALTER TABLE users ADD COLUMN ai_insights_timeout_ms INTEGER')
+    // Migrate: copy old global timeout to the two features that respected it.
+    // Quick Take (hardcoded 40s) and Insights (hardcoded 15min) were never affected.
+    database.exec(`UPDATE users SET
+      ai_enrichment_timeout_ms = ai_query_timeout_ms,
+      ai_whats_next_timeout_ms = ai_query_timeout_ms
+      WHERE ai_query_timeout_ms IS NOT NULL`)
+  }
+  // Demo user flag (2026-03)
+  if (!hasColumn(database, 'users', 'is_demo')) {
+    database.exec('ALTER TABLE users ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0')
+  }
+  // Auto-set flag for existing demo users (idempotent)
+  database.exec("UPDATE users SET is_demo = 1 WHERE LOWER(name) = 'demo' AND is_demo = 0")
+
+  // Sort order persistence (2026-03)
+  if (!hasColumn(database, 'users', 'default_sort')) {
+    database.exec("ALTER TABLE users ADD COLUMN default_sort TEXT NOT NULL DEFAULT 'horizon'")
+  }
+  if (!hasColumn(database, 'users', 'default_sort_reversed')) {
+    database.exec('ALTER TABLE users ADD COLUMN default_sort_reversed INTEGER NOT NULL DEFAULT 0')
+  }
+
+  // iOS auto-provisioned token source tracking (2026-03)
+  if (!hasColumn(database, 'api_tokens', 'source')) {
+    database.exec("ALTER TABLE api_tokens ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'")
+  }
+
+  // Token hashing: add token_preview column and hash existing plaintext tokens (2026-02)
+  if (!hasColumn(database, 'api_tokens', 'token_preview')) {
+    database.exec('ALTER TABLE api_tokens ADD COLUMN token_preview TEXT')
+    // Migrate existing plaintext tokens to SHA-256 hashes
+    const tokens = database.prepare('SELECT id, token FROM api_tokens').all() as {
+      id: number
+      token: string
+    }[]
+    const update = database.prepare(
+      'UPDATE api_tokens SET token = ?, token_preview = ? WHERE id = ?',
+    )
+    for (const row of tokens) {
+      // Only hash if it looks like a plaintext token (64 hex chars from randomBytes(32))
+      // SHA-256 hashes are also 64 hex chars, so we use a heuristic: if token_preview
+      // is already set, it was already migrated. Since we just added the column, all
+      // rows have NULL token_preview, so all will be migrated.
+      const preview = row.token.slice(-8)
+      const hashed = createHash('sha256').update(row.token).digest('hex')
+      update.run(hashed, preview, row.id)
+    }
+  }
+
+  // Track / quotas + skip (REDESIGN-V03 §5, §7.5)
+  if (!hasColumn(database, 'tasks', 'progress_target')) {
+    database.exec('ALTER TABLE tasks ADD COLUMN progress_target INTEGER NOT NULL DEFAULT 1')
+  }
+  if (!hasColumn(database, 'tasks', 'progress_current')) {
+    database.exec('ALTER TABLE tasks ADD COLUMN progress_current INTEGER NOT NULL DEFAULT 0')
+  }
+  if (!hasColumn(database, 'tasks', 'skip_count')) {
+    database.exec('ALTER TABLE tasks ADD COLUMN skip_count INTEGER NOT NULL DEFAULT 0')
+  }
+  // §4.1 cadence ladder: P1 and P2 get their own intervals
+  if (!hasColumn(database, 'users', 'auto_snooze_low_minutes')) {
+    database.exec(
+      'ALTER TABLE users ADD COLUMN auto_snooze_low_minutes INTEGER NOT NULL DEFAULT 240',
+    )
+  }
+  if (!hasColumn(database, 'users', 'auto_snooze_medium_minutes')) {
+    database.exec(
+      'ALTER TABLE users ADD COLUMN auto_snooze_medium_minutes INTEGER NOT NULL DEFAULT 60',
+    )
+  }
+
+  // Reminders surface (§6)
+  if (!hasColumn(database, 'tasks', 'is_reminder')) {
+    database.exec('ALTER TABLE tasks ADD COLUMN is_reminder INTEGER NOT NULL DEFAULT 0')
+  }
+  // §5: explicit tracked flag (2026-09-05, "1 date night a month"). Existing
+  // quotas are marked so the flag is the single source of truth going forward.
+  if (!hasColumn(database, 'tasks', 'is_tracked')) {
+    database.exec('ALTER TABLE tasks ADD COLUMN is_tracked INTEGER NOT NULL DEFAULT 0')
+    database.exec('UPDATE tasks SET is_tracked = 1 WHERE progress_target > 1')
+  }
+  // §5: the period rollover's anchor (see src/core/tasks/period-rollover.ts).
+  if (!hasColumn(database, 'tasks', 'progress_period_start')) {
+    database.exec('ALTER TABLE tasks ADD COLUMN progress_period_start TEXT')
+  }
+  migrateQuotaPrompts(database)
+
+  // Collapsible dashboard filter chips (§7.3) — default collapsed for everyone,
+  // including existing users: the whole point is that the front door stops
+  // opening onto a wall of chips.
+  if (!hasColumn(database, 'users', 'filters_expanded')) {
+    database.exec('ALTER TABLE users ADD COLUMN filters_expanded INTEGER NOT NULL DEFAULT 0')
+  }
+  // §5: the Track panel folds to one line by default (Trent, 2026-09-05: the
+  // open panel pushed the first task of the day below the fold on a phone).
+  if (!hasColumn(database, 'users', 'track_expanded')) {
+    database.exec('ALTER TABLE users ADD COLUMN track_expanded INTEGER NOT NULL DEFAULT 0')
+  }
+  // §5: /quotas opens on the summary (the dashboard's Quotas panel) unless the
+  // user chose the detailed list (Trent, 2026-09-25). Unread since 2026-10-16,
+  // when the detailed list went; kept for the preferences API.
+  if (!hasColumn(database, 'users', 'quotas_details')) {
+    database.exec('ALTER TABLE users ADD COLUMN quotas_details INTEGER NOT NULL DEFAULT 0')
+  }
+  // What a plain press of the bulk-snooze clock does (Trent, 2026-09-22): to
+  // the next time slot by default, or the user's default snooze option. A
+  // setting so he can flip between the two while deciding.
+  if (!hasColumn(database, 'users', 'bulk_snooze_default')) {
+    database.exec(
+      "ALTER TABLE users ADD COLUMN bulk_snooze_default TEXT NOT NULL DEFAULT 'next_period'",
+    )
+  }
+  // First day of the user's week (Trent, 2026-09-27: Sunday, so Saturday is
+  // the last day for the week's quotas). Existing users get 'sunday' too; their
+  // Monday-anchored weekly quotas close at the next Sunday boundary on the next
+  // rollover pass — see `quotaPeriodEnd` in src/lib/week-start.ts.
+  if (!hasColumn(database, 'users', 'week_start')) {
+    database.exec("ALTER TABLE users ADD COLUMN week_start TEXT NOT NULL DEFAULT 'sunday'")
+  }
+  // Short label for the quota widget chip (§5, Trent 2026-09-23): quota
+  // titles are often long sentences, and the widget needs something that
+  // fits on a small tappable chip.
+  if (!hasColumn(database, 'tasks', 'short_title')) {
+    database.exec('ALTER TABLE tasks ADD COLUMN short_title TEXT DEFAULT NULL')
+  }
+  // Editable time slots (2026-09-24): an undo entry for a slot edit/delete
+  // carries the slot row itself, so undo restores the slot WITH the reminders
+  // it moved (see src/core/time-slots/edit.ts).
+  if (!hasColumn(database, 'undo_log', 'slot_state')) {
+    database.exec('ALTER TABLE undo_log ADD COLUMN slot_state TEXT DEFAULT NULL')
+  }
+  // How many tasks each project group in the All view (since 2026-10-14: Now
+  // with its folds lifted) shows before "Show all" (2026-09-30). Existing users get the default 6 too.
+  if (!hasColumn(database, 'users', 'project_preview_count')) {
+    database.exec('ALTER TABLE users ADD COLUMN project_preview_count INTEGER NOT NULL DEFAULT 6')
+  }
+
+  // Task model (2026-10-10): deadline, horizon and the task-segment stamps.
+  // See docs/TASK-MODEL.md § Deadline, target, horizon.
+  for (const col of [
+    'deadline_at',
+    'horizon',
+    'horizon_set_at',
+    'last_considered_at',
+    'segment_deferred_at',
+    // 2026-10-12: targeted from a task segment (Today / its time picker).
+    'segment_targeted_at',
+  ]) {
+    if (!hasColumn(database, 'tasks', col)) {
+      database.exec(`ALTER TABLE tasks ADD COLUMN ${col} TEXT DEFAULT NULL`)
+    }
+  }
+  // Upcoming (2026-10-12): when the target was last set by any path. Seeded
+  // ONCE, as the column arrives, with what a null reads as (created_at; a
+  // repeating task's latest completion if later) — see targetSetAtOf in
+  // src/lib/task-segments.ts. Rows written later without it read the same way.
+  if (!hasColumn(database, 'tasks', 'target_set_at')) {
+    database.exec('ALTER TABLE tasks ADD COLUMN target_set_at TEXT DEFAULT NULL')
+    database.exec(
+      `UPDATE tasks SET target_set_at = CASE
+         WHEN rrule IS NOT NULL AND last_completed_at IS NOT NULL AND last_completed_at > created_at
+           THEN last_completed_at
+         ELSE created_at END
+       WHERE target_set_at IS NULL`,
+    )
+  }
+  // The horizon segments' weekday (2026-10-12), 1 = Monday … 7 = Sunday.
+  // Existing users keep Saturday, the day the segments have always used.
+  if (!hasColumn(database, 'users', 'check_in_day')) {
+    database.exec('ALTER TABLE users ADD COLUMN check_in_day INTEGER NOT NULL DEFAULT 6')
+  }
+  if (!hasColumn(database, 'tasks', 'deadline_nag_off')) {
+    database.exec('ALTER TABLE tasks ADD COLUMN deadline_nag_off INTEGER NOT NULL DEFAULT 0')
+  }
+  // §8 / §6 (2026-10-12): the stored automatic deadline target, a repeating
+  // task's scheduled occurrence, and the occurrence a completion row closed.
+  if (!hasColumn(database, 'tasks', 'target_auto')) {
+    database.exec('ALTER TABLE tasks ADD COLUMN target_auto INTEGER NOT NULL DEFAULT 0')
+  }
+  if (!hasColumn(database, 'tasks', 'occurrence_at')) {
+    database.exec('ALTER TABLE tasks ADD COLUMN occurrence_at TEXT DEFAULT NULL')
+  }
+  if (!hasColumn(database, 'completions', 'occurrence_at_was')) {
+    database.exec('ALTER TABLE completions ADD COLUMN occurrence_at_was TEXT DEFAULT NULL')
+  }
+  // The two badges (spec §7, 2026-10-12). Attempts start at 0 with no
+  // checkpoint: the read then counts the over-target days of the CURRENT
+  // target (from its local day, never before the task existed) — the honest
+  // part of the history that is recoverable. Earlier targets' days are lost.
+  if (!hasColumn(database, 'tasks', 'attempts')) {
+    database.exec('ALTER TABLE tasks ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0')
+  }
+  for (const col of ['attempts_counted_through', 'growth_kept_at']) {
+    if (!hasColumn(database, 'tasks', col)) {
+      database.exec(`ALTER TABLE tasks ADD COLUMN ${col} TEXT DEFAULT NULL`)
+    }
+  }
+  // Aged out (2026-10-29): keeps in a row since the last horizon change.
+  if (!hasColumn(database, 'tasks', 'growth_kept_count')) {
+    database.exec('ALTER TABLE tasks ADD COLUMN growth_kept_count INTEGER NOT NULL DEFAULT 0')
+  }
+  // New as a heading (2026-11-17, src/lib/new-tasks.ts): the consider count
+  // and New's end. The seed runs in the one startup that adds the columns:
+  // that is what makes it run once (it reads "7 days before now", so a later
+  // run would sweep up tasks that have since passed the line).
+  if (!hasColumn(database, 'tasks', 'consider_count')) {
+    database.exec('ALTER TABLE tasks ADD COLUMN consider_count INTEGER NOT NULL DEFAULT 0')
+  }
+  if (!hasColumn(database, 'tasks', 'new_ended_at')) {
+    database.exec('ALTER TABLE tasks ADD COLUMN new_ended_at TEXT DEFAULT NULL')
+    seedNewEnded(database, new Date())
+  }
+  // The task queue (2026-10-19, docs/TASK-MODEL.md § Picks and defers).
+  for (const col of ['queue_mark', 'try_tomorrow']) {
+    if (!hasColumn(database, 'tasks', col)) {
+      database.exec(`ALTER TABLE tasks ADD COLUMN ${col} INTEGER NOT NULL DEFAULT 0`)
+    }
+  }
+  for (const col of ['queued_at', 'queued_from_due_at']) {
+    if (!hasColumn(database, 'tasks', col)) {
+      database.exec(`ALTER TABLE tasks ADD COLUMN ${col} TEXT DEFAULT NULL`)
+    }
+  }
+  // Written by the rollover (task-queue PR 2); stamped below
+  // (`stampRolloverDates`) — NULL is never read as "never ran".
+  if (!hasColumn(database, 'users', 'last_rollover_date')) {
+    database.exec('ALTER TABLE users ADD COLUMN last_rollover_date TEXT DEFAULT NULL')
+  }
+  // The rollover's undo-fence witness (task-queue PR 2).
+  if (!hasColumn(database, 'tasks', 'rolled_over_at')) {
+    database.exec('ALTER TABLE tasks ADD COLUMN rolled_over_at TEXT DEFAULT NULL')
+  }
+  // On deck (2026-10-20, docs/TASK-MODEL.md § On deck). No backfill.
+  for (const col of ['on_deck_day', 'queued_from_deck_day']) {
+    if (!hasColumn(database, 'tasks', col)) {
+      database.exec(`ALTER TABLE tasks ADD COLUMN ${col} TEXT DEFAULT NULL`)
+    }
+  }
+  // A quota's transition period ("Day starts at" PR 2, 2026-10-24): closed
+  // early because its anchor was not on a period start. No backfill.
+  if (!hasColumn(database, 'progress_periods', 'transition')) {
+    database.exec('ALTER TABLE progress_periods ADD COLUMN transition INTEGER NOT NULL DEFAULT 0')
+  }
+  // The day roster's explicit "how it left" (2026-10-22, the deadlines page's Defer).
+  if (!hasColumn(database, 'segment_roster', 'left_how')) {
+    database.exec('ALTER TABLE segment_roster ADD COLUMN left_how TEXT DEFAULT NULL')
+  }
+  // The day roster's Upcoming section (2026-10-25, the Upcoming split). No
+  // backfill: a NULL reads as the section computed now.
+  if (!hasColumn(database, 'segment_roster', 'section')) {
+    database.exec('ALTER TABLE segment_roster ADD COLUMN section TEXT DEFAULT NULL')
+  }
+  // The deadlines page (2026-10-22). Backfilled by `migrateDeadlineLeads`
+  // (task-queue switch on).
+  if (!hasColumn(database, 'tasks', 'lead_days')) {
+    database.exec('ALTER TABLE tasks ADD COLUMN lead_days INTEGER DEFAULT NULL')
+  }
+  if (!hasColumn(database, 'tasks', 'heads_up')) {
+    database.exec('ALTER TABLE tasks ADD COLUMN heads_up INTEGER NOT NULL DEFAULT 1')
+  }
+  if (!hasColumn(database, 'tasks', 'lead_from')) {
+    database.exec('ALTER TABLE tasks ADD COLUMN lead_from TEXT DEFAULT NULL')
+  }
+  // Start date (2026-11-12): a deadline one-off's picked start day. No
+  // backfill: NULL is "no date picked", every existing row's state.
+  if (!hasColumn(database, 'tasks', 'start_date')) {
+    database.exec('ALTER TABLE tasks ADD COLUMN start_date TEXT DEFAULT NULL')
+  }
+  if (!hasColumn(database, 'tasks', 'round_announced_day')) {
+    database.exec('ALTER TABLE tasks ADD COLUMN round_announced_day TEXT DEFAULT NULL')
+  }
+  // Deadline-anchored repeats (2026-10-21). NOT NULL DEFAULT 'target': every
+  // existing repeat is target-anchored as it stands, so no backfill — the one
+  // data step is `migrateRepeatAnchors`, for repeats that carry a deadline.
+  if (!hasColumn(database, 'tasks', 'repeat_anchor')) {
+    database.exec(
+      `ALTER TABLE tasks ADD COLUMN repeat_anchor TEXT NOT NULL DEFAULT 'target'
+         CHECK (repeat_anchor IN ('target', 'deadline'))`,
+    )
+  }
+  if (!hasColumn(database, 'tasks', 'target_days_before')) {
+    database.exec('ALTER TABLE tasks ADD COLUMN target_days_before INTEGER DEFAULT NULL')
+  }
+  if (!hasColumn(database, 'tasks', 'target_time')) {
+    database.exec('ALTER TABLE tasks ADD COLUMN target_time TEXT DEFAULT NULL')
+  }
+  // Relative targets (2026-10-24): the period a relative target's time follows.
+  // No backfill: an existing row's time is custom (NULL).
+  if (!hasColumn(database, 'tasks', 'target_slot_id')) {
+    database.exec('ALTER TABLE tasks ADD COLUMN target_slot_id INTEGER DEFAULT NULL')
+  }
+  database.exec(
+    'CREATE INDEX IF NOT EXISTS idx_tasks_target_slot ON tasks(target_slot_id) WHERE target_slot_id IS NOT NULL',
+  )
+  // Repeat ends (2026-10-22, docs/TASK-MODEL.md § Repeat ends). No backfill
+  // beyond `liftRuleEnds` below: a rule stored with COUNT/UNTIL (none on prod).
+  if (!hasColumn(database, 'tasks', 'repeat_count')) {
+    database.exec('ALTER TABLE tasks ADD COLUMN repeat_count INTEGER DEFAULT NULL')
+  }
+  if (!hasColumn(database, 'tasks', 'repeat_count_used')) {
+    database.exec('ALTER TABLE tasks ADD COLUMN repeat_count_used INTEGER NOT NULL DEFAULT 0')
+  }
+  if (!hasColumn(database, 'tasks', 'repeat_until')) {
+    database.exec('ALTER TABLE tasks ADD COLUMN repeat_until TEXT DEFAULT NULL')
+  }
+  // The target's first time on its OpenTask day (2026-10-29, "was 9:00 AM";
+  // src/lib/target-day-first.ts). No backfill: NULL already reads as the
+  // target itself (`effectiveTargetDayFirst`), which is what a row that has
+  // not moved within its day would hold — so the column is added and no task
+  // row is written.
+  if (!hasColumn(database, 'tasks', 'target_day_first_at')) {
+    database.exec('ALTER TABLE tasks ADD COLUMN target_day_first_at TEXT DEFAULT NULL')
+  }
+  if (!hasColumn(database, 'completions', 'occurrence_at_next')) {
+    database.exec('ALTER TABLE completions ADD COLUMN occurrence_at_next TEXT DEFAULT NULL')
+  }
+  if (!hasColumn(database, 'completions', 'attempts')) {
+    database.exec('ALTER TABLE completions ADD COLUMN attempts INTEGER DEFAULT NULL')
+  }
+  if (!hasColumn(database, 'projects', 'description')) {
+    database.exec('ALTER TABLE projects ADD COLUMN description TEXT DEFAULT NULL')
+  }
+  if (!hasColumn(database, 'users', 'ai_context_updated_at')) {
+    database.exec('ALTER TABLE users ADD COLUMN ai_context_updated_at TEXT DEFAULT NULL')
+  }
+  // Where a quota's progress was logged from (src/lib/progress-source.ts).
+  // Rows from before it are 'unknown': the source was never recorded, and the
+  // column default ('api', what a caller that says nothing is) would claim
+  // they came from the API. Only rows that exist when the column is added.
+  if (!hasColumn(database, 'progress_events', 'source')) {
+    database.exec("ALTER TABLE progress_events ADD COLUMN source TEXT NOT NULL DEFAULT 'api'")
+    database.exec("UPDATE progress_events SET source = 'unknown'")
+  }
+
+  // Client attribution (2026-10-20): which client made each logged write
+  // (`src/lib/client-attribution.ts`), and when each token was last used.
+  // Rows from before stay NULL: the client was never recorded.
+  for (const table of ['activity_log', 'undo_log']) {
+    for (const column of ['client', 'token_name']) {
+      if (!hasColumn(database, table, column)) {
+        database.exec(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT DEFAULT NULL`)
+      }
+    }
+  }
+  if (!hasColumn(database, 'api_tokens', 'last_used_at')) {
+    database.exec('ALTER TABLE api_tokens ADD COLUMN last_used_at TEXT DEFAULT NULL')
+  }
+
+  // Before the backfill, which would re-register a task's leftover copy.
+  const retired = retireAiLockedLabel(database)
+  if (retired.registry > 0 || retired.tasks > 0) {
+    log.info(
+      'db',
+      `ai-locked retired (2026-10-28): ${retired.registry} registry row(s), ` +
+        `stripped from ${retired.tasks} task(s)`,
+    )
+  }
+  // Before the backfill too: a task's leftover old name must not be
+  // re-registered as a domain label.
+  const renamed = renameAiProposedLabel(database)
+  if (renamed.registry > 0 || renamed.tasks > 0 || renamed.undo > 0) {
+    log.info(
+      'db',
+      `ai-proposed renamed ai-auto (2026-10-28): ${renamed.registry} registry row(s), ` +
+        `${renamed.tasks} task(s), ${renamed.undo} undo snapshot(s)`,
+    )
+  }
+  backfillLabelRegistry(database)
+  backfillTimeSlots(database)
+  // After the periods are backfilled: the rollover time is the first period.
+  stampRolloverDates(database)
+  clearQuotaDueDates(database)
+  restoreProjectGrouping(database)
+  // The deadline data steps: the two that read the task-queue switch run in
+  // the SERVER only — a script skips them in both directions and leaves them
+  // to the server's next start (`runDeadlineSteps`, process-role.ts).
+  runDeadlineSteps(database)
+  // After the end columns exist (above).
+  const ends = liftRuleEnds(database)
+  if (ends.lifted > 0 || ends.stripped.length > 0) {
+    log.info(
+      'db',
+      `repeat ends (2026-10-22): lifted ${ends.lifted} rule end(s) into columns; ` +
+        `stripped from reminders/quotas: ${JSON.stringify(ends.stripped)}`,
+    )
+  }
+}
+
+/**
+ * THE SWITCH-DEPENDENT DATA STEPS RUN IN THE SERVER ONLY (2026-10-24).
+ * The deadlines page (2026-10-22, plan A1/L7) rides the task-queue switch
+ * (`taskQueueEnabled()`, OPENTASK_TASK_QUEUE): on, no automatic target is
+ * created at startup and `migrateDeadlineLeads` turns any left into leads;
+ * off, the automatic target is stored. The switch lives in the SERVER's
+ * environment — a script opening the same database (the 4-hourly demo
+ * reset, create-token, the seeds) runs without it, and used to re-create
+ * an automatic target on every deadline one-off the deadlines page held
+ * (prod, 10-24), which the server's next start converted back. So:
+ *  - the server (`isServerProcess()`, marked first thing in
+ *    instrumentation's register(), before the database opens —
+ *    src/core/db/process-role.ts) runs both steps exactly as before;
+ *  - any other process runs NEITHER direction: `migrateDeadlineTargets`
+ *    skips its switch-dependent steps (`switchSteps: false`: the automatic
+ *    targets, the nag-off flag, the target-less repeat rollback) and
+ *    `migrateDeadlineLeads` does not run. The server applies them at its
+ *    next start. Every other data step here runs in every process.
+ * Tests that exercise these steps call them directly or mark the process.
+ */
+function runDeadlineSteps(database: Database.Database): void {
+  const server = isServerProcess()
+  const leads = taskQueueEnabled()
+  if (!server) {
+    log.info('db', 'not the server: the task-queue switch data steps are left to its next start')
+  }
+  logTargetMigration(migrateDeadlineTargets(database, new Date(), { leads, switchSteps: server }))
+  // After the pull-back above: a converted row's moved target is already capped.
+  logRepeatAnchorMigration(migrateRepeatAnchors(database))
+  // After the anchor migration: a converted repeat keeps its offsets (A6).
+  if (server && leads) {
+    const leadCounts = migrateDeadlineLeads(database)
+    if (Object.values(leadCounts).some((n) => n > 0)) {
+      log.info('db', `deadlines page migration (2026-10-22): ${JSON.stringify(leadCounts)}`)
+    }
+    // Decks into a deadline's safety net, which a deck may no longer land in
+    // (2026-11-07, `migrate-net-decks.ts`).
+    const cleared = clearNetDecks(database)
+    if (cleared.length > 0) {
+      log.info(
+        'db',
+        `cleared ${cleared.length} deck(s) in a deadline's safety net: ${cleared.join(', ')}`,
+      )
+    }
+  }
+}
+
+/** Log what the deadline-anchor step did (2026-10-21), only when it did something. */
+function logRepeatAnchorMigration(counts: RepeatAnchorCounts): void {
+  if (counts.converted > 0 || counts.completionsRewritten > 0) {
+    log.info(
+      'db',
+      `repeat anchor migration (2026-10-21): ${counts.converted} converted, ${counts.completionsRewritten} completions rewritten`,
+    )
+  }
+  if (counts.skipped.length > 0) {
+    log.info('db', `repeat anchor migration skipped: ${JSON.stringify(counts.skipped)}`)
+  }
+}
+
+/** Log what the target-model data steps did, only when they did something. */
+function logTargetMigration(counts: TargetMigrationCounts): void {
+  if (Object.values(counts).some((n) => n > 0)) {
+    log.info('db', `target model migration (2026-10-12): ${JSON.stringify(counts)}`)
+  }
+}

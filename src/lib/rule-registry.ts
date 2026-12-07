@@ -1161,7 +1161,7 @@ export const RULE_REGISTRY = {
     pins: ['tests/behavioral/nw-new-heading.test.ts#NW-30'],
   },
   'NEW-SEED': {
-    home: 'src/core/db/index.ts',
+    home: 'src/core/db/data-steps.ts',
     symbol: 'seedNewEnded',
     pins: ['tests/behavioral/nw-new-heading.test.ts#NW-50'],
   },
