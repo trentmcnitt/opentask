@@ -14,7 +14,7 @@
  * (`WEBKIT_SPECS`). Unique titles; every task trashed in `finally`.
  */
 import { test, expect, backdateCreated, holdUntil, uniqueTitle } from './fixtures'
-import type { Locator, Page, Request } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
 test.describe.configure({ mode: 'serial', timeout: 90_000 })
@@ -51,40 +51,42 @@ const row = (page: Page, id: number) =>
   page.locator(`[data-tasks-panel] [data-segment-task="${id}"]`)
 
 /**
- * Load `url` and wait until the dashboard has stopped loading: the task list
- * has been fetched and no GET to the API is still out (the event stream
- * aside). The card's rows show before the dashboard's own loads land, and
- * those landing re-render it: a tap aimed at a row in that window was lost
- * (the circle took focus, no consider was sent; CI's WebKit job, 2026-12-07,
- * and locally 1 in 10 under CPU load).
+ * Open the dashboard on a `?tasks=` link and wait until the link has landed.
+ *
+ * The link's effect (`DashboardTasksPanel`) runs once the card's data is in.
+ * It strips `tasks` from the URL and, in the same effect pass, starts a
+ * SMOOTH `scrollIntoView` of the card. A tap aimed at a row while that scroll
+ * runs moves under the pointer: the press lands on the circle, the release on
+ * the list below it, and no consider is sent. That was the CI failure (WebKit,
+ * 2026-12-07: the page scrolled 0 → 107 at the press, 145 at the release, no
+ * consider POST).
+ *
+ * So wait for the param to go (the scroll has started by then), then for the
+ * scroll to end: the same `scrollY` for three animation frames running. A
+ * smooth scroll moves on every frame until it arrives.
  */
-async function loadSettled(page: Page, url: string, rendered: Locator) {
-  const pending = new Set<Request>()
-  let listFetched = false
-  const counts = (r: Request) => {
-    const path = new URL(r.url()).pathname
-    return r.method() === 'GET' && path.startsWith('/api/') && path !== '/api/sync/stream'
-  }
-  const onRequest = (r: Request) => {
-    if (!counts(r)) return
-    pending.add(r)
-    if (new URL(r.url()).pathname === '/api/tasks') listFetched = true
-  }
-  const onDone = (r: Request) => {
-    pending.delete(r)
-  }
-  page.on('request', onRequest)
-  page.on('requestfinished', onDone)
-  page.on('requestfailed', onDone)
-  try {
-    await page.goto(url)
-    await expect(rendered).toBeVisible()
-    await expect.poll(() => listFetched && pending.size === 0).toBe(true)
-  } finally {
-    page.off('request', onRequest)
-    page.off('requestfinished', onDone)
-    page.off('requestfailed', onDone)
-  }
+async function openTasksLink(page: Page, url: string, rendered: Locator) {
+  await page.goto(url)
+  await expect(rendered).toBeVisible()
+  await expect(page).not.toHaveURL(/[?&]tasks=/)
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        let last = window.scrollY
+        let same = 0
+        const tick = () => {
+          if (window.scrollY === last) {
+            same += 1
+            if (same === 3) return resolve()
+          } else {
+            last = window.scrollY
+            same = 0
+          }
+          requestAnimationFrame(tick)
+        }
+        requestAnimationFrame(tick)
+      }),
+  )
 }
 
 /**
@@ -185,7 +187,7 @@ test('the select bar’s Horizon menu, ⋯ More and the rows’ hold menus open 
     for (let i = 0; i < 5; i++) {
       ids.push(await create(page, { title: uniqueTitle(`MT toast row ${i}`), horizon: 'days' }))
     }
-    await loadSettled(page, '/?tasks=days', row(page, ids[4]))
+    await openTasksLink(page, '/?tasks=days', row(page, ids[4]))
 
     // A row's On deck hold menu (OptionMenu — a sheet at phone width).
     await freshToast(page, ids[0])
@@ -236,7 +238,7 @@ test('a dashboard row’s target menu (a DropdownMenu) opens above a toast', asy
     const at = new Date(Date.now() - 3_600_000).toISOString()
     ids.push(await create(page, { title: uniqueTitle('MT targeted'), target_at: at }))
     await page.addInitScript(() => window.localStorage.setItem('opentask_dashboard_mode', 'all'))
-    await loadSettled(page, '/?tasks=days', row(page, ids[0]))
+    await openTasksLink(page, '/?tasks=days', row(page, ids[0]))
     const chip = page.locator(`#task-row-${ids[1]} [data-target-time]`)
     await chip.evaluate((el) => el.scrollIntoView({ block: 'end', behavior: 'instant' }))
     await freshToast(page, ids[0])
