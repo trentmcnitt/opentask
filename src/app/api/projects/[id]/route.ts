@@ -20,6 +20,7 @@ import {
   handleError,
   handleZodError,
   parseRouteId,
+  routeError,
 } from '@/lib/api-response'
 import { deleteProject, getProjectById, updateProject } from '@/core/projects'
 import { validateProjectUpdate } from '@/core/validation'
@@ -48,8 +49,7 @@ export const GET = withLogging(async function GET(request: NextRequest, context:
 
     return success(project)
   } catch (err) {
-    if (!(err instanceof AppError)) log.error('api', 'GET /api/projects/:id error:', err)
-    return handleError(err)
+    return routeError(err, 'GET /api/projects/:id')
   }
 })
 

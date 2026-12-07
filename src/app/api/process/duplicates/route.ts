@@ -11,10 +11,8 @@
 
 import { NextRequest } from 'next/server'
 import { requireAuth } from '@/core/auth'
-import { AppError } from '@/core/errors'
 import { findDuplicates } from '@/core/ai/process'
-import { success, handleError, serviceUnavailable } from '@/lib/api-response'
-import { log } from '@/lib/logger'
+import { success, serviceUnavailable, routeError } from '@/lib/api-response'
 import { withLogging } from '@/lib/with-logging'
 
 export const GET = withLogging(async function GET(request: NextRequest) {
@@ -27,7 +25,6 @@ export const GET = withLogging(async function GET(request: NextRequest) {
     }
     return success({ groups: result.status === 'ok' ? result.items : [] })
   } catch (err) {
-    if (!(err instanceof AppError)) log.error('api', 'GET /api/process/duplicates error:', err)
-    return handleError(err)
+    return routeError(err, 'GET /api/process/duplicates')
   }
 })

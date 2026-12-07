@@ -5,10 +5,9 @@
  */
 
 import { NextRequest } from 'next/server'
-import { getAuthUser, AuthError } from '@/core/auth'
-import { success, unauthorized, badRequest, handleError } from '@/lib/api-response'
+import { getAuthUser } from '@/core/auth'
+import { success, unauthorized, badRequest, routeError } from '@/lib/api-response'
 import { getUndoHistory } from '@/core/undo'
-import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
 
 export const GET = withLogging(async function GET(request: NextRequest) {
@@ -46,10 +45,6 @@ export const GET = withLogging(async function GET(request: NextRequest) {
       count: history.length,
     })
   } catch (err) {
-    if (err instanceof AuthError) {
-      return unauthorized(err.message)
-    }
-    log.error('api', 'GET /api/undo/history error:', err)
-    return handleError(err)
+    return routeError(err, 'GET /api/undo/history')
   }
 })

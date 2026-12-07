@@ -6,11 +6,10 @@
  */
 
 import { NextRequest } from 'next/server'
-import { getAuthUser, AuthError } from '@/core/auth'
-import { success, unauthorized, handleError } from '@/lib/api-response'
+import { getAuthUser } from '@/core/auth'
+import { success, unauthorized, routeError } from '@/lib/api-response'
 import { formatTasksResponse } from '@/lib/format-task'
 import { getTasks, emptyTrash } from '@/core/tasks'
-import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
 
 export const GET = withLogging(async function GET(request: NextRequest) {
@@ -38,11 +37,7 @@ export const GET = withLogging(async function GET(request: NextRequest) {
       count: formattedTasks.length,
     })
   } catch (err) {
-    if (err instanceof AuthError) {
-      return unauthorized(err.message)
-    }
-    log.error('api', 'GET /api/trash error:', err)
-    return handleError(err)
+    return routeError(err, 'GET /api/trash')
   }
 })
 
@@ -59,10 +54,6 @@ export const DELETE = withLogging(async function DELETE(request: NextRequest) {
       deleted_count: deletedCount,
     })
   } catch (err) {
-    if (err instanceof AuthError) {
-      return unauthorized(err.message)
-    }
-    log.error('api', 'DELETE /api/trash error:', err)
-    return handleError(err)
+    return routeError(err, 'DELETE /api/trash')
   }
 })

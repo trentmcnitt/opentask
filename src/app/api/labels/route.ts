@@ -10,13 +10,11 @@
  */
 
 import { NextRequest } from 'next/server'
-import { requireAuth, AuthError } from '@/core/auth'
-import { success, unauthorized, handleError, handleZodError } from '@/lib/api-response'
+import { requireAuth } from '@/core/auth'
+import { success, routeError } from '@/lib/api-response'
 import { listLabels, createLabel } from '@/core/labels'
 import { validateLabelCreate } from '@/core/validation'
-import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
-import { ZodError } from 'zod'
 
 export const GET = withLogging(async function GET(request: NextRequest) {
   try {
@@ -24,9 +22,7 @@ export const GET = withLogging(async function GET(request: NextRequest) {
     const labels = listLabels(user.id)
     return success({ labels, count: labels.length })
   } catch (err) {
-    if (err instanceof AuthError) return unauthorized(err.message)
-    log.error('api', 'GET /api/labels error:', err)
-    return handleError(err)
+    return routeError(err, 'GET /api/labels')
   }
 })
 
@@ -41,9 +37,6 @@ export const POST = withLogging(async function POST(request: NextRequest) {
     })
     return success(label)
   } catch (err) {
-    if (err instanceof AuthError) return unauthorized(err.message)
-    if (err instanceof ZodError) return handleZodError(err)
-    log.error('api', 'POST /api/labels error:', err)
-    return handleError(err)
+    return routeError(err, 'POST /api/labels', { zod: true })
   }
 })

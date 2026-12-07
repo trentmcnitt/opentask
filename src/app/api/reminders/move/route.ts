@@ -10,13 +10,10 @@
 
 import { NextRequest } from 'next/server'
 import { requireAuth } from '@/core/auth'
-import { AppError } from '@/core/errors'
-import { success, handleError, handleZodError } from '@/lib/api-response'
+import { success, routeError } from '@/lib/api-response'
 import { moveForToday } from '@/core/tasks/reminder-move'
 import { validateReminderMove } from '@/core/validation'
-import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
-import { ZodError } from 'zod'
 import { requestUndoId } from '@/core/request-context'
 
 export const POST = withLogging(async function POST(request: NextRequest) {
@@ -39,8 +36,6 @@ export const POST = withLogging(async function POST(request: NextRequest) {
       undo_id: requestUndoId(),
     })
   } catch (err) {
-    if (err instanceof ZodError) return handleZodError(err)
-    if (!(err instanceof AppError)) log.error('api', 'POST /api/reminders/move error:', err)
-    return handleError(err)
+    return routeError(err, 'POST /api/reminders/move', { zod: true })
   }
 })

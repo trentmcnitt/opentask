@@ -13,13 +13,11 @@
 
 import { NextRequest } from 'next/server'
 import { requireAuth } from '@/core/auth'
-import { AppError } from '@/core/errors'
-import { success, handleError, handleZodError } from '@/lib/api-response'
+import { success, routeError } from '@/lib/api-response'
 import { growTasks } from '@/core/tasks/task-segments'
 import { validateSegmentIds } from '@/core/validation'
-import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
-import { z, ZodError } from 'zod'
+import { z } from 'zod'
 import { HORIZON_ORDER } from '@/lib/task-segments'
 import { requestUndoId } from '@/core/request-context'
 
@@ -35,8 +33,6 @@ export const POST = withLogging(async function POST(request: NextRequest) {
     const n = growTasks(user.id, user.timezone, ids, to)
     return success({ grown: n, undo_id: requestUndoId() })
   } catch (err) {
-    if (err instanceof ZodError) return handleZodError(err)
-    if (!(err instanceof AppError)) log.error('api', 'POST /api/task-segments/grow error:', err)
-    return handleError(err)
+    return routeError(err, 'POST /api/task-segments/grow', { zod: true })
   }
 })

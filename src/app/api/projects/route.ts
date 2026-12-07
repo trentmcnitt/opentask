@@ -7,11 +7,8 @@
 
 import { NextRequest } from 'next/server'
 import { getAuthUser } from '@/core/auth'
-import { AppError } from '@/core/errors'
-import { success, unauthorized, handleError, handleZodError } from '@/lib/api-response'
+import { success, unauthorized, routeError } from '@/lib/api-response'
 import { validateProjectCreate } from '@/core/validation'
-import { log } from '@/lib/logger'
-import { ZodError } from 'zod'
 import { createProject, getProjects } from '@/core/projects'
 import { withLogging } from '@/lib/with-logging'
 
@@ -29,8 +26,7 @@ export const GET = withLogging(async function GET(request: NextRequest) {
       count: projects.length,
     })
   } catch (err) {
-    if (!(err instanceof AppError)) log.error('api', 'GET /api/projects error:', err)
-    return handleError(err)
+    return routeError(err, 'GET /api/projects')
   }
 })
 
@@ -44,8 +40,6 @@ export const POST = withLogging(async function POST(request: NextRequest) {
     const input = validateProjectCreate(await request.json())
     return success(createProject(user.id, input), 201)
   } catch (err) {
-    if (err instanceof ZodError) return handleZodError(err)
-    if (!(err instanceof AppError)) log.error('api', 'POST /api/projects error:', err)
-    return handleError(err)
+    return routeError(err, 'POST /api/projects', { zod: true })
   }
 })

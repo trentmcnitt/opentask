@@ -7,10 +7,9 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { requireAuth, AuthError } from '@/core/auth'
-import { success, badRequest, unauthorized, handleError } from '@/lib/api-response'
+import { requireAuth } from '@/core/auth'
+import { success, badRequest, routeError } from '@/lib/api-response'
 import { exportUserData, tasksToCsv, projectsToCsv } from '@/core/export'
-import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
 
 export const GET = withLogging(async function GET(request: NextRequest) {
@@ -53,8 +52,6 @@ export const GET = withLogging(async function GET(request: NextRequest) {
       },
     })
   } catch (err) {
-    if (err instanceof AuthError) return unauthorized(err.message)
-    log.error('api', 'GET /api/export error:', err)
-    return handleError(err)
+    return routeError(err, 'GET /api/export')
   }
 })

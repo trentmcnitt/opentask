@@ -7,10 +7,8 @@
 
 import { NextRequest } from 'next/server'
 import { getAuthUser } from '@/core/auth'
-import { AppError } from '@/core/errors'
-import { success, unauthorized, badRequest, handleError, nullBody } from '@/lib/api-response'
+import { success, unauthorized, badRequest, nullBody, routeError } from '@/lib/api-response'
 import { reorderProjects } from '@/core/projects'
-import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
 
 export const PATCH = withLogging(async function PATCH(request: NextRequest) {
@@ -33,7 +31,6 @@ export const PATCH = withLogging(async function PATCH(request: NextRequest) {
 
     return success({ reordered: reorderProjects(user.id, projectIds) })
   } catch (err) {
-    if (!(err instanceof AppError)) log.error('api', 'PATCH /api/projects/reorder error:', err)
-    return handleError(err)
+    return routeError(err, 'PATCH /api/projects/reorder')
   }
 })

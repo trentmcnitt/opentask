@@ -9,10 +9,9 @@
  */
 
 import { NextRequest } from 'next/server'
-import { requireAuth, AuthError } from '@/core/auth'
-import { success, unauthorized, handleError } from '@/lib/api-response'
+import { requireAuth } from '@/core/auth'
+import { success, routeError } from '@/lib/api-response'
 import { dismissAllNotifications } from '@/core/notifications/dismiss'
-import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
 
 export const POST = withLogging(async function POST(request: NextRequest) {
@@ -21,8 +20,6 @@ export const POST = withLogging(async function POST(request: NextRequest) {
     dismissAllNotifications(user.id)
     return success({ dismissed: true })
   } catch (err) {
-    if (err instanceof AuthError) return unauthorized(err.message)
-    log.error('api', 'POST /api/notifications/dismiss-all error:', err)
-    return handleError(err)
+    return routeError(err, 'POST /api/notifications/dismiss-all')
   }
 })

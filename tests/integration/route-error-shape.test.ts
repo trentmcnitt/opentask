@@ -1,11 +1,13 @@
 /**
- * The error responses of the converted tasks/ routes, byte for byte (cleanup CORE-14).
+ * The error responses of the converted routes, byte for byte (cleanup CORE-14).
  *
- * The tasks/ routes now end in one catch shape, `routeError(err, label, { zod? })`
+ * The routes now end in one catch shape, `routeError(err, label, { zod? })`
  * (src/lib/api-response.ts). That change must not move a single byte of any response:
  * each case below pins the exact status and body text a core error produced before the
  * change, one per kind: NotFound, a core Validation error, a Zod validation error (a route
- * with the opt-in Zod branch) and Forbidden.
+ * with the opt-in Zod branch) and Forbidden. Outside tasks/ no converted catch can receive
+ * a ForbiddenError (the only ones that could, projects/:id PATCH and DELETE, keep their own
+ * shape), so the second block pins the other three.
  */
 import { describe, test, expect, beforeAll } from 'vitest'
 import { apiFetch, apiFetchB, resetTestData } from './helpers'
@@ -49,5 +51,37 @@ describe('tasks/ routes: error responses unchanged by routeError', () => {
         await apiFetchB('/api/tasks/1', { method: 'PATCH', body: { title: 'Not yours' } }),
       ),
     ).toEqual([403, '{"error":"Access denied","code":"FORBIDDEN"}'])
+  })
+})
+
+describe('the other routes: error responses unchanged by routeError', () => {
+  beforeAll(async () => {
+    await resetTestData()
+  })
+
+  test('NotFound: PATCH /api/time-slots/:id for a period that does not exist', async () => {
+    expect(
+      await exact(
+        await apiFetch('/api/time-slots/999999', { method: 'PATCH', body: { label: 'Elsewhen' } }),
+      ),
+    ).toEqual([404, '{"error":"Time slot not found","code":"NOT_FOUND"}'])
+  })
+
+  test('Validation (core): PATCH /api/projects/reorder with no project of your own', async () => {
+    expect(
+      await exact(
+        await apiFetch('/api/projects/reorder', {
+          method: 'PATCH',
+          body: { project_ids: [999999] },
+        }),
+      ),
+    ).toEqual([400, '{"error":"No valid owned projects to reorder","code":"VALIDATION_ERROR"}'])
+  })
+
+  test('Validation (Zod, opt-in branch): POST /api/projects with no name', async () => {
+    expect(await exact(await apiFetch('/api/projects', { method: 'POST', body: {} }))).toEqual([
+      400,
+      '{"error":"Validation failed","code":"VALIDATION_ERROR","details":{"name":"Invalid input: expected string, received undefined"}}',
+    ])
   })
 })

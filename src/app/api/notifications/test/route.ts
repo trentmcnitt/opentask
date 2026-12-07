@@ -22,8 +22,7 @@
 
 import { NextRequest } from 'next/server'
 import { requireAuth } from '@/core/auth'
-import { AppError } from '@/core/errors'
-import { success, badRequest, handleError, nullBody } from '@/lib/api-response'
+import { success, badRequest, nullBody, routeError } from '@/lib/api-response'
 import { log } from '@/lib/logger'
 import { sendPushNotification, isWebPushConfigured } from '@/core/notifications/web-push'
 import { sendApnsNotification, isApnsConfigured } from '@/core/notifications/apns'
@@ -160,7 +159,6 @@ export const POST = withLogging(async function POST(request: NextRequest) {
       delay_seconds: SEND_DELAY_MS / 1000,
     })
   } catch (err) {
-    if (!(err instanceof AppError)) log.error('api', 'POST /api/notifications/test error:', err)
-    return handleError(err)
+    return routeError(err, 'POST /api/notifications/test')
   }
 })

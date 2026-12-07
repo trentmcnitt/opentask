@@ -11,14 +11,12 @@
  */
 
 import { NextRequest } from 'next/server'
-import { requireAuth, AuthError } from '@/core/auth'
-import { success, unauthorized, handleError, handleZodError } from '@/lib/api-response'
+import { requireAuth } from '@/core/auth'
+import { success, routeError } from '@/lib/api-response'
 import { listTimeSlots, createTimeSlot } from '@/core/time-slots'
 import { validateTimeSlotCreate } from '@/core/validation'
-import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
 import { emitSyncEvent } from '@/lib/sync-events'
-import { ZodError } from 'zod'
 
 export const GET = withLogging(async function GET(request: NextRequest) {
   try {
@@ -26,9 +24,7 @@ export const GET = withLogging(async function GET(request: NextRequest) {
     const slots = listTimeSlots(user.id)
     return success({ time_slots: slots, count: slots.length })
   } catch (err) {
-    if (err instanceof AuthError) return unauthorized(err.message)
-    log.error('api', 'GET /api/time-slots error:', err)
-    return handleError(err)
+    return routeError(err, 'GET /api/time-slots')
   }
 })
 
@@ -41,9 +37,6 @@ export const POST = withLogging(async function POST(request: NextRequest) {
     emitSyncEvent(user.id)
     return success(slot)
   } catch (err) {
-    if (err instanceof AuthError) return unauthorized(err.message)
-    if (err instanceof ZodError) return handleZodError(err)
-    log.error('api', 'POST /api/time-slots error:', err)
-    return handleError(err)
+    return routeError(err, 'POST /api/time-slots', { zod: true })
   }
 })

@@ -12,12 +12,10 @@
  * Read-only.
  */
 import { NextRequest } from 'next/server'
-import { ZodError } from 'zod'
 import { requireAuth } from '@/core/auth'
-import { AppError } from '@/core/errors'
 import { staleBannerIds } from '@/core/notifications/stale'
 import { validateStaleBanners } from '@/core/validation'
-import { success, handleError, handleZodError } from '@/lib/api-response'
+import { success, routeError } from '@/lib/api-response'
 import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
 
@@ -34,8 +32,6 @@ export const POST = withLogging(async function POST(request: NextRequest) {
     }
     return success({ stale })
   } catch (err) {
-    if (err instanceof ZodError) return handleZodError(err)
-    if (!(err instanceof AppError)) log.error('api', 'POST /api/notifications/stale error:', err)
-    return handleError(err)
+    return routeError(err, 'POST /api/notifications/stale', { zod: true })
   }
 })

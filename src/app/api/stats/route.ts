@@ -6,11 +6,10 @@
  */
 
 import { NextRequest } from 'next/server'
-import { getAuthUser, AuthError } from '@/core/auth'
-import { success, unauthorized, badRequest, handleError } from '@/lib/api-response'
+import { getAuthUser } from '@/core/auth'
+import { success, unauthorized, badRequest, routeError } from '@/lib/api-response'
 import { getStatsSummary, getDailyStats } from '@/core/stats'
 import { DateTime } from 'luxon'
-import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
 
 export const GET = withLogging(async function GET(request: NextRequest) {
@@ -46,10 +45,6 @@ export const GET = withLogging(async function GET(request: NextRequest) {
     const summary = getStatsSummary(user.id, user.timezone)
     return success(summary)
   } catch (err) {
-    if (err instanceof AuthError) {
-      return unauthorized(err.message)
-    }
-    log.error('api', 'GET /api/stats error:', err)
-    return handleError(err)
+    return routeError(err, 'GET /api/stats')
   }
 })
