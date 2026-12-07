@@ -1046,7 +1046,7 @@ export const RULE_REGISTRY = {
     ],
   },
   'NAMED-PUSH-TIMING': {
-    home: 'src/core/notifications/reminder-nags.ts',
+    home: 'src/core/notifications/named-push-state.ts',
     symbol: 'openedPeriods',
     pins: [
       'tests/behavioral/rm-reminder-nags.test.ts#RR-02',
@@ -1080,7 +1080,7 @@ export const RULE_REGISTRY = {
     ],
   },
   'RM-MOVE-NAG': {
-    home: 'src/core/notifications/reminder-nags.ts',
+    home: 'src/core/notifications/named-push-state.ts',
     symbol: 'export function moveFloor',
     pins: [
       'tests/behavioral/rm-move.test.ts#RM-MV-06',

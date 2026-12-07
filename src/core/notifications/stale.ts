@@ -37,8 +37,7 @@ import { getDb } from '@/core/db'
 import { getCurrentlyDueTaskIds } from '@/core/tasks/currently-due'
 import { DEADLINES_NAG_KIND } from './apns'
 import { deadlineRowsWaiting } from './deadline-nags'
-import { standingPromptKeys } from './prompt-nags'
-import { namedPushStands, openedPeriods } from './reminder-nags'
+import { namedPushStands, openedPeriods, standingPromptKeys } from './named-push-state'
 import { waitingBySlot } from './slot-reminders'
 
 /** What a device knows about one delivered banner: its payload's fields. */
