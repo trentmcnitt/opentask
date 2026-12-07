@@ -6,13 +6,16 @@
 
 import { withTransaction } from '@/core/db'
 import { log } from '@/lib/logger'
+import { parseEnvInt } from '@/lib/env'
 
 const DEFAULT_RETENTION_DAYS = 30
 
 export function purgeOldTrash(): number {
-  const retentionDays = parseInt(
-    process.env.OPENTASK_RETENTION_TRASH_DAYS || String(DEFAULT_RETENTION_DAYS),
-    10,
+  // parseEnvInt: an unparseable value falls back to the default (a bare parseInt gave NaN,
+  // an Invalid Date cutoff and a RangeError, so the purge never ran).
+  const retentionDays = parseEnvInt(
+    process.env.OPENTASK_RETENTION_TRASH_DAYS,
+    DEFAULT_RETENTION_DAYS,
   )
 
   const cutoffDate = new Date()
