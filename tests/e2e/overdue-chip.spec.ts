@@ -11,7 +11,7 @@
  * The pill, the pinned chip and the "Showing N of M" banner must all carry the
  * same number — they count one date-facet set (`useDateFacetCounts`).
  */
-import { test, expect } from './fixtures'
+import { test, expect, setPreferencesForTest } from './fixtures'
 import type { Page } from '@playwright/test'
 import { DateTime } from 'luxon'
 
@@ -52,18 +52,11 @@ async function leadingNumber(text: Promise<string | null>): Promise<number> {
 
 test.describe('One-tap overdue / today filters', () => {
   let ids: number[] = []
-  let grouping = 'project'
-
   test.beforeEach(async ({ authenticatedPage: page }) => {
     await page.setViewportSize({ width: 1280, height: 800 })
-    grouping = (await (await page.request.get('/api/user/preferences')).json()).data
-      .default_grouping as string
     // Establish the preconditions rather than inherit them from earlier specs:
     // chip section collapsed, Now view (overdue and due-today rows show).
-    const written = await page.request.patch('/api/user/preferences', {
-      data: { filters_expanded: false, default_grouping: 'project' },
-    })
-    expect(written.ok()).toBeTruthy()
+    await setPreferencesForTest(page, { filters_expanded: false, default_grouping: 'project' })
 
     const startOfToday = DateTime.now().setZone(TEST_TZ).startOf('day')
     ids = [
@@ -93,7 +86,6 @@ test.describe('One-tap overdue / today filters', () => {
 
   test.afterEach(async ({ authenticatedPage: page }) => {
     for (const id of ids) await page.request.delete(`/api/tasks/${id}`)
-    await page.request.patch('/api/user/preferences', { data: { default_grouping: grouping } })
   })
 
   test('the pinned Overdue chip filters to overdue only, without opening the chips, and clears', async ({

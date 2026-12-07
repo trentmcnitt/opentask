@@ -75,9 +75,7 @@ async function hold(page: Page, row: Locator, bubble: Locator) {
 
 test.describe.configure({ mode: 'serial' })
 
-test.beforeEach(async ({ authenticatedPage: page }) => {
-  await page.request.patch('/api/user/preferences', { data: { quota_prompts_enabled: true } })
-})
+// Quota reminders are on: every test starts on the baseline (`BASELINE_PREFERENCES`).
 
 test("a reminder's bubble: rename with Enter, Undo, Escape keeps the bubble, a two-line note", async ({
   authenticatedPage: page,

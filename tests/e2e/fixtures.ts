@@ -60,9 +60,13 @@ function readTimeSlots(): TimeSlotRow[] {
 /**
  * Put each user's `time_slots` rows back to `before`, straight in the E2E
  * database: rows added since are deleted, changed ones rewritten, deleted ones
- * re-inserted under their original id (so a preference or quota that names a
- * period by id still finds it, as the app's own Undo does). Returns whether
- * anything differed. Nothing references `time_slots` by foreign key.
+ * re-inserted under their original id (as the app's own Undo does). Returns
+ * whether anything differed. Nothing references `time_slots` by foreign key.
+ *
+ * Only the period rows come back. Deleting a period also turns every setting
+ * linked to it into a custom time (Morning, Wake, the pad, the day start), and
+ * this does not relink them: `BASELINE_PREFERENCES` puts those settings back
+ * to their defaults before the next test.
  *
  * Only users who HAD periods in `before` are touched: a user with none had
  * not been given the defaults yet (`backfillTimeSlots`, when the server first
@@ -92,11 +96,68 @@ function restoreTimeSlotRows(before: TimeSlotRow[]): boolean {
   }
 }
 
+/** The API token globalSetup.ts seeds for test@ (user 1). */
+const E2E_TOKEN = 'a'.repeat(64)
+
+/**
+ * test@'s server preferences as a fresh account has them (the column defaults
+ * in src/core/db/schema.sql), for the fields specs change and others read:
+ * the dashboard's grouping and filter chips, the quota reminders and their
+ * default period, the priority display — and the anchor times. A spec that
+ * deletes a period (anchor-times, day-start) turns every setting linked to it
+ * custom, at that period's time, and `restoreTimeSlots` brings the period back
+ * but not the link: day-start's "default" test then read a custom day start.
+ * The anchors here are the E2E user's (custom, unlinked: the server's startup
+ * backfill installs periods without linking anything); a time sent alone
+ * unlinks, and `day_start_time: null` is the default (3:00 AM, unset).
+ * Every one is server-side; the dashboard mode (`opentask_dashboard_mode`) is
+ * device storage, fresh in every Playwright context, so it can't leak and
+ * isn't here.
+ */
+export const BASELINE_PREFERENCES = {
+  default_grouping: 'project',
+  filters_expanded: false,
+  quota_prompts_enabled: true,
+  default_reminder_slot_id: null,
+  morning_time: '09:00',
+  wake_time: '07:00',
+  sleep_time: '22:00',
+  pad_presets: null,
+  day_start_time: null,
+  priority_display: {
+    trailingDot: true,
+    badgeStyle: 'words',
+    colorTitle: false,
+    rightBorder: false,
+    colorCheckbox: true,
+  },
+} as const
+
 export const test = base.extend<{
   authenticatedPage: Page
+  baselinePreferences: void
   restorePreferences: void
   restoreTimeSlots: void
 }>({
+  /**
+   * Every test starts on `BASELINE_PREFERENCES` (an automatic fixture, before
+   * the test signs in). A spec that needs another value sets it
+   * (`withPreferences`, `setPreferencesForTest`); one that relied on a value an
+   * earlier spec left behind — project grouping, closed filter chips — used
+   * to pass only because of the order the shard ran in. One PATCH per test,
+   * with the seeded token, so it needs no session.
+   */
+  baselinePreferences: [
+    async ({ request }, use) => {
+      const res = await request.patch('/api/user/preferences', {
+        data: BASELINE_PREFERENCES,
+        headers: { Authorization: `Bearer ${E2E_TOKEN}` },
+      })
+      expect(res.ok(), `baseline preferences: ${res.status()} ${await res.text()}`).toBeTruthy()
+      await use()
+    },
+    { auto: true },
+  ],
   /**
    * The reminder periods' safety net (an automatic fixture, like
    * `restorePreferences`). Specs rename, retime, remove and add periods on the
@@ -465,6 +526,37 @@ export async function withPreferences(
     const left = Object.entries(prefsToRestore ?? {}).filter(([k, v]) => before[k] !== v)
     prefsToRestore = left.length > 0 ? Object.fromEntries(left) : null
   }
+}
+
+/**
+ * Set these server preferences for the REST of the test: the old values go
+ * back when the test ends — pass, fail or time out (`restorePreferences`).
+ * For a `beforeEach`, where `withPreferences` can't wrap the test body; the
+ * test then needs no hand-written restore in an `afterEach`.
+ */
+export async function setPreferencesForTest(
+  page: Page,
+  prefs: Record<string, unknown>,
+): Promise<void> {
+  const current = (await (await page.request.get('/api/user/preferences')).json()).data as Record<
+    string,
+    unknown
+  >
+  const before = Object.fromEntries(Object.keys(prefs).map((k) => [k, current[k] ?? null]))
+  const written = await page.request.patch('/api/user/preferences', { data: prefs })
+  if (!written.ok()) throw new Error(`PATCH preferences: ${written.status()}`)
+  restorePreferencesAfterTest(before)
+}
+
+/**
+ * PATCH these values when the test ends — pass, fail or time out
+ * (`restorePreferences`) — without writing anything now. For a field whose
+ * GET doesn't read back as it is stored (`pad_presets`: stored `null`, read
+ * as the four resolved buttons), so `setPreferencesForTest` can't snapshot it.
+ * Values registered earlier in the test win: they are what it started with.
+ */
+export function restorePreferencesAfterTest(prefs: Record<string, unknown>): void {
+  prefsToRestore = { ...prefs, ...prefsToRestore }
 }
 
 /**

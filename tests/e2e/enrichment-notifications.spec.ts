@@ -10,7 +10,7 @@
  * The E2E user is shared with every spec, so both preferences are put back to
  * their defaults before the test ends.
  */
-import { test, expect, waitForPreferenceSave } from './fixtures'
+import { test, expect, setPreferencesForTest, waitForPreferenceSave } from './fixtures'
 import type { Page } from '@playwright/test'
 
 const SWITCH = 'Notify when AI finishes a new task'
@@ -39,34 +39,33 @@ test.describe('Notify when AI finishes a new task', () => {
   test('is on by default, turns off, survives a reload, and greys out with notifications off', async ({
     authenticatedPage: page,
   }) => {
-    try {
-      expect(await pref(page, 'enrichment_notifications_enabled')).toBe(true)
-      await reportAiAvailable(page)
+    // Both on (the defaults); put back when the test ends, however it ends.
+    await setPreferencesForTest(page, {
+      enrichment_notifications_enabled: true,
+      notifications_enabled: true,
+    })
+    expect(await pref(page, 'enrichment_notifications_enabled')).toBe(true)
+    await reportAiAvailable(page)
 
-      await page.goto('/settings')
-      const toggle = page.getByRole('switch', { name: SWITCH })
-      await expect(toggle).toBeChecked()
-      await expect(toggle).toBeEnabled()
+    await page.goto('/settings')
+    const toggle = page.getByRole('switch', { name: SWITCH })
+    await expect(toggle).toBeChecked()
+    await expect(toggle).toBeEnabled()
 
-      const saved = waitForPreferenceSave(page, 'enrichment_notifications_enabled')
-      await toggle.click()
-      expect((await saved).ok()).toBeTruthy()
-      await expect(toggle).not.toBeChecked()
-      expect(await pref(page, 'enrichment_notifications_enabled')).toBe(false)
+    const saved = waitForPreferenceSave(page, 'enrichment_notifications_enabled')
+    await toggle.click()
+    expect((await saved).ok()).toBeTruthy()
+    await expect(toggle).not.toBeChecked()
+    expect(await pref(page, 'enrichment_notifications_enabled')).toBe(false)
 
-      await page.reload()
-      await expect(page.getByRole('switch', { name: SWITCH })).not.toBeChecked()
+    await page.reload()
+    await expect(page.getByRole('switch', { name: SWITCH })).not.toBeChecked()
 
-      // With notifications as a whole off, the server sends none of these, so
-      // the switch is greyed out.
-      const off = waitForPreferenceSave(page, 'notifications_enabled')
-      await page.getByRole('switch', { name: 'Toggle notifications' }).click()
-      expect((await off).ok()).toBeTruthy()
-      await expect(page.getByRole('switch', { name: SWITCH })).toBeDisabled()
-    } finally {
-      await page.request.patch('/api/user/preferences', {
-        data: { enrichment_notifications_enabled: true, notifications_enabled: true },
-      })
-    }
+    // With notifications as a whole off, the server sends none of these, so
+    // the switch is greyed out.
+    const off = waitForPreferenceSave(page, 'notifications_enabled')
+    await page.getByRole('switch', { name: 'Toggle notifications' }).click()
+    expect((await off).ok()).toBeTruthy()
+    await expect(page.getByRole('switch', { name: SWITCH })).toBeDisabled()
   })
 })

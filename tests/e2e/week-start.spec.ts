@@ -7,7 +7,7 @@
  * Sunday (the default) before the test ends.
  */
 import { DateTime } from 'luxon'
-import { test, expect, waitForPreferenceSave, uniqueTitle } from './fixtures'
+import { test, expect, waitForPreferenceSave, uniqueTitle, setPreferencesForTest } from './fixtures'
 import type { Page } from '@playwright/test'
 
 const TZ = process.env.E2E_TZ || 'America/Chicago'
@@ -34,6 +34,8 @@ test.describe('Week starts on', () => {
     expect(created.ok()).toBeTruthy()
     const id = (await created.json()).data.id as number
 
+    // Sunday, the default; put back when the test ends, however it ends.
+    await setPreferencesForTest(page, { week_start: 'sunday' })
     try {
       expect(await weekStartPref(page)).toBe('sunday')
 
@@ -58,7 +60,6 @@ test.describe('Week starts on', () => {
       await page.goto('/')
       await expect(week).toContainText(expectedDaysLeft('monday'))
     } finally {
-      await page.request.patch('/api/user/preferences', { data: { week_start: 'sunday' } })
       await page.request.delete(`/api/tasks/${id}`)
     }
   })

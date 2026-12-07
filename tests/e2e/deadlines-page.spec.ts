@@ -17,7 +17,14 @@
 import path from 'path'
 import Database from 'better-sqlite3'
 import { DateTime } from 'luxon'
-import { test, expect, openTaskDay, uniqueTitle, chipContrast } from './fixtures'
+import {
+  test,
+  expect,
+  openTaskDay,
+  uniqueTitle,
+  chipContrast,
+  setPreferencesForTest,
+} from './fixtures'
 import type { Locator, Page } from '@playwright/test'
 
 const TZ = process.env.E2E_TZ || 'America/Chicago'
@@ -417,10 +424,7 @@ test.describe('the faded On deck on a picked target', () => {
         target_at: at.toUTC().toISO(),
       })
       ids.push(id)
-      const prefs = await page.request.patch('/api/user/preferences', {
-        data: { default_grouping: 'new' },
-      })
-      expect(prefs.ok()).toBeTruthy()
+      await setPreferencesForTest(page, { default_grouping: 'new' })
       await page.goto('/')
       const r = page.locator(`#task-row-${id}`)
       await r.hover()
@@ -435,7 +439,6 @@ test.describe('the faded On deck on a picked target', () => {
         .toBe(await openTaskDay(page))
       expect((await stateOf(page, id)).target_at).toBeNull()
     } finally {
-      await page.request.patch('/api/user/preferences', { data: { default_grouping: 'project' } })
       await trash(page, ids)
     }
   })

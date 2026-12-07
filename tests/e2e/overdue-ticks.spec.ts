@@ -13,7 +13,7 @@
  * the pill, chip and button count respects the project filter, so the numbers
  * are exact whatever else the shared test user holds.
  */
-import { test, expect, uniqueTitle } from './fixtures'
+import { test, expect, uniqueTitle, setPreferencesForTest } from './fixtures'
 import type { Page } from '@playwright/test'
 import { DateTime } from 'luxon'
 
@@ -35,19 +35,12 @@ async function post(page: Page, url: string, data: Record<string, unknown>): Pro
 test.describe('Overdue follows the clock', () => {
   let taskIds: number[] = []
   let projectId = 0
-  let grouping = 'slot'
-
   test.beforeEach(async ({ authenticatedPage: page }) => {
-    grouping = (await (await page.request.get('/api/user/preferences')).json()).data
-      .default_grouping as string
     // All: every open task shows (grouped by project; the test's own project
     // holds only its few tasks, under the per-project cap), so a task due a
     // minute from now is on screen even when the suite runs just before
     // midnight (Today would drop it past midnight).
-    const written = await page.request.patch('/api/user/preferences', {
-      data: { filters_expanded: false, default_grouping: 'project' },
-    })
-    expect(written.ok()).toBeTruthy()
+    await setPreferencesForTest(page, { filters_expanded: false, default_grouping: 'project' })
     projectId = await post(page, '/api/projects', { name: uniqueTitle('Clock project') })
     taskIds = []
   })
@@ -55,7 +48,6 @@ test.describe('Overdue follows the clock', () => {
   test.afterEach(async ({ authenticatedPage: page }) => {
     for (const id of taskIds.splice(0)) await page.request.delete(`/api/tasks/${id}`)
     await page.request.delete(`/api/projects/${projectId}`)
-    await page.request.patch('/api/user/preferences', { data: { default_grouping: grouping } })
   })
 
   /**

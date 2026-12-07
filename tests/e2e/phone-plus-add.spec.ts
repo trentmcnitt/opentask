@@ -9,7 +9,7 @@
  * top bar; whether iOS raises the keyboard depends on the focus() running
  * inside the tap, which only a device shows.
  */
-import { test, expect, uniqueTitle } from './fixtures'
+import { test, expect, uniqueTitle, setPreferencesForTest } from './fixtures'
 import type { Page } from '@playwright/test'
 import { DateTime } from 'luxon'
 
@@ -31,13 +31,6 @@ async function post(page: Page, url: string, data: Record<string, unknown>): Pro
   return (await res.json()).data.id as number
 }
 
-async function setGrouping(page: Page, grouping: string) {
-  const res = await page.request.patch('/api/user/preferences', {
-    data: { default_grouping: grouping },
-  })
-  expect(res.ok()).toBeTruthy()
-}
-
 /** The field is focused, in the viewport, and not under the sticky top bar. */
 async function expectFieldFocusedBelowHeader(page: Page) {
   const field = addField(page)
@@ -51,13 +44,10 @@ async function expectFieldFocusedBelowHeader(page: Page) {
 test.describe('Phone + focuses the dashboard add field', () => {
   test.use({ viewport: VIEWPORT })
   const taskIds: number[] = []
-  let grouping = 'project'
 
   // Enough rows (every one due at today's midnight — over target, so Now shows them) that the
   // page scrolls in every view, and the `+` has something to scroll back from.
   test.beforeEach(async ({ authenticatedPage: page }) => {
-    grouping = (await (await page.request.get('/api/user/preferences')).json()).data
-      .default_grouping as string
     const startOfToday = DateTime.now().setZone(TEST_TZ).startOf('day')
     taskIds.length = 0
     for (let i = 0; i < 20; i++) {
@@ -74,14 +64,13 @@ test.describe('Phone + focuses the dashboard add field', () => {
     if (taskIds.length > 0) {
       await page.request.post('/api/tasks/bulk/delete', { data: { ids: taskIds.splice(0) } })
     }
-    await setGrouping(page, grouping)
   })
 
   for (const view of VIEWS) {
     test(`${view.label}: scrolled down, + scrolls to the top and focuses the field`, async ({
       authenticatedPage: page,
     }) => {
-      await setGrouping(page, view.grouping)
+      await setPreferencesForTest(page, { default_grouping: view.grouping })
       await page.reload()
       await expect(
         page

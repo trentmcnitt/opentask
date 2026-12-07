@@ -18,7 +18,7 @@
 import path from 'path'
 import Database from 'better-sqlite3'
 import { DateTime } from 'luxon'
-import { test, expect, backdateCreated, uniqueTitle } from './fixtures'
+import { test, expect, backdateCreated, uniqueTitle, setPreferencesForTest } from './fixtures'
 import type { Page } from '@playwright/test'
 
 const TZ = process.env.E2E_TZ || 'America/Chicago'
@@ -252,6 +252,8 @@ test.describe('Check-in day', () => {
     const weeks = await create(page, { title: uniqueTitle('UP weeks'), horizon: 'weeks' })
     // Made yesterday: shown on today's check-in day, not on tomorrow's.
     backdateCreated([weeks], { inSegments: true })
+    // Saturday, the default; put back when the test ends, however it ends.
+    await setPreferencesForTest(page, { check_in_day: 6 })
     try {
       await page.goto('/settings')
       const select = page.locator('[data-check-in-day-select]')
@@ -273,11 +275,10 @@ test.describe('Check-in day', () => {
       await expect(section.getByText(`${today.toFormat('cccc')}s`)).toHaveCount(0)
 
       const tomorrow = today.plus({ days: 1 }).weekday
-      await page.request.patch('/api/user/preferences', { data: { check_in_day: tomorrow } })
+      await setPreferencesForTest(page, { check_in_day: tomorrow })
       await page.goto('/reminders')
       await expect(page.locator(`[data-segment-task="${weeks}"]`)).toHaveCount(0)
     } finally {
-      await page.request.patch('/api/user/preferences', { data: { check_in_day: 6 } })
       await trash(page, [weeks])
     }
   })

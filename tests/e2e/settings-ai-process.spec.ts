@@ -6,10 +6,10 @@
  *
  * E2E runs without AI, so the preferences GET is made to report
  * `ai_available: true` (Settings → AI renders only where AI runs). The E2E
- * user is shared with every spec, so the mode is put back before the test
- * ends.
+ * user is shared with every spec, so the mode is put back when the test ends
+ * (`setPreferencesForTest`, timeout included).
  */
-import { test, expect, waitForPreferenceSave } from './fixtures'
+import { test, expect, setPreferencesForTest, waitForPreferenceSave } from './fixtures'
 import type { Page } from '@playwright/test'
 
 async function pref(page: Page, field: string): Promise<unknown> {
@@ -71,28 +71,25 @@ test.describe('Settings → AI: Process row', () => {
     const insightsBefore = await pref(page, 'ai_insights_mode')
     const before = await pref(page, 'ai_process_mode')
     expect(before).toBe('api')
-    try {
-      await reportPrefs(page)
-      await openSettings(page)
-      const row = page.getByRole('group', { name: 'Process mode' })
-      await expect(row.getByRole('button', { name: 'API' })).toHaveAttribute('aria-pressed', 'true')
+    await setPreferencesForTest(page, { ai_process_mode: before })
+    await reportPrefs(page)
+    await openSettings(page)
+    const row = page.getByRole('group', { name: 'Process mode' })
+    await expect(row.getByRole('button', { name: 'API' })).toHaveAttribute('aria-pressed', 'true')
 
-      const saved = waitForPreferenceSave(page, 'ai_process_mode')
-      await row.getByRole('button', { name: 'Off' }).click()
-      const res = await saved
-      expect(res.ok()).toBe(true)
-      expect(JSON.parse(res.request().postData() ?? '{}')).toEqual({ ai_process_mode: 'off' })
-      await expect(row.getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true')
-      expect(await pref(page, 'ai_process_mode')).toBe('off')
-      expect(await pref(page, 'ai_insights_mode')).toBe(insightsBefore)
+    const saved = waitForPreferenceSave(page, 'ai_process_mode')
+    await row.getByRole('button', { name: 'Off' }).click()
+    const res = await saved
+    expect(res.ok()).toBe(true)
+    expect(JSON.parse(res.request().postData() ?? '{}')).toEqual({ ai_process_mode: 'off' })
+    await expect(row.getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true')
+    expect(await pref(page, 'ai_process_mode')).toBe('off')
+    expect(await pref(page, 'ai_insights_mode')).toBe(insightsBefore)
 
-      // Read back from the server after a reload.
-      await openSettings(page)
-      await expect(
-        page.getByRole('group', { name: 'Process mode' }).getByRole('button', { name: 'Off' }),
-      ).toHaveAttribute('aria-pressed', 'true')
-    } finally {
-      await page.request.patch('/api/user/preferences', { data: { ai_process_mode: before } })
-    }
+    // Read back from the server after a reload.
+    await openSettings(page)
+    await expect(
+      page.getByRole('group', { name: 'Process mode' }).getByRole('button', { name: 'Off' }),
+    ).toHaveAttribute('aria-pressed', 'true')
   })
 })
