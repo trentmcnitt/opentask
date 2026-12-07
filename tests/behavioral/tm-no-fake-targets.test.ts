@@ -9,7 +9,7 @@
  * create-token) ran the switch-OFF data step and stored an automatic target
  * on every deadlines-page task; the server's next start converted it back.
  * The switch-dependent steps now run in the server only
- * (src/core/db/process-role.ts, `runDeadlineSteps` in src/core/db/index.ts).
+ * (src/core/db/process-role.ts, `runDeadlineSteps` in src/core/db/migrations.ts).
  *
  * NF-G01 is the behavioural guard: a script-context start with the env var
  * unset leaves such a task exactly as the server left it — with a positive

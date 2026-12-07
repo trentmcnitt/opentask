@@ -1,7 +1,7 @@
 /**
  * SW-01..: THE TASK-QUEUE SWITCH'S DATA STEPS RUN IN THE SERVER ONLY
  * (2026-10-24; src/core/db/process-role.ts, `runDeadlineSteps` in
- * src/core/db/index.ts), and undo never brings an automatic target back with
+ * src/core/db/migrations.ts), and undo never brings an automatic target back with
  * the switch on (src/core/undo/auto-target-fence.ts) — each both ways.
  *
  * A "start" here closes and reopens the database, so `runMigrations()` runs

@@ -696,8 +696,7 @@ describe('RT-G: guards (plan §8)', () => {
    */
   test('RT-G02: every writer of the offsets derives through the one function (or is exempt)', () => {
     const EXEMPT: Record<string, string> = {
-      // Migrations: the shape before the columns, and the 10-21 anchor migration.
-      'src/core/db/index.ts': 'migrations',
+      // Migrations: the 10-21 anchor migration and the 10-12 target migration.
       'src/core/db/migrate-repeat-anchor.ts': 'migrations',
       'src/core/db/migrate-deadline-targets.ts': 'migrations',
       // The period hooks move a linked row's TIME only (the invariant: a
@@ -725,7 +724,6 @@ describe('RT-G: guards (plan §8)', () => {
    */
   test('RT-G03: every writer of target_slot_id imports resolveTime (or is a period hook)', () => {
     const EXEMPT: Record<string, string> = {
-      'src/core/db/index.ts': 'migrations (the column)',
       // The period hooks: unlink (delete) and their undo/redo.
       'src/core/time-slots/edit.ts': 'period hook',
       'src/core/undo/slot-row.ts': 'period hook (undo/redo)',

@@ -1,6 +1,6 @@
 /**
  * NEW AS A HEADING (2026-11-17; src/lib/new-tasks.ts, the seed in
- * src/core/db/index.ts). `nw-`:
+ * src/core/db/data-steps.ts). `nw-`:
  *  - NW-10 the state table: segment × considers × ended → New or not;
  *  - NW-11 a New row is in its own horizon segment, marked, first;
  *  - NW-12 no clock: untouched for weeks, still New;

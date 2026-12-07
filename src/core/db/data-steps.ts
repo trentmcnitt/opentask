@@ -314,8 +314,9 @@ export function clearQuotaDueDates(database: Database.Database): void {
  */
 export function backfillTimeSlots(database: Database.Database): void {
   // Kept in sync with DEFAULT_TIME_SLOTS in src/core/time-slots. Duplicated
-  // rather than imported because that module imports getDb from here, and a
-  // cycle at module-init time is exactly where it would break.
+  // rather than imported because that module imports getDb from the db index
+  // (index.ts), which runs these steps at startup: importing it here would
+  // close a cycle at module-init time, exactly where it would break.
   const defaults: [string, string][] = [
     ['Early morning', '07:00'],
     // Was "Before work" — the spec's guess at the 09:00 cluster. Trent
