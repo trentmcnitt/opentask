@@ -1,7 +1,7 @@
 /**
- * THE DEADLINES PAGE'S NAG (2026-10-22; plan-deadlines-page-1022.md §7 as
- * amended by the nag-map rulings of 10-22; docs/NOTIFICATIONS.md § The
- * deadlines nag).
+ * THE DEADLINES PAGE'S NAG (2026-10-22, as amended by the nag-map rulings of
+ * 10-22; docs/TASK-MODEL.md § The deadlines page; docs/NOTIFICATIONS.md § The
+ * deadlines-page nag).
  *
  * WHAT. A deadline task with no target sits on the task queue's deadlines
  * page from its lead day (`deadlinePlace`, src/lib/task-segments.ts). While
