@@ -2,6 +2,7 @@ import {
   test,
   expect,
   backdateCreated,
+  openQuickPanel,
   openTaskDay,
   serverDayStart,
   uniqueTitle,
@@ -921,9 +922,7 @@ test.describe('Quick panel delete', () => {
         const undo = page.locator('header').getByRole('button', { name: /^Undo/ })
         await expect(undo).toHaveAccessibleName('Undo')
 
-        await row.evaluate((el) => el.scrollIntoView({ block: 'center' }))
-        const box = (await row.boundingBox())!
-        await row.dblclick({ position: { x: 56, y: box.height - 6 } })
+        await openQuickPanel(row)
         const deleted = page.waitForResponse(
           (r) => r.request().method() === 'DELETE' && r.url().endsWith(`/api/tasks/${id}`),
         )

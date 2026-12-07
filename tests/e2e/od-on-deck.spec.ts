@@ -16,7 +16,7 @@
 import path from 'path'
 import Database from 'better-sqlite3'
 import { DateTime } from 'luxon'
-import { test, expect, openTaskDay, showAllNow, uniqueTitle } from './fixtures'
+import { test, expect, openQuickPanel, openTaskDay, showAllNow, uniqueTitle } from './fixtures'
 import type { Locator, Page } from '@playwright/test'
 
 const QUEUE_USER_ID = 2
@@ -639,7 +639,7 @@ const setQueue = async (page: Page, enabled: boolean) => {
 async function openPanel(page: Page, id: number): Promise<Locator> {
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/')
-  await dashRow(page, id).dblclick()
+  await openQuickPanel(dashRow(page, id))
   const dialog = page.getByRole('dialog')
   await expect(dialog.locator('[data-quick-panel-deck]')).toBeVisible()
   return dialog

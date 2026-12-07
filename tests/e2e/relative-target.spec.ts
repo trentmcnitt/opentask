@@ -18,7 +18,14 @@
  * Dates are worked out at run time, so it passes on any day.
  */
 import { DateTime } from 'luxon'
-import { test, expect, uniqueTitle, waitForPrefsLoaded, withPreferences } from './fixtures'
+import {
+  test,
+  expect,
+  openQuickPanel,
+  uniqueTitle,
+  waitForPrefsLoaded,
+  withPreferences,
+} from './fixtures'
 import type { Locator, Page, Request } from '@playwright/test'
 
 const TZ = process.env.E2E_TZ || 'America/Chicago'
@@ -156,8 +163,7 @@ test.describe('Relative targets — the shared period list', () => {
           if (new URL(r.url()).pathname === '/api/time-slots') fetched.push(r.method())
         })
         for (let open = 0; open < 2; open++) {
-          await row.evaluate((el) => el.scrollIntoView({ block: 'center' }))
-          await row.dblclick()
+          await openQuickPanel(row)
           const dialog = page.getByRole('dialog')
           await dialog.getByRole('button', { name: 'Target: change' }).click()
           // The chips are there at once: no wait on the network.
@@ -186,8 +192,7 @@ test.describe('Relative targets — desktop, light', () => {
   async function openPanel(page: Page, id: number): Promise<Locator> {
     const row = page.locator(`#task-row-${id}`)
     await waitForPrefsLoaded(page, () => page.goto('/'), row)
-    await row.evaluate((el) => el.scrollIntoView({ block: 'center' }))
-    await row.dblclick()
+    await openQuickPanel(row)
     const dialog = page.getByRole('dialog')
     await expect(dialog.locator('[data-this-one]')).toBeVisible()
     return dialog

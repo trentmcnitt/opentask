@@ -9,7 +9,7 @@
  * default times and "Tomorrow at 9:00 AM"), so every change here is put back
  * before the test ends.
  */
-import { test, expect } from './fixtures'
+import { test, expect, openQuickPanel } from './fixtures'
 import type { Page } from '@playwright/test'
 import { DateTime } from 'luxon'
 
@@ -119,7 +119,7 @@ test.describe('Anchor times', () => {
 
       await page.setViewportSize({ width: 1280, height: 800 })
       await page.goto('/')
-      await page.locator(`#task-row-${id}`).dblclick()
+      await openQuickPanel(page.locator(`#task-row-${id}`))
       const dialog = page.getByRole('dialog')
       await expect(dialog.getByRole('button', { name: '7:15 AM', exact: true })).toBeVisible()
       await expect(dialog.getByRole('button', { name: '9:00 AM', exact: true })).toHaveCount(0)
