@@ -13,13 +13,12 @@ const TEST_TZ = process.env.E2E_TZ || 'America/Chicago'
  * "Undo" button, so a page-wide `getByText('Undo')` passed whether or not the
  * toast ever appeared (plan §2 #15, 2026-09-25).
  *
- * Both tasks are due later, so in Now (the dashboard's default view) their
- * rows are behind their projects' "+ N more" folds: each test lifts them with
- * Show all first (`showAllNow`).
+ * Both tasks are the test's own (made here, trashed in `finally`): a seeded
+ * task left done by a test that died before its Undo would be gone for every
+ * later spec. Both are due later, so in Now (the dashboard's default view)
+ * their rows are behind their projects' "+ N more" folds: each test lifts
+ * them with Show all first (`showAllNow`).
  */
-
-// Seed id (globalSetup.ts): a one-off that other specs don't depend on.
-const PREPARE_SLIDES = 6
 
 async function taskOf(page: Page, id: number) {
   return (await (await page.request.get(`/api/tasks/${id}`)).json()).data as {
@@ -36,21 +35,38 @@ test.describe('Mark done', () => {
   test('clicking done checkbox completes task and shows undo toast', async ({
     authenticatedPage: page,
   }) => {
-    expect((await taskOf(page, PREPARE_SLIDES)).done).toBe(false)
-    await showAllNow(page)
-    const doneBtn = page.getByRole('button', { name: /mark "Prepare slides" as done/i })
-    await expect(doneBtn).toBeVisible({ timeout: 5000 })
+    const title = uniqueTitle('Draft agenda')
+    const dueAt = DateTime.now()
+      .setZone(TEST_TZ)
+      .plus({ days: 3 })
+      .set({ hour: 10, minute: 0, second: 0, millisecond: 0 })
+    const res = await page.request.post('/api/tasks', {
+      data: { title, due_at: dueAt.toUTC().toISO(), priority: 2 },
+    })
+    expect(res.ok()).toBeTruthy()
+    const id = (await res.json()).data.id as number
+    try {
+      expect((await taskOf(page, id)).done).toBe(false)
+      await page.reload()
+      await showAllNow(page)
+      const doneBtn = page
+        .locator(`#task-row-${id}`)
+        .getByRole('button', { name: new RegExp(`mark "${title}" as done`, 'i') })
+      await expect(doneBtn).toBeVisible({ timeout: 5000 })
 
-    await doneBtn.click()
+      await doneBtn.click()
 
-    const done = toast(page, 'Task completed')
-    await expect(done).toBeVisible()
-    await expect.poll(async () => (await taskOf(page, PREPARE_SLIDES)).done).toBe(true)
+      const done = toast(page, 'Task completed')
+      await expect(done).toBeVisible()
+      await expect.poll(async () => (await taskOf(page, id)).done).toBe(true)
 
-    // The toast's own Undo puts it back, on the server and on screen.
-    await done.getByRole('button', { name: 'Undo' }).click()
-    await expect.poll(async () => (await taskOf(page, PREPARE_SLIDES)).done).toBe(false)
-    await expect(doneBtn).toBeVisible()
+      // The toast's own Undo puts it back, on the server and on screen.
+      await done.getByRole('button', { name: 'Undo' }).click()
+      await expect.poll(async () => (await taskOf(page, id)).done).toBe(false)
+      await expect(doneBtn).toBeVisible()
+    } finally {
+      await page.request.delete(`/api/tasks/${id}`)
+    }
   })
 
   test('marking recurring task done shows advancement toast', async ({

@@ -69,42 +69,41 @@ test.describe('Task detail', () => {
   })
 
   test('edit title on detail page persists after reload', async ({ authenticatedPage: page }) => {
-    // Seeded tasks due later sit behind their projects' folds in Now (the
-    // dashboard's default view): lift them.
-    await showAllNow(page)
-    // Navigate to "Buy groceries" detail
-    const taskLink = page.getByRole('link', { name: 'Buy groceries' })
-    await expect(taskLink).toBeVisible({ timeout: 5000 })
-    await taskLink.click()
-    await page.waitForURL(/\/tasks\/\d+/, { timeout: 5000 })
+    // Its own task: renaming a seeded one (it was "Buy groceries") left it
+    // renamed for every later spec that reads the seed by title.
+    const before = uniqueTitle('Pick up parcel')
+    const after = `${before} today`
+    const id = await createTask(page, before)
+    try {
+      await page.goto(`/tasks/${id}`)
 
-    // Click on the title to enter edit mode (rendered as paragraph in QuickActionPanel)
-    const titleText = page.getByText('Buy groceries')
-    await expect(titleText).toBeVisible({ timeout: 3000 })
-    await titleText.click()
+      // Click on the title to enter edit mode (rendered as paragraph in QuickActionPanel)
+      const titleText = page.getByText(before, { exact: true })
+      await expect(titleText).toBeVisible({ timeout: 3000 })
+      await titleText.click()
 
-    // The title should become an editable textarea (prominent variant uses textarea)
-    const titleInput = page.locator('textarea').first()
-    await expect(titleInput).toBeVisible({ timeout: 3000 })
+      // The title should become an editable textarea (prominent variant uses textarea)
+      const titleInput = page.locator('textarea').first()
+      await expect(titleInput).toBeVisible({ timeout: 3000 })
 
-    // Clear and type new title
-    await titleInput.fill('Buy organic groceries')
-    await titleInput.press('Enter')
+      // Clear and type new title
+      await titleInput.fill(after)
+      await titleInput.press('Enter')
 
-    // Verify the title shows in the UI (staged but not yet saved)
-    await expect(page.getByText('Buy organic groceries')).toBeVisible({
-      timeout: 3000,
-    })
+      // Verify the title shows in the UI (staged but not yet saved)
+      await expect(page.getByText(after, { exact: true })).toBeVisible({ timeout: 3000 })
 
-    // Click Save to persist the change, wait for the save toast before reloading
-    await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Renamed', { exact: false })).toBeVisible({ timeout: 5000 })
+      // Click Save to persist the change, wait for the save toast before reloading
+      await page.getByRole('button', { name: 'Save' }).click()
+      await expect(page.getByText('Renamed', { exact: false })).toBeVisible({ timeout: 5000 })
 
-    // Reload to verify persistence
-    await page.reload()
-    await expect(page.getByText('Buy organic groceries')).toBeVisible({
-      timeout: 5000,
-    })
+      // Reload to verify persistence
+      await page.reload()
+      await expect(page.getByText(after, { exact: true })).toBeVisible({ timeout: 5000 })
+      expect(await taskTitle(page, id)).toBe(after)
+    } finally {
+      await page.request.delete(`/api/tasks/${id}`)
+    }
   })
 
   /*

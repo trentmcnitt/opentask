@@ -5,7 +5,8 @@
  *
  * The E2E user is shared with every other spec, and some of them rely on the
  * default periods (snooze-all resolves "next period" from them), so every
- * change here is undone or reverted before the test ends.
+ * change here is undone or reverted before the test ends — and, should the
+ * test die midway, `restoreTimeSlots` (fixtures.ts) puts the periods back.
  */
 import { test, expect } from './fixtures'
 import type { Page } from '@playwright/test'
@@ -28,8 +29,11 @@ function section(page: Page) {
   return page.getByTestId('reminder-periods')
 }
 
-function toastUndo(page: Page) {
-  return page.locator('[data-sonner-toast]').getByRole('button', { name: 'Undo' })
+/** The Undo of the toast that says `text`: another toast may still be up. */
+function toastUndo(page: Page, text: string | RegExp) {
+  return page
+    .locator('[data-sonner-toast]', { hasText: text })
+    .getByRole('button', { name: 'Undo' })
 }
 
 test.describe('Reminder periods', () => {
@@ -77,7 +81,7 @@ test.describe('Reminder periods', () => {
       expect(await reminderRule()).toBe('FREQ=DAILY;BYHOUR=21;BYMINUTE=0')
 
       // The toast's Undo puts back the period AND the reminder.
-      await toastUndo(page).click()
+      await toastUndo(page, /Night now starts at 9:00 PM/).click()
       await expect(section(page).getByLabel('Start time of Night')).toHaveValue('20:30')
       expect(await reminderRule()).toBe('FREQ=DAILY;BYHOUR=20;BYMINUTE=30')
 
@@ -91,7 +95,7 @@ test.describe('Reminder periods', () => {
       await section(page).getByRole('button', { name: 'Remove Late night' }).click()
       await expect(section(page).getByLabel('Name of Late night')).toHaveCount(0)
       await expect(page.getByRole('alertdialog')).toHaveCount(0)
-      await toastUndo(page).click()
+      await toastUndo(page, 'Removed "Late night"').click()
       await expect(section(page).getByLabel('Name of Late night')).toBeVisible()
     } finally {
       const late = await slotNamed(page, 'Late night')
