@@ -339,6 +339,17 @@ describe('QE-A: applying a quota’s enrichment', () => {
     expect(last.description).toMatch(/^AI: Enriched quota — set /)
   })
 
+  test('QE-A08: the cron safety net routes a quota the same way', async () => {
+    const quota = newQuota('call grandma once a fortnight')
+    enrichmentQueryMock.mockResolvedValue(
+      answer({ title: 'Call grandma', quota_target: 1, quota_period: 'week', quota_interval: 2 }),
+    )
+    await processEnrichmentQueue()
+    expect(getTaskById(quota.id)!.rrule).toBe('FREQ=WEEKLY;INTERVAL=2')
+  })
+})
+
+describe('QE-A07b: a quota retry after the undo-log purge', () => {
   // Latent bug #3: with the create's entry purged (30 days), the retry's
   // label swap is the quota's only entry — still not its first enrichment.
   test('QE-A07b: the same retry after the undo-log purge still logs the AI edit', async () => {
@@ -362,15 +373,6 @@ describe('QE-A: applying a quota’s enrichment', () => {
       .prepare('SELECT description FROM undo_log WHERE user_id = ? ORDER BY id DESC LIMIT 1')
       .get(TEST_USER_ID) as { description: string }
     expect(last.description).toMatch(/^AI: Enriched quota — set /)
-  })
-
-  test('QE-A08: the cron safety net routes a quota the same way', async () => {
-    const quota = newQuota('call grandma once a fortnight')
-    enrichmentQueryMock.mockResolvedValue(
-      answer({ title: 'Call grandma', quota_target: 1, quota_period: 'week', quota_interval: 2 }),
-    )
-    await processEnrichmentQueue()
-    expect(getTaskById(quota.id)!.rrule).toBe('FREQ=WEEKLY;INTERVAL=2')
   })
 })
 
