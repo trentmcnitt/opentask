@@ -23,7 +23,7 @@
  * the global provider. The fallback is per variable.
  */
 
-import { isSdkAvailableSync } from './provider'
+import { explicitProvider, isSdkAvailableSync } from './provider'
 import type { FeatureMode } from './user-context'
 
 export type AIFeature = 'enrichment' | 'quick_take' | 'whats_next' | 'insights' | 'process'
@@ -180,10 +180,10 @@ export function resolveFeatureProvider(feature: AIFeature): FeatureProviderConfi
  * Resolve the global provider type from OPENTASK_AI_PROVIDER or auto-detect from keys.
  */
 function resolveGlobalProviderType(): FeatureProviderType | null {
-  const explicit = process.env.OPENTASK_AI_PROVIDER
+  // The legacy 'api' arrives as 'anthropic' (`explicitProvider`). 'sdk' names no
+  // API provider, so it falls through to the keys, as unset does.
+  const explicit = explicitProvider()
   if (explicit === 'anthropic' || explicit === 'openai') return explicit
-  // Legacy 'api' value maps to anthropic
-  if (explicit === 'api') return 'anthropic'
 
   // Auto-detect from available keys
   if (process.env.ANTHROPIC_API_KEY) return 'anthropic'

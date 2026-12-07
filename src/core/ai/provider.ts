@@ -88,17 +88,24 @@ function normalizeProvider(value: string): AIProvider | null {
 }
 
 /**
+ * OPENTASK_AI_PROVIDER, parsed: null when unset or unrecognized. The one parse
+ * of it — `getServerDefaultProvider` below and `resolveGlobalProviderType`
+ * (./models.ts) both read it here, so the legacy 'api' maps the same in both.
+ */
+export function explicitProvider(): AIProvider | null {
+  const explicit = process.env.OPENTASK_AI_PROVIDER
+  return explicit ? normalizeProvider(explicit) : null
+}
+
+/**
  * Get the server-level default provider.
  *
  * Reads OPENTASK_AI_PROVIDER env var. If not set, auto-detects in order:
  * SDK → Anthropic → OpenAI (first available wins).
  */
 export function getServerDefaultProvider(): AIProvider {
-  const explicit = process.env.OPENTASK_AI_PROVIDER
-  if (explicit) {
-    const normalized = normalizeProvider(explicit)
-    if (normalized) return normalized
-  }
+  const explicit = explicitProvider()
+  if (explicit) return explicit
 
   // Auto-detect: SDK → Anthropic → OpenAI
   if (isSdkAvailableSync()) return 'sdk'
