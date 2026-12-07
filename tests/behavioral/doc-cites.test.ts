@@ -9,8 +9,11 @@
  * bold paragraph leads (`**Carry-over.** …`, which some rules cite).
  *
  * A cite counts as resolved when one of the doc's headings or bold leads is a
- * prefix of the text after the `§`, ending at a word boundary. A cite that
- * wraps onto the next comment line is read with that line joined on.
+ * prefix of the text after the `§`, ending at a word boundary, or the cite,
+ * cut where it visibly ends, is a prefix of one (`§ The slot nag.` for "The
+ * slot nag (on the ladder since 2026-10-22)"). A section cited with a lead in
+ * it, `§ Widgets "Budget"`, needs the lead too. A cite that wraps onto the
+ * next comment line is read with that line joined on.
  *
  * Not checked: numeric cites (`REDESIGN-V03.md §7.3`, `plan §2`), which span
  * several numbering schemes; only their doc is checked to exist. Nor the
@@ -182,6 +185,20 @@ function resolves(citeText: string, anchors: string[]): boolean {
   )
 }
 
+/**
+ * A section and a bold lead inside it, cited together — `§ Widgets "Budget"`
+ * or `§ Widgets **Budget**`: when the part before the quote is exactly a
+ * heading, the lead must exist too, or renaming the lead would go unnoticed.
+ */
+const SECTION_AND_LEAD = /^([^"“*)]+?)\s+(?:["“]([^"”]+)["”]|\*\*([^*]+)\*\*)/
+function leadResolves(rest: string, anchors: string[]): boolean {
+  const m = SECTION_AND_LEAD.exec(rest)
+  if (!m) return true
+  const section = plain(m[1])
+  if (!anchors.some((a) => a === section || shortName(a) === section)) return true
+  return resolves(plain(m[2] ?? m[3]), anchors)
+}
+
 /** A comment line's marker, removed when a cite wraps onto it. */
 const COMMENT_LEAD = /^\s*(?:\/\/\/?|\/\*+|\*|--|#)?\s*/
 
@@ -221,7 +238,8 @@ function scan(): { checked: number; broken: Cite[] } {
           text = plain(`${text} ${lines[i + j].replace(COMMENT_LEAD, '')}`)
           ok = resolves(text, anchors)
         }
-        if (!ok) broken.push({ ...where, doc, problem: 'no section' })
+        if (!ok || !leadResolves(rest, anchors))
+          broken.push({ ...where, doc, problem: 'no section' })
       }
     })
   }
