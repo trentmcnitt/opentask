@@ -361,5 +361,12 @@ export function simulateDays(opts: SimOptions): SimDay[] {
     opts.onDay?.(recorded!)
   }
   runEventsUntil(start.plus({ days: opts.days }).toMillis())
+  // An event after the simulated range never ran: a check that never checks.
+  if (next < events.length) {
+    throw new Error(
+      `${events.length - next} simulator event(s) after the simulated range never ran ` +
+        `(the first at ${events[next].at})`,
+    )
+  }
   return out
 }
