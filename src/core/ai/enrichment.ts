@@ -3271,12 +3271,17 @@ function resolveProjectChange(
   const projectName = filterProjectMatch(enrichment.project_name, inputText)
   if (!projectName) return null
 
+  // Names are not unique across users: the user's OWN project of that name wins over
+  // another user's shared one, then the lowest id, so the pick never depends on the
+  // order SQLite happens to scan (GAP-8b, 2026-12-07; before, a shared project made
+  // earlier took the task).
   const db = getDb()
   const project = db
     .prepare(
-      'SELECT id FROM projects WHERE (owner_id = ? OR shared = 1) AND name = ? COLLATE NOCASE',
+      `SELECT id FROM projects WHERE (owner_id = ? OR shared = 1) AND name = ? COLLATE NOCASE
+        ORDER BY (owner_id = ?) DESC, id`,
     )
-    .get(userId, projectName) as { id: number } | undefined
+    .get(userId, projectName, userId) as { id: number } | undefined
   if (!project || project.id === task.project_id) return null
 
   const current = db
