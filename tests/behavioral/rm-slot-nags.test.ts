@@ -419,6 +419,26 @@ describe('Unfinished-slot nag — who and where', () => {
     const rows = db.prepare('SELECT COUNT(*) AS n FROM slot_nags').get() as { n: number }
     expect(rows.n).toBe(1)
   })
+
+  /**
+   * RN-030: an unparseable OPENTASK_RETENTION_SLOT_NAGS_DAYS falls back to the 30-day default.
+   * A bare parseInt gave NaN, and Luxon throws on minus({ days: NaN }): the purge never ran.
+   */
+  test('RN-030: an unparseable retention env var falls back to the default', () => {
+    vi.stubEnv('OPENTASK_RETENTION_SLOT_NAGS_DAYS', 'a month')
+    try {
+      const insert = getDb().prepare(
+        'INSERT INTO slot_nags (user_id, local_date, sent_count, last_hour) VALUES (?, ?, 1, 8)',
+      )
+      insert.run(TEST_USER_ID, '2025-12-15') // 31 days before 2026-01-15
+      insert.run(TEST_USER_ID, '2025-12-17') // 29 days before
+      expect(purgeOldSlotNags()).toBe(1)
+      const left = getDb().prepare('SELECT local_date FROM slot_nags').all()
+      expect(left).toEqual([{ local_date: '2025-12-17' }])
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
 })
 
 /** A weekly quota (it prompts in Early morning, 07:00, by default). */

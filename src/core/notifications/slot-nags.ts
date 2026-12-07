@@ -97,6 +97,7 @@ import { DateTime } from 'luxon'
 import { getDb } from '@/core/db'
 import { dayBoundaryForUser } from '@/core/tasks/rollover-time'
 import { log } from '@/lib/logger'
+import { parseEnvInt } from '@/lib/env'
 import { isApnsConfigured, sendApnsSlotReminder, slotWaitingBody } from '@/core/notifications/apns'
 import { pendingSlotNotifications, waitingBySlot } from '@/core/notifications/slot-reminders'
 import { listTimeSlots } from '@/core/time-slots'
@@ -332,9 +333,11 @@ export async function checkSlotNags(nowOverride?: Date): Promise<void> {
  * table can be dropped.
  */
 export function purgeOldSlotNags(): number {
-  const retentionDays = parseInt(
-    process.env.OPENTASK_RETENTION_SLOT_NAGS_DAYS || String(DEFAULT_RETENTION_DAYS),
-    10,
+  // parseEnvInt: an unparseable value falls back to the default (a bare parseInt gave NaN,
+  // and Luxon throws on minus({ days: NaN }), so the purge never ran).
+  const retentionDays = parseEnvInt(
+    process.env.OPENTASK_RETENTION_SLOT_NAGS_DAYS,
+    DEFAULT_RETENTION_DAYS,
   )
 
   const cutoff = DateTime.utc().minus({ days: retentionDays }).toISODate()!
