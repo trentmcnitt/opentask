@@ -29,7 +29,7 @@ import { withoutRuleOnDeadline } from '@/core/ai/enrichment'
 import type { EnrichmentResult } from '@/core/ai/types'
 import { ON_DECK, PULLED, PULLED_DAYS } from '@/lib/modes/sections'
 import { nextTargetDayFirst } from '@/lib/target-day-first'
-import { localMoment, addDays, openTaskDayOf } from '@/lib/opentask-day'
+import { localMoment } from '@/lib/opentask-day'
 import {
   HIGH_PRIORITY_THRESHOLD,
   URGENT_PRIORITY,
@@ -217,17 +217,29 @@ describe('RL: segments on the web', () => {
 })
 
 describe('RL: decks', () => {
+  // Literal answers, worked out by hand (TEST-4, 2026-12-06): `deckTapDay` is
+  // `deckIsToday(...) ? null : undefined`, so comparing the two (as this test
+  // did) passed whatever either said. The OpenTask day starts at 3:00 AM:
+  // 23:30, 00:30 and 02:59 are all still Oct 28; 03:00 is Oct 29. A deck on
+  // or before the OpenTask day is today's, and the tap takes it off (null).
   test('RL-DECK-TODAY: deckTapDay takes a deck off exactly when deckIsToday says it is today’s, across midnight and the 3:00 day start', () => {
-    const moments = ['2026-10-28T23:30', '2026-10-29T00:30', '2026-10-29T02:59', '2026-10-29T03:00']
-    for (const local of moments) {
+    const decks = ['2026-10-27', '2026-10-28', '2026-10-29', '2026-10-30', null] as const
+    const onOct28 = [true, true, false, false, false]
+    const expected: Record<string, readonly boolean[]> = {
+      '2026-10-28T23:30': onOct28,
+      '2026-10-29T00:30': onOct28,
+      '2026-10-29T02:59': onOct28,
+      '2026-10-29T03:00': [true, true, true, false, false],
+    }
+    for (const [local, todays] of Object.entries(expected)) {
       const now = new Date(at(local))
-      const today = openTaskDayOf(now, TZ, DAY_START)
-      for (const day of [addDays(today, -1), today, addDays(today, 1), null]) {
+      decks.forEach((day, i) => {
         const task = { on_deck_day: day }
-        const tap = deckTapDay(task, TZ, now, DAY_START)
-        expect(tap === null, `${local} deck ${day}`).toBe(deckIsToday(task, TZ, now, DAY_START))
-        if (tap !== null) expect(tap).toBeUndefined()
-      }
+        expect(deckIsToday(task, TZ, now, DAY_START), `${local} deck ${day}`).toBe(todays[i])
+        expect(deckTapDay(task, TZ, now, DAY_START), `${local} deck ${day}`).toBe(
+          todays[i] ? null : undefined,
+        )
+      })
     }
   })
 })
