@@ -13,11 +13,34 @@ import { describe, test, expect, afterAll, afterEach, vi } from 'vitest'
 import { DateTime } from 'luxon'
 import { createTask } from '@/core/tasks'
 import { getDb } from '@/core/db'
-import { simulateDays, dayLine, type SimEvent } from '@/core/sim/day-simulator'
+import { simulateDays, dayLine, type Place, type SimEvent } from '@/core/sim/day-simulator'
 import { goldenScenarios } from '../golden'
 import type { GoldenScenario } from '../golden/types'
 import { TZ } from '../golden/helpers'
 import { setupTestDb, teardownTestDb, TEST_TIMEZONE, TEST_USER_ID } from '../helpers/setup'
+
+/**
+ * Every key a day's `counts` can hold: each place (a `Record<Place, …>`, so
+ * the type checker wants a new place added here) plus `offers` and `queued`. A timeline's
+ * count under any other key — a typo — would read 0 and check nothing.
+ */
+const PLACES: Record<Place, true> = {
+  quiet: true,
+  over: true,
+  done: true,
+  gone: true,
+  deck: true,
+  days: true,
+  weeks: true,
+  months: true,
+  eventually: true,
+  upcoming: true,
+  queue_today: true,
+  queue_previous: true,
+  deadlines: true,
+  aged_out: true,
+}
+const COUNT_KEYS = new Set([...Object.keys(PLACES), 'offers', 'queued'])
 
 /** Expand a scenario's expectation for one task over the days it exists. */
 function expected(
@@ -121,6 +144,17 @@ describe('GOLDEN: day-by-day timelines (America/Chicago)', () => {
 
   for (const s of goldenScenarios) {
     test(`${s.id}: ${s.title}`, () => {
+      // A timeline naming a task or a count key that doesn't exist would
+      // check nothing (`?? {}`, `?? 0` below).
+      const names = new Set(s.tasks.map((t) => t.name))
+      expect(
+        Object.keys(s.expect).filter((n) => !names.has(n)),
+        `${s.id} expect`,
+      ).toEqual([])
+      for (const [date, counts] of Object.entries(s.counts ?? {})) {
+        const unknown = Object.keys(counts).filter((k) => !COUNT_KEYS.has(k))
+        expect(unknown, `${s.id} ${date} counts`).toEqual([])
+      }
       const { days, actual } = run(s)
       for (const t of s.tasks) {
         const created = t.created.slice(0, 10)
@@ -130,9 +164,10 @@ describe('GOLDEN: day-by-day timelines (America/Chicago)', () => {
         )
       }
       for (const [date, counts] of Object.entries(s.counts ?? {})) {
-        const day = days.find((d) => d.date === date)!
+        const day = days.find((d) => d.date === date)
+        expect(day, `${s.id} counts on ${date}, a day outside the timeline`).toBeDefined()
         for (const [key, n] of Object.entries(counts)) {
-          expect(day.counts[key] ?? 0, `${s.id} ${date} ${key}`).toBe(n)
+          expect(day!.counts[key] ?? 0, `${s.id} ${date} ${key}`).toBe(n)
         }
       }
     })
