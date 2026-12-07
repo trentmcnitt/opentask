@@ -116,10 +116,12 @@ async function openRemindersTitled(page: Page, title: string): Promise<number[]>
 async function deleteTasks(page: Page, ids: number[]): Promise<void> {
   for (const id of ids) {
     await page.request.delete(`/api/tasks/${id}`)
+    const i = created.indexOf(id)
+    if (i !== -1) created.splice(i, 1)
   }
 }
 
-// Trashing one twice is harmless: the second DELETE answers 404.
+// Only what a test left behind: `deleteTasks` takes what it trashes off the list.
 test.afterEach(async ({ authenticatedPage: page }) => {
   await deleteTasks(page, created.splice(0))
 })
