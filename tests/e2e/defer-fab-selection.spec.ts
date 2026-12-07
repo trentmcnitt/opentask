@@ -24,8 +24,8 @@
  * the most recent 10:30 in the user's zone at or before real now (never ahead:
  * the cron jobs compute on the shifted clock), mid-Morning, so the server's
  * running clock is never near a period start either. The task rollover is
- * stamped first, and the real clock goes back after each test, in afterAll and
- * in the global teardown.
+ * stamped first (`pinClocks`), and the real clock comes back after each test
+ * (fixtures' `unpinClocksAfter`, and the global teardown).
  */
 
 import {
@@ -35,27 +35,17 @@ import {
   uniqueTitle,
   waitForPrefsLoaded,
   withPreferences,
+  mostRecent,
+  pinClocks,
+  unpinClocks,
 } from './fixtures'
-import type { APIRequestContext, Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import { DateTime } from 'luxon'
 import { addDays, openTaskDayOf } from '@/lib/opentask-day'
 
 const TEST_TZ = process.env.E2E_TZ || 'America/Chicago'
 
-/** The most recent 10:30 in the user's zone, at or before real now. */
-function midMorning(): DateTime {
-  const now = DateTime.now().setZone(TEST_TZ)
-  const at = now.set({ hour: 10, minute: 30, second: 0, millisecond: 0 })
-  return at > now ? at.minus({ days: 1 }) : at
-}
-
-const PIN = midMorning()
-
-/** Pin the server's clock (null: the real one). */
-async function setClock(request: APIRequestContext, now: string | null) {
-  const res = await request.post('/api/test/clock', { data: { now } })
-  expect(res.ok(), await res.text()).toBeTruthy()
-}
+const PIN = mostRecent(10, 30, TEST_TZ)
 
 const row = (page: Page, id: number) => page.locator(`#task-row-${id}`)
 const bar = (page: Page) => page.locator('[data-selection-sheet]')
@@ -111,10 +101,7 @@ interface Probes {
 /** Make the five probes, open the dashboard on them, run `body`, trash them. */
 async function withProbes(page: Page, body: (p: Probes, tomorrowDue: string) => Promise<void>) {
   // Both clocks on the pin before anything is made (see the file docblock).
-  const stamp = await page.request.post('/api/test/rollover', { data: {} })
-  expect(stamp.ok(), await stamp.text()).toBeTruthy()
-  await setClock(page.request, PIN.toUTC().toISO())
-  await page.clock.setFixedTime(PIN.toJSDate())
+  await pinClocks(page, PIN, { browser: 'fixed' })
   const ago = (h: number) => PIN.minus({ hours: h }).toUTC().toISO()!
   // "Tomorrow" is the OpenTask day after the pin's, at noon — or an hour after
   // the next period if that is later still, so it is always later than the
@@ -152,13 +139,9 @@ async function withProbes(page: Page, body: (p: Probes, tomorrowDue: string) => 
     )
   } finally {
     if (ids.length > 0) await page.request.post('/api/tasks/bulk/delete', { data: { ids } })
-    await setClock(page.request, null)
+    await unpinClocks(page.request)
   }
 }
-
-test.afterAll(async ({ request }) => {
-  await setClock(request, null)
-})
 
 test.describe('The Defer FAB with a selection', () => {
   test.use({ viewport: { width: 1280, height: 900 } })

@@ -26,8 +26,17 @@
  * `withPreferences`.
  */
 import { DateTime } from 'luxon'
-import { test, expect, uniqueTitle, waitForPrefsLoaded, withPreferences } from './fixtures'
-import type { APIRequestContext, Locator, Page } from '@playwright/test'
+import {
+  test,
+  expect,
+  uniqueTitle,
+  waitForPrefsLoaded,
+  withPreferences,
+  mostRecent,
+  pinClocks,
+  unpinClocks,
+} from './fixtures'
+import type { Locator, Page } from '@playwright/test'
 
 const SHOTS = '.tmp/priority-display'
 const TEST_TZ = process.env.E2E_TZ || 'America/Chicago'
@@ -98,17 +107,7 @@ interface Made {
  * either day start (midnight, 3:00), so the test never runs into one, whatever
  * the hour it starts at.
  */
-function midMorning(): DateTime {
-  const now = DateTime.now().setZone(TEST_TZ)
-  const at = now.set({ hour: 10, minute: 30, second: 0, millisecond: 0 })
-  return at > now ? at.minus({ days: 1 }) : at
-}
-
-/** Pin the server's clock (null: the real one). */
-async function setClock(request: APIRequestContext, now: string | null) {
-  const res = await request.post('/api/test/clock', { data: { now } })
-  expect(res.ok(), await res.text()).toBeTruthy()
-}
+const midMorning = () => mostRecent(10, 30, TEST_TZ)
 
 /**
  * The natural slot at `now` (the latest started, else the first) — the
@@ -349,10 +348,6 @@ test.describe('Priority display on reminder and quota rows · desktop light', ()
     }
   })
 
-  test.afterAll(async ({ request }) => {
-    await setClock(request, null)
-  })
-
   test("the dashboard's Reminders card follows each option", async ({
     authenticatedPage: page,
   }) => {
@@ -362,10 +357,7 @@ test.describe('Priority display on reminder and quota rows · desktop light', ()
     // The task rollover is stamped as of real now first, so a cron run on the
     // shifted clock finds its day already done (src/core/test-clock.ts).
     const pin = midMorning()
-    const stamp = await page.request.post('/api/test/rollover', { data: {} })
-    expect(stamp.ok(), await stamp.text()).toBeTruthy()
-    await setClock(page.request, pin.toUTC().toISO())
-    await page.clock.install({ time: pin.toJSDate() })
+    await pinClocks(page, pin)
     const made = await makeRows(page, pin)
     try {
       for (const [name, d] of CONFIGS) {
@@ -382,7 +374,7 @@ test.describe('Priority display on reminder and quota rows · desktop light', ()
       }
     } finally {
       await trash(page, made)
-      await setClock(page.request, null)
+      await unpinClocks(page.request)
     }
   })
 })

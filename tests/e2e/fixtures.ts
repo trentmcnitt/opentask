@@ -11,10 +11,12 @@ import {
   type Frame,
   type Locator,
   type Page,
+  type APIRequestContext,
   type Request,
 } from '@playwright/test'
 import path from 'path'
 import Database from 'better-sqlite3'
+import { DateTime } from 'luxon'
 import { addDays, CALENDAR_DAY_START, openTaskDayOf } from '@/lib/opentask-day'
 
 export const TEST_EMAIL = 'test@opentask.local'
@@ -138,6 +140,7 @@ export const test = base.extend<{
   baselinePreferences: void
   restorePreferences: void
   restoreTimeSlots: void
+  unpinClocksAfter: void
 }>({
   /**
    * Every test starts on `BASELINE_PREFERENCES` (an automatic fixture, before
@@ -188,6 +191,25 @@ export const test = base.extend<{
       const pending = prefsToRestore
       prefsToRestore = null
       if (pending) await page.request.patch('/api/user/preferences', { data: pending })
+    },
+    { auto: true },
+  ],
+  /**
+   * The clock pin's safety net (an automatic fixture): a test that pinned the
+   * server's clock (`pinClocks`) gets the real one back after it — after a
+   * failure or a timeout too, since a fixture's teardown still runs then. It
+   * uses the bare `request` fixture, not the page's: after a timeout the page
+   * may be gone, and a server left pinned breaks every spec after it.
+   *
+   * LAST of the automatic fixtures, so it is set up last and torn down FIRST:
+   * the real clock is back before `restoreTimeSlots` and `restorePreferences`
+   * write anything, so no teardown runs on the pinned clock.
+   * `baselinePreferences` works at the next test's setup, after this one.
+   */
+  unpinClocksAfter: [
+    async ({ request }, use) => {
+      await use()
+      if (serverClockPinned) await unpinClocks(request)
     },
     { auto: true },
   ],
@@ -911,4 +933,79 @@ export async function remindersCardOn(
   const more = card.getByRole('button', { name: /show more/i })
   if (showMore && (await more.isVisible())) await more.click()
   return card
+}
+
+/*
+ * PINNING THE CLOCKS (2026-12-07, the E2E audit's E2E-8a). A spec whose rows
+ * depend on the hour pins the server's clock (`POST /api/test/clock`, test
+ * mode only, src/core/test-clock.ts) and the browser's (`page.clock`) to one
+ * instant, so it tests the same thing whenever CI runs it. Six specs had their
+ * own copy of these; they share this one.
+ *
+ * Pin at or before real now, never ahead: the cron jobs run on the shifted
+ * clock for every user. And the task rollover is stamped as of REAL now
+ * first, so a cron run on the pinned clock finds its day already done and
+ * leaves every user's targets alone. (AGENTS.md, "Pinning the server's clock".)
+ */
+
+/** The E2E user's zone (globalSetup seeds it; `E2E_TZ` overrides). */
+export const E2E_TZ = process.env.E2E_TZ || 'America/Chicago'
+
+/** The most recent `hour:minute` in `zone`, at or before real now (a pin never runs ahead). */
+export function mostRecent(hour: number, minute = 0, zone: string = E2E_TZ): DateTime {
+  const now = DateTime.now().setZone(zone)
+  const at = now.set({ hour, minute, second: 0, millisecond: 0 })
+  return at > now ? at.minus({ days: 1 }) : at
+}
+
+/** Set the server's clock to `now` (an ISO instant; null: the real one). Answers the server's now. */
+export async function setServerClock(
+  request: APIRequestContext,
+  now: string | null,
+): Promise<string> {
+  const res = await request.post('/api/test/clock', { data: { now } })
+  expect(res.ok(), await res.text()).toBeTruthy()
+  if (now !== null) serverClockPinned = true
+  return (await res.json()).data.now as string
+}
+
+/**
+ * Stamp every user's task rollover as of the server's now (`POST
+ * /api/test/rollover`): a user stamped today is left alone, one seen for the
+ * first time is only stamped.
+ */
+export async function stampRollover(request: APIRequestContext): Promise<void> {
+  const res = await request.post('/api/test/rollover', { data: {} })
+  expect(res.ok(), await res.text()).toBeTruthy()
+}
+
+/** Whether this test pinned the server's clock and has not put it back (`unpinClocksAfter`). */
+let serverClockPinned = false
+
+/**
+ * Both clocks on `at`: the rollover stamped as of real now first, then the
+ * server's clock, then the browser's — `install` (the default: it runs on
+ * from `at`, as a real page's does), `fixed` (`setFixedTime`: Date stays at
+ * `at`, timers still run) or `none` (the spec drives the browser's itself).
+ * The real clock comes back after the test on its own (`unpinClocksAfter`), or
+ * earlier with `unpinClocks`. So a pin belongs in the test or in `beforeEach`:
+ * one made in `beforeAll` is undone after the file's first test.
+ */
+export async function pinClocks(
+  page: Page,
+  at: DateTime,
+  { browser = 'install' }: { browser?: 'install' | 'fixed' | 'none' } = {},
+): Promise<void> {
+  expect(at <= DateTime.now(), `pin ${at.toISO()} is ahead of real now`).toBe(true)
+  await stampRollover(page.request)
+  await setServerClock(page.request, at.toUTC().toISO())
+  if (browser === 'install') await page.clock.install({ time: at.toJSDate() })
+  if (browser === 'fixed') await page.clock.setFixedTime(at.toJSDate())
+}
+
+/** The server's real clock back, and the rollover stamped as of it. */
+export async function unpinClocks(request: APIRequestContext): Promise<void> {
+  await setServerClock(request, null)
+  serverClockPinned = false
+  await stampRollover(request)
 }
