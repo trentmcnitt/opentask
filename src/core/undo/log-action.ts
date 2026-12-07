@@ -113,7 +113,7 @@ export const PERIOD_WITNESS_KEY = '_period_start'
  * the period rolled over restored the OLD period's count into the new one — a
  * 2/2 from last week reappearing on Monday. Undo and redo skip a snapshot
  * whose period has moved on since (`periodMoved`), rather than refusing: a
- * throw inside `undoEntry` rolls back the `undone = 1` write too, and the
+ * throw inside `replayEntry` rolls back the `undone = 1` write too, and the
  * entry would wedge the top of the stack forever (the `is_tracked` lesson in
  * apply-fields.ts). The period that count belonged to is already closed and
  * recorded; there is nothing left in the task to put back.

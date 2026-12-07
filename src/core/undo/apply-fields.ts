@@ -50,7 +50,7 @@ const VALID_TASK_COLUMNS = new Set([
   // done and skip write it, and their undo puts it back.
   'target_day_first_at',
   // Task model (2026-10-10). Must be here: this allowlist throws on an unknown
-  // field, and a throw inside undoEntry wedges the stack (see is_tracked below).
+  // field, and a throw inside replayEntry wedges the stack (see is_tracked below).
   'deadline_at',
   'horizon',
   'horizon_set_at',
@@ -116,7 +116,7 @@ const VALID_TASK_COLUMNS = new Set([
   'skip_count',
   // §5: the explicit quota flag. Missing here until 2026-09-08, which was not
   // merely "undo does nothing": this allowlist THROWS on an unknown field, and
-  // `undoEntry` runs inside the caller's transaction, so the throw rolled back
+  // `replayEntry` runs inside the caller's transaction, so the throw rolled back
   // the `undone = 1` write too. The entry stayed at `undone = 0` and every
   // later Undo found it again — one retire wedged the whole stack. Reached by
   // retiring a quota (`is_tracked: false`) and by the quota editor, which

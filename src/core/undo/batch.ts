@@ -9,9 +9,8 @@
  */
 
 import { withTransaction } from '@/core/db'
-import { undoEntry } from './execute-undo'
-import { redoEntry } from './execute-redo'
-import { afterUndoRedo, selectUndoEntries } from './entries'
+import { afterUndoRedo, selectUndoEntries, type ParsedUndoEntry } from './entries'
+import { replayEntry, type ReplayDirection } from './replay'
 import { countUndoable, countRedoable } from './index'
 
 export interface BatchUndoOptions {
@@ -47,27 +46,7 @@ export function executeBatchUndo(userId: number, options: BatchUndoOptions): Bat
     limit: options.count,
   })
 
-  if (entries.length === 0) {
-    return {
-      count: 0,
-      remaining_undoable: countUndoable(userId),
-      remaining_redoable: countRedoable(userId),
-    }
-  }
-
-  withTransaction((tx) => {
-    for (const entry of entries) {
-      undoEntry(tx, entry)
-    }
-  })
-
-  afterUndoRedo(userId, entries, 'undo')
-
-  return {
-    count: entries.length,
-    remaining_undoable: countUndoable(userId),
-    remaining_redoable: countRedoable(userId),
-  }
+  return replayBatch(userId, entries, 'undo')
 }
 
 /**
@@ -86,22 +65,25 @@ export function executeBatchRedo(userId: number, options: BatchRedoOptions): Bat
     limit: options.count,
   })
 
-  if (entries.length === 0) {
-    return {
-      count: 0,
-      remaining_undoable: countUndoable(userId),
-      remaining_redoable: countRedoable(userId),
-    }
+  return replayBatch(userId, entries, 'redo')
+}
+
+/**
+ * Both halves' work once the entries are chosen: all replayed in ONE
+ * transaction (all or none), then the after-commit events, then what is left
+ * on each stack. Nothing chosen: nothing written, the counts as they are.
+ */
+function replayBatch(
+  userId: number,
+  entries: ParsedUndoEntry[],
+  direction: ReplayDirection,
+): BatchResult {
+  if (entries.length > 0) {
+    withTransaction((tx) => {
+      for (const entry of entries) replayEntry(tx, entry, direction)
+    })
+    afterUndoRedo(userId, entries, direction)
   }
-
-  withTransaction((tx) => {
-    for (const entry of entries) {
-      redoEntry(tx, entry)
-    }
-  })
-
-  afterUndoRedo(userId, entries, 'redo')
-
   return {
     count: entries.length,
     remaining_undoable: countUndoable(userId),

@@ -7,8 +7,8 @@
  * anything that does not say is `api` — scripts, automations, and the native
  * builds shipped before this field existed, which keep working unchanged.
  * `undo` and `redo` are never sent: the server writes them itself, as the
- * compensating row an undo or redo of a count leaves (`undoEntry` /
- * `redoEntry`), so the events always sum to the count actually logged.
+ * compensating row an undo or redo of a count leaves (`replayEntry`), so
+ * the events always sum to the count actually logged.
  */
 export const CLIENT_PROGRESS_SOURCES = ['web', 'widget', 'watch', 'mac', 'api'] as const
 

@@ -19,7 +19,7 @@ import type { UndoSnapshot, SlotUndoState } from '@/types'
 import { parseSlotState } from './slot-row'
 import { dispatchUndoRedoWebhooks } from './dispatch-webhooks'
 
-/** Parsed undo_log entry, ready for undoEntry() or redoEntry() */
+/** Parsed undo_log entry, ready for replayEntry() (replay.ts) */
 export interface ParsedUndoEntry {
   id: number
   action: string
