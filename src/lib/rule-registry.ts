@@ -1228,7 +1228,7 @@ export const RULE_REGISTRY = {
     home: 'src/hooks/useTabRetap.ts',
     symbol: 'clearActiveSearch',
     pins: [],
-    unpinned: 'UI only (a hook): no behavioral pin; E2E tests/e2e/nav-retap-search.spec.ts',
+    unpinned: 'UI only (a hook): no behavioral pin; E2E tests/e2e/nav-retap.spec.ts',
   },
   'JN-MEMBERS': {
     home: 'src/lib/just-added.ts',

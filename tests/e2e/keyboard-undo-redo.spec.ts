@@ -1,6 +1,6 @@
 /**
  * KEYBOARD UNDO AND REDO (2026-12-07, the E2E audit's G-4): Cmd/Ctrl-Z and
- * Cmd/Ctrl-Shift-Z (`useUndoRedoShortcuts`), which only track.spec's Cmd-Z on
+ * Cmd/Ctrl-Shift-Z (`useUndoRedoShortcuts`), which only quota-panel.spec's Cmd-Z on
  * a quota log touched before.
  *
  * - The dashboard: tick a task done, Cmd-Z brings it back, Cmd-Shift-Z does
