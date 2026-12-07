@@ -106,8 +106,10 @@ describe('POST /api/notifications/actions — delete', () => {
     const task = await createTask()
 
     const res = await act('delete', task.id, TOKEN_B)
-    expect(res.status).toBeGreaterThanOrEqual(400)
-    expect(res.status).toBeLessThan(500)
+    // Exactly what every mutation of another user's task answers (the
+    // mutation rows of cross-user.test.ts): 403 FORBIDDEN, not any 4xx.
+    expect(res.status).toBe(403)
+    expect((await res.json()).code).toBe('FORBIDDEN')
     expect((await getTask(task.id)).deleted_at).toBeNull()
     // And B's own view of it is unchanged too.
     expect((await apiFetchB(`/api/tasks/${task.id}`)).status).not.toBe(200)

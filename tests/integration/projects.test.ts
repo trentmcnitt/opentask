@@ -73,6 +73,17 @@ describe('Projects API', () => {
     expect(await projectOf(apiFetch, mine.id)).toBe(A_INBOX)
     expect(await projectOf(apiFetchB, theirs.id)).toBe(B_INBOX)
     expect((await apiFetch(`/api/projects/${FAMILY}`)).status).toBe(404)
+
+    // Moved, not trashed: GET /api/tasks/:id answers for a trashed task too,
+    // so the project alone doesn't show the task is still open.
+    for (const [fetcher, task] of [
+      [apiFetch, mine],
+      [apiFetchB, theirs],
+    ] as const) {
+      expect((await (await fetcher(`/api/tasks/${task.id}`)).json()).data.deleted_at).toBeNull()
+      const open = (await (await fetcher('/api/tasks?done=false&limit=500')).json()).data.tasks
+      expect(open.map((t: { id: number }) => t.id)).toContain(task.id)
+    }
   })
 
   test('only the owner can delete; a missing project is 404 with its id', async () => {
