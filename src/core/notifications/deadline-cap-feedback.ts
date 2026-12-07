@@ -31,7 +31,7 @@ import {
   sendApnsDeadlineCapNotification,
   DEADLINE_CAP_COLLAPSE_ID,
 } from '@/core/notifications/apns'
-import { configuredChannels, sendOnChannels } from '@/core/notifications/channels'
+import { sendableChannels, sendOnChannels } from '@/core/notifications/channels'
 import { isNotifiableUser } from '@/core/notifications/notifiable-users'
 
 export interface DeadlineCapContent {
@@ -80,7 +80,7 @@ export async function sendDeadlineCapFeedback(
       )
       .get(userId) as CapFeedbackUser | undefined
     if (!wantsDeadlineCapFeedback(user)) return
-    const channels = configuredChannels()
+    const channels = sendableChannels()
     if (!channels) return
 
     const content = deadlineCapContent(deadlineAt, timezone, dayBoundaryForUser(userId))

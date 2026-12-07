@@ -6,7 +6,7 @@
  * minute and hands each user's count to the badge-only push. Its count must
  * be exactly `countCurrentlyDue` — the number the badge path and the sweep use
  * — on every kind of row that is in or out: a deck with a target and one
- * without, a quota, a reminder, an undated repeat (today's occurrence from
+ * without, a quota (one with a target of 1 too), a reminder, an undated repeat (today's occurrence from
  * its rule), an archived task, a task not due yet; and the checker never
  * reaches a user with notifications off, whatever they have overdue.
  *
@@ -74,6 +74,7 @@ describe('the overdue checker counts what currently-due counts', () => {
     const deckWithTarget = row(u, { due_at: ago(5.5), on_deck_day: '2026-01-15' })
     row(u, { due_at: null, on_deck_day: '2026-01-15' }) // a deck with no target
     row(u, { due_at: ago(30.5), is_tracked: 1, progress_target: 3 }) // a quota
+    row(u, { due_at: ago(30.5), is_tracked: 1, progress_target: 1 }) // a quota of 1: is_tracked alone keeps it out
     row(u, { due_at: ago(30.5), is_reminder: 1 }) // a reminder
     const undatedRepeat = row(u, {
       due_at: null,

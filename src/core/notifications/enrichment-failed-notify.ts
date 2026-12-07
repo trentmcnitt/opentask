@@ -68,7 +68,7 @@ import { enrichedTaskUrl } from '@/core/notifications/enrichment-notify'
 import { sendPushNotification } from '@/core/notifications/web-push'
 import { sendApnsEnrichmentFailedNotification } from '@/core/notifications/apns'
 import type { Task } from '@/types'
-import { configuredChannels, sendOnChannels } from '@/core/notifications/channels'
+import { sendableChannels, sendOnChannels } from '@/core/notifications/channels'
 import { isNotifiableUser } from '@/core/notifications/notifiable-users'
 
 /** Longest body, in characters (code points); see the header for why. */
@@ -156,7 +156,7 @@ export function claimFailureNotification(params: {
  * sends. See the header for the full rules.
  */
 export async function notifyEnrichmentFailed(taskId: number, userId: number): Promise<void> {
-  const channels = configuredChannels()
+  const channels = sendableChannels()
   if (!channels) return
 
   const user = getDb()

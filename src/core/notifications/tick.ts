@@ -68,8 +68,7 @@
  */
 
 import { log } from '@/lib/logger'
-import { isApnsConfigured } from '@/core/notifications/apns'
-import { isWebPushConfigured } from '@/core/notifications/web-push'
+import { configuredChannels } from '@/core/notifications/channels'
 import { claimTickMinute } from '@/core/notifications/nag-sends'
 import { deliveryFailed, type DeliveryResult } from '@/core/notifications/delivery-result'
 
@@ -193,10 +192,6 @@ export interface TickSource {
   /** The sender's `nag_sends` key for its minute claim (`claimTickMinute`), e.g. `tick-overdue`. */
   minuteKey: string
   plan: (now: Date, channels: Channels) => SourcePlan
-}
-
-export function configuredChannels(): Channels {
-  return { apns: isApnsConfigured(), webPush: isWebPushConfigured() }
 }
 
 const rank = (kind: PushKind) => LEAD_ORDER.indexOf(SAME_RANK[kind] ?? kind)
