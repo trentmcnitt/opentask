@@ -156,15 +156,19 @@ class SlowNetwork {
       try {
         const response = await route.fetch()
         await later(delayMs)
-        await route.fulfill({ response })
-      } finally {
-        this.out--
+        // A write is stamped BEFORE it is handed over: the page's follow-up
+        // refresh can reach this handler before `fulfill` returns here, and
+        // must count as asked after the answer.
         if (kind === 'write') {
           this.lastWriteAnswered = ++this.seq
           this.freshRefreshDelivered = false
-        } else if (kind === 'refresh' && askedAt > this.lastWriteAnswered) {
+        }
+        await route.fulfill({ response })
+        if (kind === 'refresh' && askedAt > this.lastWriteAnswered) {
           this.freshRefreshDelivered = true
         }
+      } finally {
+        this.out--
       }
     })
   }
