@@ -11,6 +11,8 @@
  * which is after this runs, as for the E2E users (tests/e2e/globalSetup.ts).
  */
 
+import { execFileSync } from 'child_process'
+import crypto from 'crypto'
 import Database from 'better-sqlite3'
 import bcrypt from 'bcrypt'
 import fs from 'fs'
@@ -20,7 +22,47 @@ import { VISUAL_DB, VISUAL_DIR, VISUAL_PASSWORD, VISUAL_TZ, VISUAL_USER } from '
 const DB_PATH = VISUAL_DB
 const SCHEMA_PATH = path.join(process.cwd(), 'src', 'core', 'db', 'schema.sql')
 
+/**
+ * The source tree as it stands: HEAD, the uncommitted diff, and every
+ * untracked file. Recorded next to the build a harness run makes, so a run on
+ * that build (`E2E_PREBUILT=1`) can tell whether the tree has moved since — a
+ * checkout or an edit after the build would otherwise compare the old code
+ * with its own baseline and pass.
+ */
+function treeFingerprint(): string {
+  const git = (...args: string[]) => execFileSync('git', args, { encoding: 'buffer' })
+  const hash = crypto.createHash('sha256')
+  hash.update(git('rev-parse', 'HEAD'))
+  hash.update(git('diff', 'HEAD', '--binary'))
+  const untracked = git('ls-files', '--others', '--exclude-standard', '-z')
+    .toString()
+    .split('\0')
+    .filter(Boolean)
+    .sort()
+  for (const file of untracked) {
+    hash.update(file)
+    hash.update(fs.readFileSync(file))
+  }
+  return hash.digest('hex')
+}
+
+const BUILT_FROM = path.join(process.cwd(), '.next', 'visual-tree.txt')
+
 export default async function globalSetup() {
+  // The web server (and its build, unless E2E_PREBUILT=1) starts before this.
+  const tree = treeFingerprint()
+  if (process.env.E2E_PREBUILT === '1') {
+    const built = fs.existsSync(BUILT_FROM) ? fs.readFileSync(BUILT_FROM, 'utf-8') : null
+    if (built !== tree) {
+      throw new Error(
+        'E2E_PREBUILT=1, but the .next on disk was not built by the visual harness from this ' +
+          'tree (a checkout, an edit or another build since): run without E2E_PREBUILT.',
+      )
+    }
+  } else {
+    fs.writeFileSync(BUILT_FROM, tree)
+  }
+
   fs.mkdirSync(VISUAL_DIR, { recursive: true })
   for (const suffix of ['', '-wal', '-shm']) {
     const f = DB_PATH + suffix

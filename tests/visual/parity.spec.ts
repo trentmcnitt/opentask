@@ -4,16 +4,20 @@
  * twice — once on the base commit to make the baseline, once on the branch to
  * compare — in the same worktree, in the same session.
  *
- *   git switch --detach <base-sha>        # e.g. origin/main, or the PR's merge base
+ *   git switch --detach <base-sha>        # a clean tree first; e.g. the PR's merge base
  *   npm run test:visual -- --update-snapshots   # builds, then writes .tmp/visual/baseline/
  *   git switch <branch>
  *   npm run test:visual                   # builds the branch, compares; any diff fails
  *
- * NEVER set `E2E_PREBUILT=1` across a checkout, after editing a component, or
- * after an `npm run build`: the harness builds with its own pinned build stamp
- * (below), and a stale or foreign `.next` either compares the wrong code or
- * fails the seed step's build-stamp check. It is only for re-running an
- * unchanged tree. `E2E_PORT` picks the port as for E2E. A failure leaves the
+ * Always the whole run: a `--project` or `-g` subset compares only part of it.
+ * A plain run never writes a baseline (`updateSnapshots: 'none'`): a missing
+ * one fails.
+ *
+ * `E2E_PREBUILT=1` (skip the build) only re-runs an unchanged tree on the
+ * harness's own last build: the global setup refuses it after a checkout, an
+ * edit or an `npm run build` (it records the tree each build was made from),
+ * and the seed step refuses a `.next` without the harness's pinned build stamp
+ * (below). `E2E_PORT` picks the port as for E2E. A failure leaves the
  * expected/actual/diff images and texts under `.tmp/visual/results/`.
  *
  * WHAT IS COMPARED. Each surface below at 1280×800 and 375×812, light and
@@ -93,6 +97,10 @@ import { holdUntil } from '../e2e/fixtures'
 import { STORAGE_STATE, X, pinServer, seeded, undoEntries } from './visual-at'
 
 const MODE = process.env.VISUAL_MODE ?? 'both'
+if (!['both', 'pixel', 'dom'].includes(MODE)) {
+  // Any other value would switch both modes off and pass every surface.
+  throw new Error(`VISUAL_MODE must be both, pixel or dom (got "${MODE}")`)
+}
 const PIXEL = MODE === 'both' || MODE === 'pixel'
 const DOM = MODE === 'both' || MODE === 'dom'
 
