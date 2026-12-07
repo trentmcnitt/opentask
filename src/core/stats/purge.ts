@@ -7,13 +7,16 @@
 
 import { getDb } from '@/core/db'
 import { log } from '@/lib/logger'
+import { parseEnvInt } from '@/lib/env'
 
 const DEFAULT_RETENTION_DAYS = 365
 
 export function purgeOldStats(): number {
-  const retentionDays = parseInt(
-    process.env.OPENTASK_RETENTION_STATS_DAYS || String(DEFAULT_RETENTION_DAYS),
-    10,
+  // parseEnvInt: an unparseable value falls back to the default (a bare parseInt gave NaN,
+  // an Invalid Date cutoff and a RangeError, so the purge never ran).
+  const retentionDays = parseEnvInt(
+    process.env.OPENTASK_RETENTION_STATS_DAYS,
+    DEFAULT_RETENTION_DAYS,
   )
 
   const db = getDb()
