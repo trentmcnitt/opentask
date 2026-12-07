@@ -15,6 +15,7 @@ import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest'
 import { DateTime } from 'luxon'
 import { NextRequest } from 'next/server'
 import { POST } from '@/app/api/test/clock/route'
+import cron from 'node-cron'
 import { setTestClock, testClockOffsetMs } from '@/core/test-clock'
 
 const REAL = '2026-10-26T15:00:00.000Z'
@@ -85,5 +86,28 @@ describe('the test-only server clock', () => {
     expect((await post({ now: 'tomorrow-ish' })).status).toBe(400)
     expect((await post({ now: 42 })).status).toBe(400)
     expect(new Date().toISOString()).toBe(REAL)
+  })
+
+  /**
+   * A cron task plans its next run on the clock it last saw. Left alone
+   * across a reset from a pin hours back, node-cron loops through every
+   * minute in between as a missed run, synchronously, and the server stalls
+   * for seconds (src/core/test-clock.ts § THE CRON SCHEDULER). So each change
+   * stops and starts every scheduled task: a restarted task plans afresh.
+   */
+  test('TC-04: pinning and resetting restart every scheduled cron task', () => {
+    const task = cron.schedule('* * * * *', () => {})
+    try {
+      const order: string[] = []
+      vi.spyOn(task, 'stop').mockImplementation(() => void order.push('stop'))
+      vi.spyOn(task, 'start').mockImplementation(() => void order.push('start'))
+      setTestClock(new Date(PINNED))
+      expect(order).toEqual(['stop', 'start'])
+      setTestClock(null)
+      expect(order).toEqual(['stop', 'start', 'stop', 'start'])
+    } finally {
+      vi.restoreAllMocks()
+      task.destroy()
+    }
   })
 })
