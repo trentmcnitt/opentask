@@ -17,6 +17,8 @@ const eslintConfig = defineConfig([
     // was walking other agents' `.next` bundles inside `.claude/worktrees/*`
     // and failing on generated code nobody asked it to check.
     '.claude/**',
+    // `npm run test:coverage` writes its HTML report here (generated JS).
+    'coverage/**',
   ]),
   {
     rules: {
