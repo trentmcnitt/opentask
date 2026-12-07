@@ -33,6 +33,7 @@
 
 import { afterAll, beforeAll, describe, expect, test, vi, type MockInstance } from 'vitest'
 import Database from 'better-sqlite3'
+import { DateTime } from 'luxon'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -164,6 +165,34 @@ describe.each(SCENARIOS)('upgrading the %s schema (task queue on: %s)', (kind, q
     expect(
       one<{ due_at: string | null }>('SELECT due_at FROM tasks WHERE id = 4').due_at,
     ).toBeNull()
+    // The deadline steps, server-only and switch-dependent (they misbehaved in
+    // production on 10-24): task 2, a deadline one-off with no target, 10 days
+    // out. Its lead day is 3 days before the deadline's (the lead table: 3
+    // under a 16-day wait, docs/TASK-MODEL.md § Deadline, target, horizon).
+    const two = one<{
+      due_at: string | null
+      target_auto: number
+      lead_from: string | null
+      deadline_at: string
+    }>('SELECT due_at, target_auto, lead_from, deadline_at FROM tasks WHERE id = 2')
+    const leadDay = DateTime.fromISO(two.deadline_at, { zone: TZ }).minus({ days: 3 })
+    if (queue) {
+      // migrateDeadlineLeads: no automatic target, a lead day instead.
+      expect(two).toMatchObject({ due_at: null, target_auto: 0, lead_from: leadDay.toISODate() })
+    } else {
+      // migrateDeadlineTargets: the automatic target, the user's morning (09:00) on the lead day.
+      expect(two).toMatchObject({
+        due_at: leadDay.set({ hour: 9, minute: 0, second: 0, millisecond: 0 }).toUTC().toISO(),
+        target_auto: 1,
+        lead_from: null,
+      })
+    }
+    // liftRuleEnds: the rule's COUNT moves into repeat_count; the rule is end-free.
+    expect(
+      one<{ rrule: string; repeat_count: number | null }>(
+        'SELECT rrule, repeat_count FROM tasks WHERE id = 7',
+      ),
+    ).toEqual({ rrule: 'FREQ=DAILY', repeat_count: 2 })
   })
 
   test('core calls work on it: reads, both rollovers, writes and undo', async () => {
@@ -180,7 +209,7 @@ describe.each(SCENARIOS)('upgrading the %s schema (task queue on: %s)', (kind, q
 
     // Reads: the task list and GET /api/reminders' calls, formatted as the routes do.
     const list = tasks.getTasks({ userId: USER_A })
-    expect(list.map((t) => t.id).sort()).toEqual([1, 2, 3, 4, 5, 6])
+    expect(list.map((t) => t.id).sort()).toEqual([1, 2, 3, 4, 5, 6, 7])
     list.forEach((t) => formatTaskResponse(t, TZ))
     getRemindersBySlot(USER_A, TZ, NOW).forEach((g) =>
       g.reminders.forEach((t) => formatTaskResponse(t, TZ)),
