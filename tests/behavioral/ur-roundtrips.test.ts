@@ -3,10 +3,11 @@
  * actions no other test reverses end to end (cleanup audit GAP-4): restore,
  * create, delete, a task segment's consider, and a snooze.
  *
- * Each test runs the mutation, then executeUndo (the rows equal the state
- * before the mutation), then executeRedo (the rows equal the state after it).
- * Tasks are compared as the app reads them, `updated_at` left out (see
- * `state`). ur-undo.test.ts's UR-001..009 test the undo ENGINE with hand-logged
+ * Each test runs the mutation, then executeUndo (the tasks as read equal the
+ * state before the mutation), then executeRedo (they equal the state after
+ * it). Tasks are compared as the app reads them, `updated_at` left out (see
+ * `state`). Every test also has an untouched BYSTANDER task, so an undo or
+ * redo that reaches past its own task shows up. ur-undo.test.ts's UR-001..009 test the undo ENGINE with hand-logged
  * entries; these run the mutation that writes the entry.
  *
  * The clock is frozen on Thursday 2026-01-15, 10:00 Chicago. Titles are
@@ -44,6 +45,10 @@ function state() {
   return { tasks, completions }
 }
 
+function entryCount(): number {
+  return (getDb().prepare('SELECT COUNT(*) AS n FROM undo_log').get() as { n: number }).n
+}
+
 function lastEntry(): { action: string; fields_changed: string } {
   return getDb()
     .prepare('SELECT action, fields_changed FROM undo_log ORDER BY id DESC LIMIT 1')
@@ -58,12 +63,14 @@ function deletedAt(id: number): string | null {
   ).deleted_at
 }
 
-/** Run the mutation, then undo and redo it, checking the rows at each step. */
+/** Run the mutation, then undo and redo it, checking the tasks at each step. */
 function roundTrip(mutate: () => unknown, action: string) {
   const before = state()
+  const entries = entryCount()
   mutate()
   const after = state()
   expect(after).not.toEqual(before)
+  expect(entryCount()).toBe(entries + 1)
   expect(lastEntry().action).toBe(action)
   expect(executeUndo(TEST_USER_ID)).not.toBeNull()
   expect(state()).toEqual(before)
@@ -75,6 +82,7 @@ describe('UR-RT: undo and redo round trips of real mutations', () => {
   beforeEach(() => {
     vi.setSystemTime(NOW)
     setupTestDb()
+    createTask({ ...base, input: { title: 'Wind the hall clock', due_at: TOMORROW_9 } })
   })
 
   afterEach(() => {
@@ -96,14 +104,15 @@ describe('UR-RT: undo and redo round trips of real mutations', () => {
   })
 
   test('UR-RT03 create: undo trashes the new task, redo brings it back', () => {
-    let id = 0
     const before = state()
-    id = createTask({ ...base, input: { title: 'Order the seeds' } }).id
+    const entries = entryCount()
+    const id = createTask({ ...base, input: { title: 'Order the seeds' } }).id
     const after = state()
+    expect(entryCount()).toBe(entries + 1)
     expect(lastEntry().action).toBe('create')
     expect(executeUndo(TEST_USER_ID)).not.toBeNull()
     // There is no before-state for a new task: undo soft-deletes it, and
-    // changes nothing else.
+    // changes nothing else (the bystander included).
     expect(deletedAt(id)).not.toBeNull()
     const undone = state()
     expect(undone.tasks.filter((r) => r.id !== id)).toEqual(before.tasks)
@@ -129,6 +138,9 @@ describe('UR-RT: undo and redo round trips of real mutations', () => {
       ...base,
       input: { title: 'Call the plumber', due_at: NOW.toISOString() },
     })
+    // Later than the create, so the target's set-time differs: an undo that
+    // lost `target_set_at` would leave the snooze's stamp.
+    vi.setSystemTime(new Date(NOW.getTime() + 90 * 60_000))
     // A snooze is a move of the target through updateTask (§6), so it logs an 'edit'.
     roundTrip(() => snoozeTask({ ...base, taskId: t.id, until: TOMORROW_9 }), 'edit')
     expect(JSON.parse(lastEntry().fields_changed)).toContain('due_at')
