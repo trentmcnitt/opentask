@@ -2548,6 +2548,35 @@ export function snapDueAtToByday(local: DateTime, rrule: string): DateTime {
   return local.plus({ days: minDistance })
 }
 
+/**
+ * The labels an enrichment leaves on a task, for both paths (the task's
+ * `collectEnrichmentChanges`, the quota's `quotaEditFor`): the stored labels,
+ * plus the stated ones it may add, minus the `ai-to-process` trigger, which
+ * always leaves. `stated` has already been through the explicit-only guard
+ * (`filterExplicitLabels`: at the task call site, in `postProcessQuotaEnrichment`
+ * for a quota).
+ *
+ * §7.2: this path used to write labels straight to SQL, bypassing the
+ * registry entirely. It now registers what it adds — but only domain
+ * labels. A label in the reserved `ai-` namespace is dropped unless it is
+ * already registered, because those carry behavior: a typo'd `ai-monitored`
+ * yields a task nobody watches that looks flagged.
+ *
+ * Auto-registering the rest is deliberate rather than a loophole. Anything
+ * reaching here has already survived filterExplicitLabels, so it is a label
+ * the *user* stated out loud, not one the AI inferred — rejecting it would
+ * silently discard something they explicitly asked for.
+ */
+function mergeEnrichmentLabels(userId: number, current: string[], stated: string[]): string[] {
+  const existing = new Set(current)
+  const creatable = filterAutoCreatableLabels(
+    userId,
+    stated.filter((l) => !existing.has(l)),
+  )
+  validateLabelsExist(userId, creatable, [], true)
+  return [...current, ...creatable].filter((l) => l !== 'ai-to-process')
+}
+
 interface FieldChanges {
   setClauses: string[]
   values: unknown[]
@@ -2617,25 +2646,7 @@ function collectEnrichmentChanges(
   // Always update labels to at least remove the trigger label.
   {
     const filteredLabels = filterExplicitLabels(enrichment.labels, inputText)
-    const existingLabels = new Set(task.labels)
-
-    // §7.2: this path used to write labels straight to SQL, bypassing the
-    // registry entirely. It now registers what it adds — but only domain
-    // labels. A label in the reserved `ai-` namespace is dropped unless it is
-    // already registered, because those carry behavior: a typo'd `ai-monitored`
-    // yields a task nobody watches that looks flagged.
-    //
-    // Auto-registering the rest is deliberate rather than a loophole. Anything
-    // reaching here has already survived filterExplicitLabels, so it is a label
-    // the *user* stated out loud, not one the AI inferred — rejecting it would
-    // silently discard something they explicitly asked for.
-    const creatable = filterAutoCreatableLabels(
-      user.id,
-      filteredLabels.filter((l) => !existingLabels.has(l)),
-    )
-    validateLabelsExist(user.id, creatable, [], true)
-
-    const merged = [...task.labels, ...creatable].filter((l) => l !== 'ai-to-process')
+    const merged = mergeEnrichmentLabels(user.id, task.labels, filteredLabels)
     const labelsJson = JSON.stringify(merged)
     const currentLabelsJson = JSON.stringify(task.labels)
     if (labelsJson !== currentLabelsJson) {
@@ -3449,13 +3460,7 @@ function quotaEditFor(task: Task, plan: QuotaEnrichmentPlan, userId: number): Fi
   if (plan.notes && plan.notes !== task.notes) input.notes = plan.notes
   if (plan.priority > 0 && plan.priority !== task.priority) input.priority = plan.priority
 
-  const existing = new Set(task.labels)
-  const creatable = filterAutoCreatableLabels(
-    userId,
-    plan.labels.filter((l) => !existing.has(l)),
-  )
-  validateLabelsExist(userId, creatable, [], true)
-  const labels = [...task.labels, ...creatable].filter((l) => l !== 'ai-to-process')
+  const labels = mergeEnrichmentLabels(userId, task.labels, plan.labels)
   if (JSON.stringify(labels) !== JSON.stringify(task.labels)) input.labels = labels
 
   if (plan.rrule && plan.rrule !== task.rrule) input.rrule = plan.rrule
