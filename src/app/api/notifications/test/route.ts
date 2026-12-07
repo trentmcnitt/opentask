@@ -23,7 +23,7 @@
 import { NextRequest } from 'next/server'
 import { requireAuth } from '@/core/auth'
 import { AppError } from '@/core/errors'
-import { success, badRequest, handleError } from '@/lib/api-response'
+import { success, badRequest, handleError, nullBody } from '@/lib/api-response'
 import { log } from '@/lib/logger'
 import { sendPushNotification, isWebPushConfigured } from '@/core/notifications/web-push'
 import { sendApnsNotification, isApnsConfigured } from '@/core/notifications/apns'
@@ -65,6 +65,7 @@ export const POST = withLogging(async function POST(request: NextRequest) {
   try {
     const user = await requireAuth(request)
     const body = await request.json()
+    if (body === null) return nullBody()
 
     const type = body.type as string
     if (!VALID_TYPES.includes(type as TestType)) {

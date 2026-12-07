@@ -7,7 +7,14 @@
 
 import { NextRequest } from 'next/server'
 import { getAuthUser, AuthError } from '@/core/auth'
-import { success, unauthorized, forbidden, badRequest, handleError } from '@/lib/api-response'
+import {
+  success,
+  unauthorized,
+  forbidden,
+  badRequest,
+  handleError,
+  nullBody,
+} from '@/lib/api-response'
 import { isAIEnabled } from '@/core/ai/sdk'
 import { isSdkAvailableSync } from '@/core/ai/provider'
 import { getFeatureInfo, isAnyApiProviderAvailable } from '@/core/ai/models'
@@ -854,6 +861,8 @@ export const PATCH = withLogging(async function PATCH(request: NextRequest) {
     if (!user) return unauthorized()
 
     const body = await request.json()
+
+    if (body === null) return nullBody()
 
     if (user.is_demo && DEMO_PROTECTED_FIELDS.some((f) => body[f] !== undefined)) {
       return forbidden('This setting is not available in demo mode')

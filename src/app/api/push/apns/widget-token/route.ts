@@ -16,7 +16,7 @@
 
 import { NextRequest } from 'next/server'
 import { requireAuth, AuthError } from '@/core/auth'
-import { success, unauthorized, badRequest, handleError } from '@/lib/api-response'
+import { success, unauthorized, badRequest, handleError, nullBody } from '@/lib/api-response'
 import { getDb } from '@/core/db'
 import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
@@ -27,6 +27,7 @@ export const POST = withLogging(async function POST(request: NextRequest) {
   try {
     const user = await requireAuth(request)
     const body = await request.json()
+    if (body === null) return nullBody()
 
     const { push_token, bundle_id, platform, environment, widget_kind } = body
     if (!push_token || typeof push_token !== 'string') {
@@ -74,6 +75,7 @@ export const DELETE = withLogging(async function DELETE(request: NextRequest) {
   try {
     await requireAuth(request)
     const body = await request.json()
+    if (body === null) return nullBody()
 
     const { push_token } = body
     if (!push_token || typeof push_token !== 'string') {
