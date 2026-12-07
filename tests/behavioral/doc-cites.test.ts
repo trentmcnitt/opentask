@@ -83,12 +83,6 @@ const ALLOWED: { file: string; doc: string; cite: string; why: string }[] = [
     why: 'a gitignored .tmp/ build plan (DOC-16)',
   },
   // Broken, found by this guard, not in the audit's list: left for a ruling.
-  ...['tests/quality/ai-quality.test.ts', 'tests/quality/scenarios/insights.ts'].map((file) => ({
-    file,
-    doc: 'docs/AI.md',
-    cite: 'Testing Philosophy',
-    why: 'docs/AI.md has no such heading (its testing section is "Quality Testing")',
-  })),
   {
     file: 'DEV_LOG.md',
     doc: 'docs/NOTIFICATIONS.md',
@@ -145,43 +139,114 @@ const plain = (s: string) =>
     .replace(/\s+/g, ' ')
     .trim()
 
-/** A doc's headings and bold paragraph leads, as plain text without trailing punctuation. */
-const anchorCache = new Map<string, string[]>()
-function anchorsOf(doc: string): string[] {
+interface Anchors {
+  /** The doc's headings. */
+  headings: string[]
+  /**
+   * Its bold paragraph leads: a bold run at the start of a line (or a list
+   * item) ending in a full stop or colon, inside or just after it —
+   * `**Carry-over.**`, `- **Optimistic (§8)**:`. A bold word in running text
+   * (`**On deck** (2026-10-20, …`) is not one, or it would stand in for a
+   * renamed heading of the same words.
+   */
+  paragraphLeads: string[]
+  /** Every bold run at the start of a line, for a lead cited inside its section. */
+  leads: string[]
+}
+
+/** Lower-cased plain text without trailing punctuation: cites differ from headings in case. */
+const key = (s: string) =>
+  plain(s)
+    .replace(/[.:]+$/, '')
+    .toLowerCase()
+
+const anchorCache = new Map<string, Anchors>()
+function anchorsOf(doc: string): Anchors {
   const cached = anchorCache.get(doc)
   if (cached) return cached
   const text = fs.readFileSync(path.join(ROOT, doc), 'utf8')
-  const out: string[] = []
-  for (const m of text.matchAll(/^#{1,6}\s+(.+?)\s*#*\s*$/gm)) out.push(m[1])
-  for (const m of text.matchAll(/^\s*(?:[-*+]\s+|\d+\.\s+)?\*\*(.+?)\*\*/gm)) out.push(m[1])
-  const anchors = out.map((a) => plain(a).replace(/[.:]+$/, '')).filter((a) => a.length > 0)
+  const headings = [...text.matchAll(/^#{1,6}\s+(.+?)\s*#*\s*$/gm)].map((m) => m[1])
+  const leadRe = /^(\s*(?:[-*+]\s+|\d+\.\s+)?)\*\*(.+?)\*\*([.:])?/gm
+  const bold = [...text.matchAll(leadRe)].map((m) => ({
+    text: m[2],
+    listItem: m[1].trim() !== '',
+    paragraph: /[.:]$/.test(m[2]) || m[3] !== undefined,
+  }))
+  const anchors = {
+    headings: headings.map(key).filter(Boolean),
+    // A list item's lead also answers to its short name: `- **Optimistic (§8)**:`.
+    paragraphLeads: bold
+      .filter((b) => b.paragraph)
+      .flatMap((b) => (b.listItem ? [key(b.text), shortName(key(b.text))] : [key(b.text)]))
+      .filter(Boolean),
+    leads: bold.map((b) => key(b.text)).filter(Boolean),
+  }
   anchorCache.set(doc, anchors)
   return anchors
 }
 
-/** A heading's name without its parenthetical tail: "Tests (`OpenTaskLogicTests`, 2026-09-25)" → "Tests". */
-const shortName = (anchor: string) => anchor.replace(/\s+\(.*$/, '')
-
-/** Where a cite's section name visibly ends: a closing mark, a dash, a parenthesis or a table cell. */
-const CITE_END = /[).,;:|]|\s[—–(]/
-
-const wordAt = (s: string, i: number) => /[\p{L}\p{N}]/u.test(s.charAt(i))
+/**
+ * A heading's name without its tail: "Tests (`OpenTaskLogicTests`, 2026-09-25)"
+ * → "Tests", "The two badges: attempts and age" → "The two badges".
+ */
+const shortName = (anchor: string) => anchor.replace(/(?:\s+\(|:\s).*$/, '')
 
 /**
- * Resolved when a heading (or its short name) starts the cite at a word
- * boundary — "§ Tests has the command" — or when the cite, cut where it
- * visibly ends, starts a heading at a word boundary — "§ The slot nag." for
- * "The slot nag (on the ladder since 2026-10-22)".
+ * Where a cite's text visibly ends: a closing mark, a dash, an arrow, an
+ * opening parenthesis, a table cell, or the start of another cite
+ * (`, § Clock marks`, ` and § Task segments`).
  */
-function resolves(citeText: string, anchors: string[]): boolean {
-  const end = citeText.search(CITE_END)
-  const named = end > 0 ? citeText.slice(0, end).trim() : null
-  return anchors.some((a) =>
-    [a, shortName(a)].some(
-      (name) =>
-        (citeText.startsWith(name) && !wordAt(citeText, name.length)) ||
-        (named !== null && a.startsWith(named) && !wordAt(a, named.length)),
-    ),
+const CITE_END = /[).;:|→]|\s[—–(]|,\s*§|\s(?:and|or)\s+§/
+
+/** Words that start a comma's prose rather than more of a heading: `§ Task segments, the row`. */
+const PROSE_AFTER_COMMA = /^\s*(?:the|a|an|see)\s/
+
+/**
+ * Words that start prose after a whole heading: `§ Tests has the command`,
+ * `§ Configuration for all options`. Anything else after a heading's words
+ * is read as more of the name, so `§ Previews with local data` does not
+ * resolve to `## Previews`.
+ */
+const PROSE_AFTER_NAME = /^(?:\d|(?:has|have|for|owns|and|item|is|are|runs|in|to|see|says)\b)/
+
+/**
+ * The section a cite names, lower-cased: its text up to where it visibly
+ * ends. A comma goes on with the name when only title words follow it
+ * (`§ Deadline, target, horizon.`, one heading), and ends it otherwise
+ * (`§ Start date, 2026-11-12`, `§ Task segments, the row`).
+ */
+function citedName(citeText: string): string {
+  const cite = citeText.toLowerCase()
+  const end = cite.search(CITE_END)
+  const [first, ...more] = (end >= 0 ? cite.slice(0, end) : cite).split(',')
+  let name = first.trim()
+  for (const part of more) {
+    if (!/^[\p{L} ]+$/u.test(part) || part.trim() === '' || PROSE_AFTER_COMMA.test(part)) break
+    name = `${name},${part}`
+  }
+  return name.trim()
+}
+
+/**
+ * Resolved when the cited name is a heading (or its short name) or a bold
+ * paragraph lead, whole; or a whole heading followed by prose (`§ Tests has
+ * the command`, PROSE_AFTER_NAME); or a heading cut short at a word (`§
+ * Quotas` for "Quotas and completion"). Case is ignored. A heading is never
+ * rescued by a sibling that shares its first words (`### Deadline` does not
+ * answer for `## Deadline, target, horizon`), nor by a bold word in running
+ * text: each cite must name one section whole.
+ */
+function resolves(citeText: string, anchors: Anchors): boolean {
+  const name = citedName(citeText)
+  if (!name) return false
+  const headingNames = anchors.headings.flatMap((h) => [h, shortName(h)])
+  return (
+    headingNames.includes(name) ||
+    anchors.paragraphLeads.includes(name) ||
+    headingNames.some(
+      (h) => name.startsWith(`${h} `) && PROSE_AFTER_NAME.test(name.slice(h.length + 1)),
+    ) ||
+    anchors.headings.some((h) => h.startsWith(`${name} `))
   )
 }
 
@@ -190,13 +255,14 @@ function resolves(citeText: string, anchors: string[]): boolean {
  * or `§ Widgets **Budget**`: when the part before the quote is exactly a
  * heading, the lead must exist too, or renaming the lead would go unnoticed.
  */
-const SECTION_AND_LEAD = /^([^"“*)]+?)\s+(?:["“]([^"”]+)["”]|\*\*([^*]+)\*\*)/
-function leadResolves(rest: string, anchors: string[]): boolean {
+const SECTION_AND_LEAD = /^([^"“*).,;:]+?)\s+(?:["“]([^"”]+)["”]|\*\*([^*]+)\*\*)/
+function leadResolves(rest: string, anchors: Anchors): boolean {
   const m = SECTION_AND_LEAD.exec(rest)
   if (!m) return true
-  const section = plain(m[1])
-  if (!anchors.some((a) => a === section || shortName(a) === section)) return true
-  return resolves(plain(m[2] ?? m[3]), anchors)
+  const section = key(m[1])
+  if (!anchors.headings.some((h) => h === section || shortName(h) === section)) return true
+  const lead = key(m[2] ?? m[3])
+  return anchors.leads.some((l) => l === lead || shortName(l) === lead)
 }
 
 /** A comment line's marker, removed when a cite wraps onto it. */
@@ -230,14 +296,26 @@ function scan(): { checked: number; broken: Cite[] } {
         if (/^\d/.test(rest) || rest.startsWith('§')) continue
         checked++
         const doc = docs[0]
-        const anchors = docs.flatMap(anchorsOf)
-        // A cite cut by the line's end reads on into the next line or two.
-        let text = plain(rest)
-        let ok = resolves(text, anchors)
-        for (let j = 1; !ok && j <= 2 && i + j < lines.length; j++) {
-          text = plain(`${text} ${lines[i + j].replace(COMMENT_LEAD, '')}`)
-          ok = resolves(text, anchors)
+        const all = docs.map(anchorsOf)
+        const anchors: Anchors = {
+          headings: all.flatMap((a) => a.headings),
+          paragraphLeads: all.flatMap((a) => a.paragraphLeads),
+          leads: all.flatMap((a) => a.leads),
         }
+        // A cite cut by the line's end reads on into the next line or two.
+        // A cite with no visible end on its line wraps: read on into the next
+        // line or two before deciding, so `§ The` + `deadlines-page nag` is
+        // read as one name, never as a heading that merely starts with "The".
+        let text = plain(rest)
+        for (let j = 1; text.search(CITE_END) < 0 && j <= 2 && i + j < lines.length; j++) {
+          const next = lines[i + j].replace(COMMENT_LEAD, '')
+          if (next.trim() === '') break // a paragraph break ends it
+          text = plain(`${text} ${next}`)
+        }
+        // A section cited with a lead in it (`§ Widgets "Budget"`) names the
+        // section by the words before the lead; leadResolves checks the lead.
+        const withLead = SECTION_AND_LEAD.exec(rest)
+        const ok = resolves(text, anchors) || (withLead !== null && resolves(withLead[1], anchors))
         if (!ok || !leadResolves(rest, anchors))
           broken.push({ ...where, doc, problem: 'no section' })
       }
