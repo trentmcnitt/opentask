@@ -8,7 +8,7 @@
  * compact panel itself: default slot, paging, the row cap, and completion.
  * The cap rule it pins: 20 rows wide, 5 narrow, the rest behind "Show more".
  */
-import { test, expect } from './fixtures'
+import { test, expect, holdUntil } from './fixtures'
 import type { Page } from '@playwright/test'
 import { DateTime } from 'luxon'
 
@@ -486,12 +486,10 @@ test.describe('Dashboard Reminders panel — press and hold', () => {
 
       // The title text, not the row's centre: the circle sits to its left,
       // and a click there would be testing the wrong control.
-      await panel(page).getByText(title).click({ delay: 500 })
-
       // A hold opens the READ-ONLY bubble, not the editor — and the note is
       // legible there without opening anything further.
       const bubble = page.locator(`[data-reminder-popover="${id}"]`)
-      await expect(bubble).toBeVisible()
+      await holdUntil(panel(page).getByText(title), () => expect(bubble).toBeVisible())
       await expect(bubble.getByText(notes)).toBeVisible()
       await expect(page.locator(`[data-reminder-detail="${id}"]`)).toHaveCount(0)
       expect(doneRequests).toBe(0)
@@ -540,11 +538,9 @@ test.describe('Dashboard Reminders panel — press and hold', () => {
 
       await page.goto('/')
       await expect(panel(page)).toBeVisible()
-      await panel(page).getByText(title).click({ delay: 500 })
-      await page
-        .locator(`[data-reminder-popover="${id}"]`)
-        .getByRole('button', { name: 'Open' })
-        .click()
+      const bubble = page.locator(`[data-reminder-popover="${id}"]`)
+      await holdUntil(panel(page).getByText(title), () => expect(bubble).toBeVisible())
+      await bubble.getByRole('button', { name: 'Open' }).click()
 
       const editor = page
         .getByRole('dialog')
@@ -637,13 +633,11 @@ test.describe('Dashboard Reminders panel — press and hold', () => {
 
       await page.goto('/')
       await expect(panel(page)).toBeVisible()
-      await panel(page).getByText(title).click({ delay: 500 })
-
       // The trash can sits beside Open, and asks nothing first — Trent,
       // 2026-09-21: tasks have no confirmation either, and the Undo toast is
       // "good enough or probably better because it reduces friction".
       const bubble = page.locator(`[data-reminder-popover="${id}"]`)
-      await expect(bubble).toBeVisible()
+      await holdUntil(panel(page).getByText(title), () => expect(bubble).toBeVisible())
       const deleted = page.waitForResponse(
         (r) => r.url().includes('/api/tasks/bulk/delete') && r.request().method() === 'POST',
       )
@@ -883,8 +877,9 @@ test.describe('Dashboard Reminders panel — press and hold', () => {
 
       // A hold opens the read-only bubble and does NOT consider: the click the
       // release leaves behind is swallowed.
-      await row('Hold-the-text probe').getByText('Hold-the-text probe').click({ delay: 500 })
-      await expect(page.locator('[data-reminder-popover]')).toBeVisible()
+      await holdUntil(row('Hold-the-text probe').getByText('Hold-the-text probe'), () =>
+        expect(page.locator('[data-reminder-popover]')).toBeVisible(),
+      )
       await page.keyboard.press('Escape')
       await expect(row('Hold-the-text probe')).toBeVisible()
 

@@ -13,7 +13,7 @@
  * The shared test user, quota reminders on; unique titles, every item trashed
  * in `finally`.
  */
-import { test, expect, uniqueTitle } from './fixtures'
+import { test, expect, holdUntil, uniqueTitle } from './fixtures'
 import type { Locator, Page } from '@playwright/test'
 
 interface Slot {
@@ -142,7 +142,7 @@ test("a quota prompt's bubble: Show in list lands on its chip on the Quotas tab"
 
     // The Quotas tab's own chip bubble (a hold selects the chip there; the
     // bubble is the bar's Details): no Show in list, the chip is right here.
-    await chip.click({ delay: 500 })
+    await holdUntil(chip, () => expect(chip).toHaveAttribute('data-track-chip-selected', ''))
     await page
       .locator('[data-quota-selection-bar]')
       .getByRole('button', { name: 'Details', exact: true })

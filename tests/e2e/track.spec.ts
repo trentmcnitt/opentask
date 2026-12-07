@@ -3,7 +3,7 @@
  * count, bar, +1 and −1 — and reaching the target reads as "met" without
  * closing the task.
  */
-import { test, expect, waitForPreferenceSave, showAllNow } from './fixtures'
+import { test, expect, holdUntil, waitForPreferenceSave, showAllNow } from './fixtures'
 import { request as apiRequest, type Page, type Response, type Route } from '@playwright/test'
 
 /**
@@ -213,9 +213,8 @@ test.describe('Track', () => {
       // A hold opens a popover anchored to the chip — the shape Trent asked
       // for on 2026-09-06 ("still the same concept but not hover"). It reads,
       // it does not edit, and the click trailing the hold is not a tap.
-      await chip.click({ delay: 500 })
       const pop = page.locator('[data-track-popover]')
-      await expect(pop).toBeVisible()
+      await holdUntil(chip, () => expect(pop).toBeVisible())
       await expect(pop).toContainText('Never yet')
       await expect(pop.getByRole('textbox')).toHaveCount(0)
       await expect(chipCount).toHaveAttribute('data-count', '0/2')
@@ -356,8 +355,9 @@ test.describe('Track', () => {
     const chip = panel.locator(`[data-track-chip="${id}"]`)
     await expect(chip).toBeVisible()
 
-    await chip.click({ delay: 500 })
-    await page.locator('[data-track-popover]').getByRole('button', { name: 'Open' }).click()
+    const pop = page.locator('[data-track-popover]')
+    await holdUntil(chip, () => expect(pop).toBeVisible())
+    await pop.getByRole('button', { name: 'Open' }).click()
     const editor = page.getByRole('dialog')
     await expect(editor).toBeVisible()
 
@@ -392,10 +392,13 @@ test.describe('Track', () => {
     // a bare FREQ rrule that does not also say the task is tracked.
     await editor.getByRole('textbox', { name: 'Times per period' }).fill('5')
     await editor.getByRole('button', { name: 'Every day' }).click()
-    await editor.getByRole('button', { name: 'Save' }).click()
-    await page.waitForResponse(
+    // Armed before the click: a PATCH that answers before the listener exists
+    // would leave this wait hanging until the test times out.
+    const saved = page.waitForResponse(
       (r) => r.url().includes(`/api/tasks/${id}`) && r.request().method() === 'PATCH',
     )
+    await editor.getByRole('button', { name: 'Save' }).click()
+    expect((await saved).ok()).toBeTruthy()
 
     await page.reload()
     const after = page.locator(`[data-quota-detail="${id}"]`)
@@ -820,16 +823,24 @@ async function chipOf(page: Page, id: number) {
  * Into a chip's bubble — the trailing click is never a +1. On the dashboard a
  * press and hold opens it; on /quotas the hold SELECTS the chip (2026-10-16,
  * `useQuotaChipSelection`) and the bubble is the selection bar's Details.
+ *
+ * The hold lasts until the bubble (or the selection) shows, so neither may be
+ * showing before it: close a bubble first, or the hold would end at once as a
+ * tap.
  */
 async function holdChipOpen(page: Page, chip: ReturnType<Page['locator']>) {
-  await chip.click({ delay: 500 })
+  const pop = page.locator('[data-track-popover]')
+  await expect(pop, 'a bubble is still open before the hold').toHaveCount(0)
   if (new URL(page.url()).pathname === '/quotas') {
+    await expect(chip).not.toHaveAttribute('data-track-chip-selected')
+    await holdUntil(chip, () => expect(chip).toHaveAttribute('data-track-chip-selected', ''))
     await page
       .locator('[data-quota-selection-bar]')
       .getByRole('button', { name: 'Details', exact: true })
       .click()
+  } else {
+    await holdUntil(chip, () => expect(pop).toBeVisible())
   }
-  const pop = page.locator('[data-track-popover]')
   await expect(pop).toBeVisible()
   return pop
 }
@@ -1176,6 +1187,9 @@ test.describe('Track — moving a daily quota reminder, number by number', () =>
     await expect(
       page.locator('[data-sonner-toast]', { hasText: `(2nd of 2) to ${last.label}` }),
     ).toBeVisible()
+    // A per-number move keeps the bubble open: close it, then hold again.
+    await page.keyboard.press('Escape')
+    await expect(pop).toHaveCount(0)
 
     const again = await holdChipOpen(page, chip)
     await expect(again.locator('[data-prompt-row="1"] [aria-pressed="true"]')).toHaveText(

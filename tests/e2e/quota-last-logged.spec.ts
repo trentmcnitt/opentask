@@ -3,7 +3,7 @@
  * (2026-10-16): the bubble and the editor both say when the last tap that
  * still stands was logged, and say nothing when there is none.
  */
-import { test, expect } from './fixtures'
+import { test, expect, holdUntil } from './fixtures'
 
 const made: number[] = []
 
@@ -25,8 +25,8 @@ test('the bubble and the editor show the record and the last tap', async ({
   await expect(chip).toBeVisible()
 
   // Never logged: the record, and no "Last" line at all.
-  await chip.click({ delay: 500 })
   const pop = page.locator('[data-track-popover]')
+  await holdUntil(chip, () => expect(pop).toBeVisible())
   await expect(pop.locator('[data-quota-record]')).toHaveAttribute('data-quota-record', 'ready')
   await expect(pop.locator('[data-quota-last]')).toHaveCount(0)
   await page.keyboard.press('Escape')
@@ -39,7 +39,7 @@ test('the bubble and the editor show the record and the last tap', async ({
   await chip.click()
   const sent = await logged
   expect(sent.request().postDataJSON()).toMatchObject({ delta: 1, source: 'web' })
-  await chip.click({ delay: 500 })
+  await holdUntil(chip, () => expect(pop).toBeVisible())
   await expect(pop.locator('[data-quota-last]')).toHaveText(/^Last: today \d{1,2}:\d{2}\s?[AP]M$/)
 
   // The editor opens on the same record, at the top.
