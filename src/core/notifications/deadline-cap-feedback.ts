@@ -26,12 +26,13 @@ import { log } from '@/lib/logger'
 import { formatSnoozeTarget } from '@/lib/field-labels'
 import { dayBoundaryForUser } from '@/core/tasks/rollover-time'
 import { APP_URL } from '@/core/notifications/format'
-import { sendPushNotification, isWebPushConfigured } from '@/core/notifications/web-push'
+import { sendPushNotification } from '@/core/notifications/web-push'
 import {
   sendApnsDeadlineCapNotification,
-  isApnsConfigured,
   DEADLINE_CAP_COLLAPSE_ID,
 } from '@/core/notifications/apns'
+import { configuredChannels, sendOnChannels } from '@/core/notifications/channels'
+import { isNotifiableUser } from '@/core/notifications/notifiable-users'
 
 export interface DeadlineCapContent {
   title: string
@@ -59,12 +60,7 @@ interface CapFeedbackUser {
 
 /** Whether this user gets the push. Pure. */
 export function wantsDeadlineCapFeedback(user: CapFeedbackUser | undefined): boolean {
-  return (
-    !!user &&
-    !user.is_demo &&
-    !!user.notifications_enabled &&
-    !!user.sweep_feedback_notifications_enabled
-  )
+  return isNotifiableUser(user) && !!user.sweep_feedback_notifications_enabled
 }
 
 /**
@@ -84,28 +80,29 @@ export async function sendDeadlineCapFeedback(
       )
       .get(userId) as CapFeedbackUser | undefined
     if (!wantsDeadlineCapFeedback(user)) return
-    const webPush = isWebPushConfigured()
-    const apns = isApnsConfigured()
-    if (!webPush && !apns) return
+    const channels = configuredChannels()
+    if (!channels) return
 
     const content = deadlineCapContent(deadlineAt, timezone, dayBoundaryForUser(userId))
     log.info('notifications', `Deadline cap feedback for user ${userId}: ${content.title}`)
-    const sends: Promise<unknown>[] = []
-    if (webPush) {
-      sends.push(
-        sendPushNotification(
-          userId,
-          { ...content, data: { url: `${APP_URL}/` }, tag: DEADLINE_CAP_COLLAPSE_ID, silent: true },
-          { urgency: 'normal' },
-        ),
-      )
-    }
-    if (apns) sends.push(sendApnsDeadlineCapNotification(userId, content))
-    const results = await Promise.allSettled(sends)
-    for (const r of results) {
-      if (r.status === 'rejected')
-        log.error('notifications', 'Deadline cap feedback error:', r.reason)
-    }
+    await sendOnChannels<unknown>(
+      channels,
+      {
+        webPush: () =>
+          sendPushNotification(
+            userId,
+            {
+              ...content,
+              data: { url: `${APP_URL}/` },
+              tag: DEADLINE_CAP_COLLAPSE_ID,
+              silent: true,
+            },
+            { urgency: 'normal' },
+          ),
+        apns: () => sendApnsDeadlineCapNotification(userId, content),
+      },
+      'Deadline cap feedback error:',
+    )
   } catch (err) {
     log.error('notifications', 'Deadline cap feedback error:', err)
   }

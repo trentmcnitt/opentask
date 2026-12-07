@@ -98,6 +98,7 @@ import {
   type HorizonValue,
 } from '@/lib/task-segments'
 import { tasksPanelPath } from '@/lib/tasks-panel-link'
+import { sendOnChannels } from '@/core/notifications/channels'
 
 /** The `nag_sends` key of this nag. */
 export const DEADLINES_NAG_KEY = 'deadlines-page'
@@ -538,30 +539,26 @@ async function sendDeadlinesNag(
   delivery: Delivery,
 ): Promise<DeliveryResult> {
   const content = { ...nagContent, body: nagContent.body + (delivery.suffix ?? '') }
-  const sends: Promise<DeliveryResult>[] = []
-  if (channels.webPush) {
-    sends.push(
-      sendPushNotification(
-        userId,
-        {
-          // No label line on the web (APNs only).
-          title: content.title,
-          body: content.body,
-          data: { url: `${APP_URL}${DEADLINES_PAGE_PATH}` },
-          tag: DEADLINES_NAG_COLLAPSE_ID,
-          silent: true,
-        },
-        { urgency: 'normal' },
-      ),
-    )
-  }
-  if (channels.apns) {
-    sends.push(sendApnsDeadlinesNag(userId, { ...content, passive: delivery.passive }))
-  }
-  const settled = await Promise.allSettled(sends)
-  for (const r of settled) {
-    if (r.status === 'rejected') log.error('notifications', 'Deadlines nag error:', r.reason)
-  }
+  const settled = await sendOnChannels<DeliveryResult | void>(
+    channels,
+    {
+      webPush: () =>
+        sendPushNotification(
+          userId,
+          {
+            // No label line on the web (APNs only).
+            title: content.title,
+            body: content.body,
+            data: { url: `${APP_URL}${DEADLINES_PAGE_PATH}` },
+            tag: DEADLINES_NAG_COLLAPSE_ID,
+            silent: true,
+          },
+          { urgency: 'normal' },
+        ),
+      apns: () => sendApnsDeadlinesNag(userId, { ...content, passive: delivery.passive }),
+    },
+    'Deadlines nag error:',
+  )
   return mergeSettled(settled)
 }
 

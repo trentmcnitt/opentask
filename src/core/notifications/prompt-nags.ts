@@ -112,6 +112,7 @@ import {
   type TickSource,
 } from '@/core/notifications/tick'
 import type { QuotaDayState, QuotaPromptConfig } from '@/types'
+import { sendOnChannels } from '@/core/notifications/channels'
 
 /** The `nag_sends` key prefix: `prompt-<prompt_key>`. */
 export const PROMPT_NAG_KEY_PREFIX = 'prompt-'
@@ -418,25 +419,23 @@ async function sendPromptNag(
   delivery: Delivery,
 ): Promise<DeliveryResult> {
   const body = promptNagBody(nag.slotLabel, nag.countText) + (delivery.suffix ?? '')
-  const sends: Promise<DeliveryResult>[] = []
-  if (channels.webPush) sends.push(sendPromptWebPush(nag, body, delivery))
-  if (channels.apns) {
-    sends.push(
-      sendApnsPromptNag(nag.userId, {
-        taskId: nag.taskId,
-        promptKey: nag.promptKey,
-        title: nag.title,
-        subtitle: nag.label,
-        body,
-        sound: promptSounds(nag.priority),
-        passive: delivery.passive,
-      }),
-    )
-  }
-  const settled = await Promise.allSettled(sends)
-  for (const r of settled) {
-    if (r.status === 'rejected') log.error('notifications', 'Prompt push error:', r.reason)
-  }
+  const settled = await sendOnChannels<DeliveryResult>(
+    channels,
+    {
+      webPush: () => sendPromptWebPush(nag, body, delivery),
+      apns: () =>
+        sendApnsPromptNag(nag.userId, {
+          taskId: nag.taskId,
+          promptKey: nag.promptKey,
+          title: nag.title,
+          subtitle: nag.label,
+          body,
+          sound: promptSounds(nag.priority),
+          passive: delivery.passive,
+        }),
+    },
+    'Prompt push error:',
+  )
   return mergeSettled(settled)
 }
 

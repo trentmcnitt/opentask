@@ -40,3 +40,15 @@ export function notifiableUsers(): NotifiableUser[] {
     .prepare(`SELECT id, timezone FROM users WHERE ${notifiableUserSql()} ORDER BY id`)
     .all() as NotifiableUser[]
 }
+
+// (restates RULE NOTIFIABLE-USERS, home: src/core/notifications/notifiable-users.ts)
+/**
+ * The same rule on a user row already read — the event-driven pushes ("AI
+ * finished", "AI failed", the sweep and deadline-cap feedback), which then
+ * add their own switch. Before CORE-10 each wrote the check out by hand.
+ */
+export function isNotifiableUser<T extends { is_demo: number; notifications_enabled: number }>(
+  user: T | undefined,
+): user is T {
+  return !!user && !user.is_demo && !!user.notifications_enabled
+}

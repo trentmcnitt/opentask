@@ -71,12 +71,13 @@ import { log } from '@/lib/logger'
 import { taskWord } from '@/lib/utils'
 import { formatSnoozeTarget } from '@/lib/field-labels'
 import { APP_URL } from '@/core/notifications/format'
-import { sendPushNotification, isWebPushConfigured } from '@/core/notifications/web-push'
+import { sendPushNotification } from '@/core/notifications/web-push'
 import {
   sendApnsSweepResultNotification,
-  isApnsConfigured,
   SWEEP_RESULT_COLLAPSE_ID,
 } from '@/core/notifications/apns'
+import { configuredChannels, sendOnChannels } from '@/core/notifications/channels'
+import { isNotifiableUser } from '@/core/notifications/notifiable-users'
 
 /** A sweep's result, in the terms of `bulkSnoozeMessage`'s `BulkSnoozeSkips`. */
 export interface SweepCounts {
@@ -206,7 +207,7 @@ export function decideSweepFeedback(
   user: SweepFeedbackUser | undefined,
 ): SweepFeedback | null {
   if (!input.viaBearer || input.notify === false) return null
-  if (!user || user.is_demo || !user.notifications_enabled) return null
+  if (!isNotifiableUser(user)) return null
   if (!user.sweep_feedback_notifications_enabled) return null
 
   const content = sweepFeedbackContent(input.counts, input.until, input.timezone, input.dayStart, {
@@ -239,32 +240,28 @@ export function planSweepFeedback(userId: number, input: SweepFeedbackInput): Sw
  * without awaiting.
  */
 export async function sendSweepFeedback(userId: number, feedback: SweepFeedback): Promise<void> {
-  const webPush = isWebPushConfigured()
-  const apns = isApnsConfigured()
-  if (!webPush && !apns) return
+  const channels = configuredChannels()
+  if (!channels) return
 
   log.info('notifications', `Sweep feedback for user ${userId}: ${feedback.body}`)
 
-  const sends: Promise<unknown>[] = []
-  if (webPush) {
-    sends.push(
-      sendPushNotification(
-        userId,
-        {
-          title: feedback.title,
-          body: feedback.body,
-          data: { url: `${APP_URL}/` },
-          tag: SWEEP_RESULT_COLLAPSE_ID,
-          silent: true,
-        },
-        { urgency: 'normal' },
-      ),
-    )
-  }
-  if (apns) sends.push(sendApnsSweepResultNotification(userId, feedback))
-
-  const results = await Promise.allSettled(sends)
-  for (const r of results) {
-    if (r.status === 'rejected') log.error('notifications', 'Sweep feedback error:', r.reason)
-  }
+  await sendOnChannels<unknown>(
+    channels,
+    {
+      webPush: () =>
+        sendPushNotification(
+          userId,
+          {
+            title: feedback.title,
+            body: feedback.body,
+            data: { url: `${APP_URL}/` },
+            tag: SWEEP_RESULT_COLLAPSE_ID,
+            silent: true,
+          },
+          { urgency: 'normal' },
+        ),
+      apns: () => sendApnsSweepResultNotification(userId, feedback),
+    },
+    'Sweep feedback error:',
+  )
 }
