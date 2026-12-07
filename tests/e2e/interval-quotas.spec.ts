@@ -7,7 +7,7 @@
  * shared clock), and its chip says when its period ends — the server's
  * `period_label`, "by Oct 24".
  */
-import { test, expect, uniqueTitle } from './fixtures'
+import { test, expect, holdUntil, uniqueTitle } from './fixtures'
 
 const made: number[] = []
 
@@ -64,7 +64,7 @@ test.describe('Interval quotas', () => {
     // The chip's bubble: "0 of 1 by Oct 24 · Every 2 weeks", never "this week",
     // and the record (closed periods, whatever their length) reads as for any quota.
     // On /quotas a hold selects the chip; its bubble is the bar's Details.
-    await chip.click({ delay: 500 })
+    await holdUntil(chip, () => expect(chip).toHaveAttribute('data-track-chip-selected', ''))
     await page
       .locator('[data-quota-selection-bar]')
       .getByRole('button', { name: 'Details', exact: true })

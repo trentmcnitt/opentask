@@ -8,7 +8,7 @@
  * edits the selection together (the quota editor's multi-edit) or trashes it,
  * each with one Undo. The full gesture table is `useQuotaChipSelection`'s.
  */
-import { test, expect, expectCancelOnTopLine } from './fixtures'
+import { test, expect, expectCancelOnTopLine, holdUntil } from './fixtures'
 import type { Locator, Page } from '@playwright/test'
 
 const made: number[] = []
@@ -96,12 +96,10 @@ test.describe('Quotas page — selecting chips', () => {
     const { panel, chips } = await seedThree(page)
     const [a, b, c] = chips
 
-    await a.click({ delay: 500 })
-    await expect(a).toHaveAttribute('data-track-chip-selected', '')
+    await holdUntil(a, () => expect(a).toHaveAttribute('data-track-chip-selected', ''))
     // The hold opens no bubble on this page; the bar's Details does.
     await expect(page.locator('[data-track-popover]')).toHaveCount(0)
-    await c.click({ delay: 500 })
-    await expect(selectedIn(panel)).toHaveCount(3)
+    await holdUntil(c, () => expect(selectedIn(panel)).toHaveCount(3))
     for (const chip of chips) await expect(countOf(chip)).toHaveAttribute('data-count', '0/2')
 
     // Tap toggles one out; the bar's × ends selection mode.
@@ -111,7 +109,7 @@ test.describe('Quotas page — selecting chips', () => {
     await expect(selectedIn(panel)).toHaveCount(0)
 
     // One chip selected: Details is its bubble.
-    await b.click({ delay: 500 })
+    await holdUntil(b, () => expect(b).toHaveAttribute('data-track-chip-selected', ''))
     await page
       .locator('[data-quota-selection-bar]')
       .getByRole('button', { name: 'Details', exact: true })

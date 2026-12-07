@@ -9,7 +9,7 @@
  * The shared test user, quota reminders on; unique titles, every item trashed
  * in `finally`.
  */
-import { test, expect, uniqueTitle } from './fixtures'
+import { test, expect, holdUntil, uniqueTitle } from './fixtures'
 import type { Locator, Page } from '@playwright/test'
 
 interface Slot {
@@ -200,7 +200,7 @@ test("the Quotas tab's chip bubble: rename, and clearing the note removes it", a
     await page.goto(`/quotas?quota=${id}`)
     const chip = page.locator(`[data-track-chip="${id}"]`)
     await expect(chip).toBeVisible()
-    await chip.click({ delay: 500 })
+    await holdUntil(chip, () => expect(chip).toHaveAttribute('data-track-chip-selected', ''))
     await page
       .locator('[data-quota-selection-bar]')
       .getByRole('button', { name: 'Details', exact: true })
