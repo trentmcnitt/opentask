@@ -147,6 +147,13 @@ function seedTasks(db: Database.Database, today: DateTime): void {
     rrule: 'FREQ=WEEKLY',
     anchor_time: '09:00',
   })
+  // A daily repeat whose rule still carries COUNT (`liftRuleEnds` lifts it
+  // into repeat_count; validation refused COUNT until 2026-10-22).
+  task(7, 'Take the antibiotics', {
+    due_at: iso(at9.plus({ days: 1 })),
+    rrule: 'FREQ=DAILY;COUNT=2',
+    anchor_time: '09:00',
+  })
   insertRow(db, 'completions', {
     task_id: 3,
     user_id: USER_A,
