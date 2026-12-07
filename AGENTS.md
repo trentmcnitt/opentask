@@ -164,6 +164,7 @@ npm run test:upgrade     # Upgrade test: this code on databases older releases m
 npm run test:e2e         # Playwright E2E tests (headless)
 npm run test:e2e:ui      # Playwright with UI
 npm run test:perf        # Dashboard load-time measurement, by hand (not in CI; tests/perf/)
+npm run test:visual      # Visual-parity harness for refactor PRs, by hand (not in CI): baseline on the base commit with -- --update-snapshots, then compare on the branch (tests/visual/parity.spec.ts)
 npm run test:quality     # AI prompt quality tests (Layer 1 — see below for setup)
 npm run test:quality:retry  # Re-run failed scenarios from last quality run
 npm run test:quality:run # Run specific scenarios: npm run test:quality:run -- <id> [id ...]

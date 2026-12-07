@@ -18,6 +18,7 @@
     "test:upgrade": "vitest run --config vitest.upgrade.config.ts",
     "test:e2e": "playwright test",
     "test:perf": "playwright test --config playwright.perf.config.ts",
+    "test:visual": "playwright test --config playwright.visual.config.ts",
     "test:e2e:ui": "playwright test --ui",
     "test:quality": "vitest run --config vitest.quality.config.ts",
     "test:quality:retry": "./scripts/quality-retry.sh",
