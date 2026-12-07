@@ -770,6 +770,31 @@ describe('the enrichment write', () => {
     expect(after.labels).not.toContain('ai-to-process')
   })
 
+  // GAP-8 (2026-12-07): the race drops EVERY date field, the deadline and the
+  // horizon too (`withoutDateFields`), not only the target and the deck day.
+  test('race: the date moves under the model → its deadline and horizon are dropped too', async () => {
+    const task = titleOnly('renew the passport by friday, weeks')
+    mockEnrichmentQuery.mockImplementationOnce(async () => {
+      getDb()
+        .prepare('UPDATE tasks SET due_at = ? WHERE id = ?')
+        .run('2026-10-22T20:00:00.000Z', task.id)
+      return modelAnswer({
+        title: 'Renew the passport',
+        due_at: '2026-10-24',
+        deadline_at: '2026-10-23T17:00:00',
+        horizon: 'weeks',
+        priority: 2,
+      })
+    })
+    await enrichSingleTask(task.id, TEST_USER_ID)
+    const after = getTaskById(task.id)!
+    expect(after.title).toBe('Renew the passport')
+    expect(after.priority).toBe(2)
+    expect(after.due_at).toBe('2026-10-22T20:00:00.000Z')
+    expect(after.deadline_at).toBeNull()
+    expect(after.horizon).toBeNull()
+  })
+
   test('a deck day that ended while the model ran is decked for today, never the past', () => {
     const task = titleOnly('do it Tuesday')
     const out = deckOrTarget(
