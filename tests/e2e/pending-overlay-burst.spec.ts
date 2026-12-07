@@ -20,9 +20,9 @@
  *
  * When to stop recording is decided by counting, not by a timer
  * (`SlowNetwork.settled`): once nothing routed is still out and a refresh
- * requested after the last write answered has been drawn, no payload on its
- * way can still list a tapped row. (A fixed 1.5 s pause stood here before; on
- * a loaded runner a slow answer could land after it, unrecorded.)
+ * requested after the last write answered has been delivered, no payload on
+ * its way can still list a tapped row. (A fixed 1.5 s pause stood here
+ * before: about 15 s a suite, with no account of what had landed.)
  *
  * Its own user (`queue@opentask.local`, as deadlines-teal): the switch on.
  * Unique titles; every task trashed in `finally`.
@@ -133,15 +133,18 @@ const later = (ms: number) => new Promise((r) => setTimeout(r, ms))
  * `settled()` is the end of the burst, decided by counting: no routed request
  * is still out, and a refresh the page asked for after the last write was
  * answered has been delivered. Every payload that could still list a tapped
- * row was asked for before that write answered, so by then each has landed.
- * Two animation frames more let the page draw the last one, so the frame
- * recorder has seen whatever it did.
+ * row was asked for before that write answered, so by then each has been
+ * delivered to the page. It also refuses to settle if no write ever went
+ * through a `write` route: a route that matches nothing the page sends (the
+ * reminders half routed `bulk/complete` while the circle posts `/:id/done`)
+ * would leave the race unexercised and the burst trivially "settled".
  */
 class SlowNetwork {
   private seq = 0
   private out = 0
   private lastWriteAnswered = 0
   private freshRefreshDelivered = false
+  private writesSeen = 0
 
   constructor(private readonly page: Page) {}
 
@@ -153,6 +156,7 @@ class SlowNetwork {
     await this.page.route(pattern, async (route: Route) => {
       const askedAt = ++this.seq
       this.out++
+      if (kind === 'write') this.writesSeen++
       try {
         const response = await route.fetch()
         await later(delayMs)
@@ -174,17 +178,12 @@ class SlowNetwork {
   }
 
   async settled() {
+    expect(this.writesSeen, 'no write went through a slowed write route').toBeGreaterThan(0)
     await expect
       .poll(() => this.out === 0 && this.freshRefreshDelivered, {
         message: 'every routed request answered, and a refresh after the last write delivered',
       })
       .toBe(true)
-    await this.page.evaluate(
-      () =>
-        new Promise<void>((resolve) =>
-          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-        ),
-    )
   }
 }
 
@@ -341,7 +340,9 @@ for (const gap of [120, 650]) {
       }
       const network = new SlowNetwork(page)
       await network.route(/\/api\/reminders(\?|$)/, 300, 'refresh')
-      await network.route('**/api/tasks/bulk/complete', 600, 'write')
+      // The circle's write: `POST /api/tasks/:id/done` (`completionRequest`,
+      // src/lib/prompt-intents.ts), one reminder per tap.
+      await network.route(/\/api\/tasks\/\d+\/done$/, 600, 'write')
       await page.goto('/reminders')
       const circle = () =>
         page.getByRole('button', { name: /^Mark ".*CB reminder.*" as considered$/ })
