@@ -1,34 +1,53 @@
 import { test, expect, showAllNow, uniqueTitle } from './fixtures'
 
 test.describe('Swipe gestures', () => {
-  test('right swipe past threshold triggers done action', async ({ authenticatedPage: page }) => {
-    // Seeded tasks due later sit behind their projects' folds in Now (the
-    // dashboard's default view): lift them.
-    await showAllNow(page)
-    // Use "Weekly standup" — a recurring task (won't disappear on done)
-    await expect(page.getByText('Weekly standup')).toBeVisible({ timeout: 5000 })
-
-    // Get the task link bounding box for swipe coordinates
-    const taskLink = page.getByRole('link', { name: 'Weekly standup' })
-    const box = await taskLink.boundingBox()
-
-    if (box) {
-      const startX = box.x + 10
-      const startY = box.y + box.height / 2
-      const endX = box.x + 250 // swipe right ~250px
-
-      await page.mouse.move(startX, startY)
+  /**
+   * A right swipe past 0.4 of the row's width is Done (`SwipeableRow`'s
+   * `onSwipeRight`, the dashboard's `onDone`). Its own one-off task, so the
+   * check is the server's: done, not "a seeded row is still there" (the
+   * gesture used to sit in an `if (box)` and assert nothing it did).
+   */
+  test('a right swipe past 0.4 of the row completes the task', async ({
+    authenticatedPage: page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    const res = await page.request.post('/api/tasks', {
+      data: {
+        title: uniqueTitle('Swipe done'),
+        due_at: new Date(Date.now() - 3600_000).toISOString(),
+      },
+    })
+    const id = (await res.json()).data.id as number
+    try {
+      await page.reload()
+      await showAllNow(page)
+      const row = page.locator(`#task-row-${id}`)
+      await expect(row).toBeVisible()
+      const box = (await row.boundingBox())!
+      const y = box.y + box.height / 2
+      // From the row's middle (as the left-swipe test below), not its title:
+      // a press on the title link starts the browser's own link drag, and the
+      // row never sees the moves.
+      const x0 = box.x + box.width * 0.5
+      expect(
+        await page.evaluate(
+          ([x, yy]) => !document.elementFromPoint(x, yy)?.closest('a, button'),
+          [x0, y],
+        ),
+      ).toBe(true)
+      // Past the threshold (0.4) and short of the clamp (0.5).
+      const distance = box.width * 0.46
+      await page.mouse.move(x0, y)
       await page.mouse.down()
-      for (let x = startX; x <= endX; x += 15) {
-        await page.mouse.move(x, startY)
-        await page.waitForTimeout(10)
-      }
+      for (let step = 1; step <= 40; step++) await page.mouse.move(x0 + (distance * step) / 40, y)
       await page.mouse.up()
+      await expect
+        .poll(async () => (await (await page.request.get(`/api/tasks/${id}`)).json()).data.done)
+        .toBe(true)
+      await expect(row).toHaveCount(0)
+    } finally {
+      await page.request.post('/api/tasks/bulk/delete', { data: { ids: [id] } })
     }
-
-    // Swipe gestures may not trigger reliably in headless Chrome
-    // The task should still be visible (recurring = advances, not removed)
-    await expect(page.getByText('Weekly standup')).toBeVisible()
   })
 
   test('left swipe on overdue task triggers snooze action', async ({ authenticatedPage: page }) => {

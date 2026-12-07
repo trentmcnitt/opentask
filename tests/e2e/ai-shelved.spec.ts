@@ -44,6 +44,21 @@ function watchShelvedRequests(page: Page): string[] {
   return seen
 }
 
+/**
+ * The reported preferences are APPLIED, not just fetched: the ☰ menu's AI
+ * Status shows only with `ai_available` (Header), and the shelve flag comes
+ * in the same read. Until then the dashboard runs as if AI were off, so "no
+ * shelved request" read before this proved nothing: neither the What's Next
+ * fetch (an effect gated on the flags) nor the Quick Take path (chosen from
+ * them at Enter) could have run yet.
+ */
+async function prefsApplied(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Menu' }).click()
+  await expect(page.getByRole('menuitem', { name: 'AI Status' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menuitem', { name: 'AI Status' })).toHaveCount(0)
+}
+
 const SHELVED_ROWS = ['Quick Take', "What's Next", 'Insights']
 
 test.describe('Shelved AI features (the default)', () => {
@@ -64,6 +79,9 @@ test.describe('Shelved AI features (the default)', () => {
     await expect(page.getByRole('button', { name: 'AI settings' })).toHaveCount(0)
     await expect(page.getByRole('button', { name: /What's Next/ })).toHaveCount(0)
     await expect(page.getByRole('button', { name: /^Insights/ })).toHaveCount(0)
+    // With the flags applied and the rows in, What's Next's fetch would have
+    // gone (the unshelved control below sees it at this point).
+    await prefsApplied(page)
     expect(seen).toEqual([])
   })
 
@@ -73,6 +91,9 @@ test.describe('Shelved AI features (the default)', () => {
     await reportPrefs(page)
     const seen = watchShelvedRequests(page)
     await gotoWithPrefs(page, '/')
+    // Before the add: the path is chosen from the applied flags at Enter.
+    await page.waitForSelector('[id^="task-row-"], .text-4xl', { timeout: 10_000 })
+    await prefsApplied(page)
     const title = `E2E shelved quick add ${Date.now()}`
     const input = page.getByRole('textbox', { name: 'Quick add task' })
     await input.fill(title)
@@ -115,6 +136,33 @@ test.describe('Unshelved control (ai_unshelved: true reported)', () => {
     await expect(page.getByText('Enrichment', { exact: true })).toBeVisible()
     for (const row of SHELVED_ROWS) {
       await expect(page.getByText(row, { exact: true })).toBeVisible()
+    }
+  })
+
+  // The same steps as the shelved tests' "none of their requests", with the
+  // flag reported on: the watch sees the requests at the very points those
+  // tests read it. Their empty list is then a real answer.
+  test("the dashboard's What's Next fetch and a quick add's Quick Take are seen", async ({
+    authenticatedPage: page,
+  }) => {
+    await reportPrefs(page, { unshelved: true })
+    const seen = watchShelvedRequests(page)
+    await gotoWithPrefs(page, '/')
+    await page.waitForSelector('[id^="task-row-"], .text-4xl', { timeout: 10_000 })
+    await prefsApplied(page)
+    expect(seen.some((u) => u.includes('/api/ai/whats-next'))).toBe(true)
+
+    const title = `E2E unshelved quick add ${Date.now()}`
+    const input = page.getByRole('textbox', { name: 'Quick add task' })
+    await input.fill(title)
+    const created = waitForTaskCreate(page)
+    await input.press('Enter')
+    const id = (await (await created).json()).data.id as number
+    try {
+      await expect(page.locator('[data-just-added-card]').getByText(title)).toBeVisible()
+      expect(seen.some((u) => u.includes('/api/ai/quick-take'))).toBe(true)
+    } finally {
+      await page.request.delete(`/api/tasks/${id}`)
     }
   })
 })

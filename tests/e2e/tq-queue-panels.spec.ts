@@ -106,10 +106,21 @@ async function strip(
 
 // The queue's two panels are ONE "Pulled" segment on the web since 2026-10-29
 // (`mergePulled`), drawn as `queue_today`; its rows say which panel they came
-// from (`data-pulled`). A panel here is that one section.
-const panel = (page: Page, _kind: 'queue_today' | 'queue_previous') =>
+// from (`data-pulled`: `today` or `earlier`), under each panel's heading
+// (`data-pulled-section`). The heading is a sibling of its rows, not their
+// container, so a panel here is its ROWS: `panel(page, kind)` is the rows
+// that came from `kind`, `inPanel` one of them. The segment itself (its
+// label, its buttons) is `pulledSegment`. Until 2026-12-07 `panel` ignored
+// its kind, so "earlier" and "today" were the same locator.
+const PULLED = { queue_today: 'today', queue_previous: 'earlier' } as const
+type PanelKind = keyof typeof PULLED
+const pulledSegment = (page: Page) =>
   page.locator('[data-task-segments]').locator('[data-task-segment="queue_today"]')
+const panel = (page: Page, kind: PanelKind) =>
+  pulledSegment(page).locator(`[data-segment-task][data-pulled="${PULLED[kind]}"]`)
 const row = (scope: Page | Locator, id: number) => scope.locator(`[data-segment-task="${id}"]`)
+const inPanel = (page: Page, kind: PanelKind, id: number) =>
+  panel(page, kind).and(page.locator(`[data-segment-task="${id}"]`))
 
 /**
  * A task-segment row's details (2026-10-20, the pencil gone): right-click the
@@ -179,21 +190,20 @@ test('both panels after a test rollover, first, with the Try Tomorrow mark', asy
     )
 
     await page.goto('/reminders')
-    const today = panel(page, 'queue_today')
-    const earlier = panel(page, 'queue_previous')
-    await expect(today).toBeVisible()
+    const pulled = pulledSegment(page)
+    await expect(pulled).toBeVisible()
     // ONE "Pulled" segment (2026-10-29): its TODAY and EARLIER sections.
-    await expect(today).toHaveAttribute('aria-label', 'Pulled')
-    await expect(today.getByText('Pulled', { exact: true })).toBeVisible()
+    await expect(pulled).toHaveAttribute('aria-label', 'Pulled')
+    await expect(pulled.getByText('Pulled', { exact: true })).toBeVisible()
     await expect
       .poll(() =>
-        today
+        pulled
           .locator('[data-pulled-section]')
           .evaluateAll((els) => els.map((e) => e.getAttribute('data-pulled-section'))),
       )
       .toEqual(['today', 'earlier'])
-    await expect(today.getByText('Stripped today')).toHaveCount(0)
-    await expect(earlier.getByText('Previously targeted')).toHaveCount(0)
+    await expect(pulled.getByText('Stripped today')).toHaveCount(0)
+    await expect(pulled.getByText('Previously targeted')).toHaveCount(0)
     // In the fixed order — after the deadlines page and Heads up, before the
     // horizons (this order since 2026-10-29) — with only the segments that
     // have rows drawn (an empty one is hidden since 2026-10-30).
@@ -206,24 +216,27 @@ test('both panels after a test rollover, first, with the Try Tomorrow mark', asy
 
     // Priority first: the Medium strip above the Try Tomorrow row, which
     // carries the left-edge mark and is not lifted to the top.
-    const todayIds = await today
-      .locator('[data-segment-task][data-pulled="today"]')
-      .evaluateAll((els) => els.map((e) => Number(e.getAttribute('data-segment-task'))))
+    const todayIds = await panel(page, 'queue_today').evaluateAll((els) =>
+      els.map((e) => Number(e.getAttribute('data-segment-task'))),
+    )
     expect(todayIds).toEqual([fresh, tryTomorrow])
-    await expect(row(today, tryTomorrow).locator('[data-try-tomorrow]')).toBeVisible()
-    await expect(row(today, fresh).locator('[data-try-tomorrow]')).toHaveCount(0)
-    await expect(row(earlier, old)).toBeVisible()
-    await expect(row(earlier, weekly)).toBeVisible()
-    // The waiting weekly task names its schedule.
-    await expect(row(earlier, weekly)).toContainText(/weekly|every/i)
+    await expect(
+      inPanel(page, 'queue_today', tryTomorrow).locator('[data-try-tomorrow]'),
+    ).toBeVisible()
+    await expect(inPanel(page, 'queue_today', fresh).locator('[data-try-tomorrow]')).toHaveCount(0)
+    await expect(inPanel(page, 'queue_previous', old)).toBeVisible()
+    await expect(inPanel(page, 'queue_previous', weekly)).toBeVisible()
+    // The waiting weekly task names its schedule, on its target chip (the
+    // row as a whole matched on the title, "TQ weekly …").
+    await expect(
+      inPanel(page, 'queue_previous', weekly).locator('[data-target-chip]'),
+    ).toContainText(/weekly|every/i)
     // No badges on any queue row (designer ruling): no attempts, though the
     // waiting weekly task has a target and attempts behind it, and no age.
     expect((await stateOf(page, weekly)).attempts as number).toBeGreaterThan(0)
     expect((await stateOf(page, old)).age_label).not.toBeNull()
-    for (const p of [today, earlier]) {
-      await expect(p.locator('[data-attempts]')).toHaveCount(0)
-      await expect(p.locator('[data-age-label]')).toHaveCount(0)
-    }
+    await expect(pulled.locator('[data-attempts]')).toHaveCount(0)
+    await expect(pulled.locator('[data-age-label]')).toHaveCount(0)
 
     // The dashboard's right panel opens on the queue too.
     await page.goto('/')
@@ -266,7 +279,7 @@ test('a waiting repeating row and its details show the occurrence, not the moved
     expect(target > occurrence).toBe(true)
 
     await page.goto('/reminders')
-    const r = row(panel(page, 'queue_today'), weekly)
+    const r = inPanel(page, 'queue_today', weekly)
     const chip = r.locator('[data-target-chip]')
     await expect(chip).toContainText(occurrence.toFormat('LLL d'))
     await expect(chip).not.toContainText(target.toFormat('LLL d'))
@@ -325,12 +338,11 @@ test('row tap and circle consider: a one-off leaves the queue, ticked in its hor
     await strip(page, { today: [tapped, circled] })
 
     await page.goto('/reminders')
-    const today = panel(page, 'queue_today')
     // A tap on the row's title considers it.
-    await row(today, tapped)
+    await inPanel(page, 'queue_today', tapped)
       .getByText(/TQ tap/)
       .click()
-    await expect(row(today, tapped)).toHaveCount(0)
+    await expect(row(pulledSegment(page), tapped)).toHaveCount(0)
     await expect.poll(async () => (await stateOf(page, tapped)).queued_at).toBeNull()
     const after = await stateOf(page, tapped)
     expect(after.last_considered_at).not.toBeNull()
@@ -364,15 +376,14 @@ test('Today retargets out of the queue; the checkbox is done', async ({ page }) 
     await strip(page, { today: [targeted, done] })
 
     await page.goto('/reminders')
-    const today = panel(page, 'queue_today')
-    await row(today, targeted)
+    await inPanel(page, 'queue_today', targeted)
       .getByRole('button', { name: /^Target .* today/ })
       .click()
-    await expect(row(today, targeted)).toHaveCount(0)
+    await expect(row(pulledSegment(page), targeted)).toHaveCount(0)
     await expect.poll(async () => (await stateOf(page, targeted)).target_at).not.toBeNull()
     expect((await stateOf(page, targeted)).queued_at).toBeNull()
 
-    await row(today, done)
+    await inPanel(page, 'queue_today', done)
       .getByRole('button', { name: /^Done:/ })
       .click()
     await expect(row(page, done)).toHaveCount(0)
@@ -445,11 +456,11 @@ test('Considered all on a queue panel, then Undo', async ({ page }) => {
     await strip(page, { earlier: [a, b] })
 
     await page.goto('/reminders')
-    const earlier = panel(page, 'queue_previous')
-    await expect(row(earlier, a)).toBeVisible()
+    const pulled = pulledSegment(page)
+    await expect(inPanel(page, 'queue_previous', a)).toBeVisible()
     // No "Not today, all" on a queue panel.
-    await expect(earlier.getByRole('button', { name: /^Not today: all/ })).toHaveCount(0)
-    await earlier
+    await expect(pulled.getByRole('button', { name: /^Not today: all/ })).toHaveCount(0)
+    await pulled
       .getByRole('button', {
         name: /^Consider all \d+ in Pulled$/,
       })
@@ -462,8 +473,8 @@ test('Considered all on a queue panel, then Undo', async ({ page }) => {
     await expect.poll(async () => (await stateOf(page, a)).queued_at).toBeNull()
 
     await toastUndo(page).first().click()
-    await expect(row(earlier, a)).toBeVisible()
-    await expect(row(earlier, b)).toBeVisible()
+    await expect(inPanel(page, 'queue_previous', a)).toBeVisible()
+    await expect(inPanel(page, 'queue_previous', b)).toBeVisible()
     expect((await stateOf(page, a)).queued_at).not.toBeNull()
   } finally {
     await trash(page, ids)
@@ -599,9 +610,9 @@ test('row polish: On deck lines up the column, the dot follows the project, ever
     }
 
     await page.goto('/reminders')
-    const today = panel(page, 'queue_today')
-    await check(today)
-    await expect(today.locator('[data-segment-consider-all]')).toHaveCSS('cursor', 'pointer')
+    const pulled = pulledSegment(page)
+    await check(pulled)
+    await expect(pulled.locator('[data-segment-consider-all]')).toHaveCSS('cursor', 'pointer')
 
     // The dashboard's right panel: the same rows, and its pager header.
     await page.setViewportSize({ width: 1600, height: 900 })
