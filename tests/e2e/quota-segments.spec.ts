@@ -12,7 +12,7 @@
  * and every quota made here is trashed afterwards.
  */
 
-import { test, expect } from './fixtures'
+import { test, expect, uniqueTitle } from './fixtures'
 import type { Locator, Page } from '@playwright/test'
 
 const created: number[] = []
@@ -56,11 +56,13 @@ test.describe('Quota segments', () => {
   test('a waiting prompt row shows empty segments with the period word', async ({
     authenticatedPage: page,
   }) => {
-    await makeQuota(page, 'E2E seg weekly empty', 'FREQ=WEEKLY', 3)
-    await makeQuota(page, 'E2E seg daily one', 'FREQ=DAILY', 1)
+    const tE2eSegWeeklyEmpty = uniqueTitle('E2E seg weekly empty')
+    const tE2eSegDailyOne = uniqueTitle('E2E seg daily one')
+    await makeQuota(page, tE2eSegWeeklyEmpty, 'FREQ=WEEKLY', 3)
+    await makeQuota(page, tE2eSegDailyOne, 'FREQ=DAILY', 1)
     await page.goto('/reminders')
 
-    const empty = countIn(page.locator('li[data-prompt-key]', { hasText: 'E2E seg weekly empty' }))
+    const empty = countIn(page.locator('li[data-prompt-key]', { hasText: tE2eSegWeeklyEmpty }))
     await expectSegments(empty, ['empty', 'empty', 'empty'])
     await expect(empty).toHaveAttribute('aria-label', '0 of 3 this week')
     await expect(empty).toHaveAttribute('role', 'img')
@@ -68,7 +70,7 @@ test.describe('Quota segments', () => {
     await expect(empty).toHaveText('week')
 
     // A 1x quota is one segment; a daily one says "today".
-    const daily = countIn(page.locator('li[data-prompt-key]', { hasText: 'E2E seg daily one' }))
+    const daily = countIn(page.locator('li[data-prompt-key]', { hasText: tE2eSegDailyOne }))
     await expectSegments(daily, ['empty'])
     await expect(daily).toHaveAttribute('aria-label', '0 of 1 today')
     await expect(daily).toHaveText('today')
@@ -121,9 +123,10 @@ test.describe('Quota segments', () => {
   })
 
   test('more than six falls back to "0/7 week" text', async ({ authenticatedPage: page }) => {
-    await makeQuota(page, 'E2E seg seven', 'FREQ=WEEKLY', 7)
+    const tE2eSegSeven = uniqueTitle('E2E seg seven')
+    await makeQuota(page, tE2eSegSeven, 'FREQ=WEEKLY', 7)
     await page.goto('/reminders')
-    const group = countIn(page.locator('li[data-prompt-key]', { hasText: 'E2E seg seven' }))
+    const group = countIn(page.locator('li[data-prompt-key]', { hasText: tE2eSegSeven }))
     await expect(group).toHaveAttribute('data-count-form', 'text')
     await expect(group).toHaveText('0/7 week')
     await expect(group.locator('[data-seg]')).toHaveCount(0)
@@ -133,7 +136,8 @@ test.describe('Quota segments', () => {
   test('a Track chip shows segments without a word, and no progress fill', async ({
     authenticatedPage: page,
   }) => {
-    const id = await makeQuota(page, 'E2E seg chip', 'FREQ=WEEKLY', 3, 1)
+    const tE2eSegChip = uniqueTitle('E2E seg chip')
+    const id = await makeQuota(page, tE2eSegChip, 'FREQ=WEEKLY', 3, 1)
     await page.goto('/')
     const panel = page.getByRole('region', { name: 'Quotas' })
     await expect(panel).toBeVisible()

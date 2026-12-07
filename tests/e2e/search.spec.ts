@@ -1,4 +1,4 @@
-import { test, expect, showAllNow } from './fixtures'
+import { test, expect, showAllNow, uniqueTitle, waitForTaskCreate } from './fixtures'
 
 test.describe('Search', () => {
   test('search filters task list, clear restores it', async ({ authenticatedPage: page }) => {
@@ -46,28 +46,39 @@ test.describe('Search', () => {
     authenticatedPage: page,
   }) => {
     // Create the subject rather than borrowing a seeded task: this test
-    // completes it, and every spec here shares one database.
-    const title = `Zarquon search subject ${Date.now()}`
-    const quickAdd = page.getByRole('textbox', { name: 'Quick add task' })
-    await expect(quickAdd).toBeVisible({ timeout: 5000 })
-    await quickAdd.fill(title)
-    await quickAdd.press('Enter')
-    // It landed (the Just added card names it). Its real row may sit past its
-    // project group's "Show all" cap in All; the search below brings it up.
-    await expect(page.locator('[data-just-added-card]').getByText(title)).toBeVisible({
-      timeout: 5000,
-    })
+    // completes it, and every spec here shares one database. The search word
+    // is unique too, so a retried attempt never finds the last one's task, and
+    // the task is trashed afterwards whatever happens.
+    const word = uniqueTitle('Zarquon')
+    const title = `${word} search subject`
+    let id: number | null = null
+    try {
+      const quickAdd = page.getByRole('textbox', { name: 'Quick add task' })
+      await expect(quickAdd).toBeVisible({ timeout: 5000 })
+      await quickAdd.fill(title)
+      // Armed before the Enter, and the id taken at once, so `finally` can always trash it.
+      const posted = waitForTaskCreate(page)
+      await quickAdd.press('Enter')
+      id = (await (await posted).json()).data.id as number
+      // It landed (the Just added card names it). Its real row may sit past its
+      // project group's "Show all" cap in All; the search below brings it up.
+      await expect(page.locator('[data-just-added-card]').getByText(title)).toBeVisible({
+        timeout: 5000,
+      })
 
-    const searchInput = page.getByRole('textbox', { name: 'Search tasks' })
-    await searchInput.fill('Zarquon')
-    await expect(page.getByText('1 result for “Zarquon”')).toBeVisible({ timeout: 5000 })
+      const searchInput = page.getByRole('textbox', { name: 'Search tasks' })
+      await searchInput.fill(word)
+      await expect(page.getByText(`1 result for “${word}”`)).toBeVisible({ timeout: 5000 })
 
-    await page.getByRole('button', { name: `Mark "${title}" as done` }).click()
+      await page.getByRole('button', { name: `Mark "${title}" as done` }).click()
 
-    // The query is still active — the row and the count both update in place
-    await expect(page.getByText('0 results for “Zarquon”')).toBeVisible({ timeout: 5000 })
-    await expect(page.getByText(title)).toHaveCount(0)
-    await expect(searchInput).toHaveValue('Zarquon')
+      // The query is still active — the row and the count both update in place
+      await expect(page.getByText(`0 results for “${word}”`)).toBeVisible({ timeout: 5000 })
+      await expect(page.getByText(title)).toHaveCount(0)
+      await expect(searchInput).toHaveValue(word)
+    } finally {
+      if (id !== null) await page.request.post('/api/tasks/bulk/delete', { data: { ids: [id] } })
+    }
   })
 
   /**
@@ -81,7 +92,8 @@ test.describe('Search', () => {
     authenticatedPage: page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 })
-    const title = `Blorptastic search subject ${Date.now()}`
+    const word = uniqueTitle('Blorptastic')
+    const title = `${word} search subject`
     const created = await page.request.post('/api/tasks', { data: { title } })
     expect(created.ok()).toBeTruthy()
     const id = (await created.json()).data.id as number
@@ -90,9 +102,9 @@ test.describe('Search', () => {
       await page.reload()
       const searchInput = page.getByRole('textbox', { name: 'Search tasks' })
       await expect(searchInput).toBeVisible({ timeout: 5000 })
-      await searchInput.fill('Blorptastic')
-      const oneResult = page.getByText('1 result for “Blorptastic”')
-      const noResults = page.getByText('0 results for “Blorptastic”')
+      await searchInput.fill(word)
+      const oneResult = page.getByText(`1 result for “${word}”`)
+      const noResults = page.getByText(`0 results for “${word}”`)
       await expect(oneResult).toBeVisible({ timeout: 5000 })
 
       // Both delete paths used to trim the hit set: the single-task one
@@ -121,7 +133,7 @@ test.describe('Search', () => {
         // Back, with the query still active and never re-run.
         await expect(oneResult, `${path.name} undo`).toBeVisible({ timeout: 5000 })
         await expect(page.locator(`#task-row-${id}`)).toBeVisible()
-        await expect(searchInput).toHaveValue('Blorptastic')
+        await expect(searchInput).toHaveValue(word)
       }
     } finally {
       await page.request.delete(`/api/tasks/${id}`)

@@ -8,7 +8,7 @@
  * compact panel itself: default slot, paging, the row cap, and completion.
  * The cap rule it pins: 20 rows wide, 5 narrow, the rest behind "Show more".
  */
-import { test, expect, holdUntil, trashOpenReminders } from './fixtures'
+import { test, expect, holdUntil, trashOpenReminders, uniqueTitle } from './fixtures'
 import type { Page } from '@playwright/test'
 import { DateTime } from 'luxon'
 
@@ -112,6 +112,8 @@ test.describe('Dashboard Reminders panel — wide', () => {
   test('sits above Track in the right column and shows the natural slot by default', async ({
     authenticatedPage: page,
   }) => {
+    const tRemindersPanelProbeQuota = uniqueTitle('Reminders panel probe quota')
+    const tRemindersPanelProbeNatural = uniqueTitle('Reminders panel probe — natural slot')
     const slots = await fetchTimeSlots(page)
     const naturalIndex = naturalSlotIndex(slots)
     const natural = slots[naturalIndex]
@@ -126,7 +128,7 @@ test.describe('Dashboard Reminders panel — wide', () => {
       // and this test would trivially "pass" with no second column at all.
       ids.push(
         await createQuota(page, {
-          title: 'Reminders panel probe quota',
+          title: tRemindersPanelProbeQuota,
           progress_target: 2,
           rrule: 'FREQ=WEEKLY',
           create_label: true,
@@ -134,7 +136,7 @@ test.describe('Dashboard Reminders panel — wide', () => {
       )
       ids.push(
         await createReminder(page, {
-          title: 'Reminders panel probe — natural slot',
+          title: tRemindersPanelProbeNatural,
           due_at: todayAt(Math.floor(naturalStart / 60), naturalStart % 60),
         }),
       )
@@ -162,7 +164,7 @@ test.describe('Dashboard Reminders panel — wide', () => {
       await expect(
         panel(page).getByText(formatSlotTime(natural.start_time), { exact: false }),
       ).toBeVisible()
-      await expect(panel(page).getByText('Reminders panel probe — natural slot')).toBeVisible()
+      await expect(panel(page).getByText(tRemindersPanelProbeNatural)).toBeVisible()
     } finally {
       await deleteTasks(page, ids)
     }
@@ -171,22 +173,22 @@ test.describe('Dashboard Reminders panel — wide', () => {
   test('a reminder with notes wears the Reminders page’s notes mark', async ({
     authenticatedPage: page,
   }) => {
+    const tPanelNotedThought = uniqueTitle('Panel noted thought')
+    const tPanelBareThought = uniqueTitle('Panel bare thought')
     const slots = await fetchTimeSlots(page)
     const natural = slots[naturalSlotIndex(slots)]
     const start = parseHHMM(natural.start_time) + 1
     const due = todayAt(Math.floor(start / 60), start % 60)
     const ids: number[] = []
     try {
-      ids.push(
-        await createReminder(page, { title: 'Panel noted thought', notes: 'Why', due_at: due }),
-      )
-      ids.push(await createReminder(page, { title: 'Panel bare thought', due_at: due }))
+      ids.push(await createReminder(page, { title: tPanelNotedThought, notes: 'Why', due_at: due }))
+      ids.push(await createReminder(page, { title: tPanelBareThought, due_at: due }))
       await page.goto('/')
       await expect(panel(page)).toHaveAttribute('data-reminders-slot', String(natural.id))
       const row = (title: string) => panel(page).locator('li[data-reminder-id]', { hasText: title })
-      await expect(row('Panel noted thought').getByLabel('Has notes')).toBeVisible()
-      await expect(row('Panel bare thought')).toBeVisible()
-      await expect(row('Panel bare thought').locator('[data-has-notes]')).toHaveCount(0)
+      await expect(row(tPanelNotedThought).getByLabel('Has notes')).toBeVisible()
+      await expect(row(tPanelBareThought)).toBeVisible()
+      await expect(row(tPanelBareThought).locator('[data-has-notes]')).toHaveCount(0)
     } finally {
       await deleteTasks(page, ids)
     }
@@ -195,6 +197,7 @@ test.describe('Dashboard Reminders panel — wide', () => {
   test('pages between slots and disables the chevrons at both ends, without wrapping', async ({
     authenticatedPage: page,
   }) => {
+    const tKeepsThePanelAlive = uniqueTitle('Keeps the panel alive')
     const slots = await fetchTimeSlots(page)
     const naturalIndex = naturalSlotIndex(slots)
 
@@ -202,7 +205,7 @@ test.describe('Dashboard Reminders panel — wide', () => {
     try {
       // One reminder anywhere keeps the panel from hiding itself (it hides
       // with nothing to show at all — see `hasAnything`).
-      ids.push(await createReminder(page, { title: 'Keeps the panel alive', due_at: todayAt(7) }))
+      ids.push(await createReminder(page, { title: tKeepsThePanelAlive, due_at: todayAt(7) }))
 
       await page.goto('/')
       await expect(panel(page)).toBeVisible()
@@ -408,16 +411,15 @@ test.describe('Dashboard Reminders panel — Considered all from the header', ()
     const startMinutes = parseHHMM(natural.start_time)
     const at = (offset: number) =>
       todayAt(Math.floor((startMinutes + offset) / 60), (startMinutes + offset) % 60)
+    const sweepTitle = uniqueTitle('Sweep probe reminder')
     const ids: number[] = []
     try {
       for (let i = 0; i < 3; i++) {
-        ids.push(
-          await createReminder(page, { title: `Sweep probe reminder ${i}`, due_at: at(i + 1) }),
-        )
+        ids.push(await createReminder(page, { title: `${sweepTitle} ${i}`, due_at: at(i + 1) }))
       }
       await page.goto('/')
       await expect(panel(page)).toHaveAttribute('data-reminders-slot', String(natural.id))
-      await expect(panel(page).getByText('Sweep probe reminder 0')).toBeVisible()
+      await expect(panel(page).getByText(`${sweepTitle} 0`)).toBeVisible()
       expect(await waiting(page, ids)).toEqual(ids)
 
       // No tap on the header first: the sweep is there while rows wait.
@@ -428,7 +430,7 @@ test.describe('Dashboard Reminders panel — Considered all from the header', ()
       // page's sweep is the one that asks first).
       await expect(page.getByRole('alertdialog')).toHaveCount(0)
       await expect.poll(() => waiting(page, ids)).toEqual([])
-      await expect(panel(page).getByText('Sweep probe reminder 0')).toBeHidden()
+      await expect(panel(page).getByText(`${sweepTitle} 0`)).toBeHidden()
 
       // Undo: all three wait again.
       await page.getByRole('button', { name: 'Undo', exact: true }).first().click()
@@ -665,6 +667,9 @@ test.describe('Dashboard Reminders panel — press and hold', () => {
   test('the slot bar marks done, behind and not-yet slots, and jumps between them', async ({
     authenticatedPage: page,
   }) => {
+    const tSlotBarProbeA = uniqueTitle('Slot bar probe A')
+    const tSlotBarProbeB = uniqueTitle('Slot bar probe B')
+    const tSlotBarProbeCompanion = uniqueTitle('Slot bar probe companion')
     const slots = await fetchTimeSlots(page)
     const naturalIndex = naturalSlotIndex(slots)
     const natural = slots[naturalIndex]
@@ -690,11 +695,11 @@ test.describe('Dashboard Reminders panel — press and hold', () => {
 
     const ids: number[] = []
     try {
-      ids.push(await createReminder(page, { title: 'Slot bar probe A', due_at: at(1) }))
-      ids.push(await createReminder(page, { title: 'Slot bar probe B', due_at: at(2) }))
+      ids.push(await createReminder(page, { title: tSlotBarProbeA, due_at: at(1) }))
+      ids.push(await createReminder(page, { title: tSlotBarProbeB, due_at: at(2) }))
       ids.push(
         await createReminder(page, {
-          title: 'Slot bar probe companion',
+          title: tSlotBarProbeCompanion,
           due_at: todayAt(Math.floor(companionStart / 60), companionStart % 60),
         }),
       )
@@ -762,6 +767,8 @@ test.describe('Dashboard Reminders panel — press and hold', () => {
   test('finishing a past slot moves on to the next unfinished one; paging back to it stays', async ({
     authenticatedPage: page,
   }) => {
+    const tFinishPastProbe = uniqueTitle('Finish-past probe')
+    const tFinishPastProbeNow = uniqueTitle('Finish-past probe (now)')
     // Trent, 2026-09-22: doing early morning's reminders in the evening, the
     // panel should move on once that slot is finished. That needs a slot
     // BEFORE the one the day is in, which does not exist until the second
@@ -784,13 +791,13 @@ test.describe('Dashboard Reminders panel — press and hold', () => {
     try {
       ids.push(
         await createReminder(page, {
-          title: 'Finish-past probe',
+          title: tFinishPastProbe,
           due_at: todayAt(Math.floor(pastAt / 60), pastAt % 60),
         }),
       )
       ids.push(
         await createReminder(page, {
-          title: 'Finish-past probe (now)',
+          title: tFinishPastProbeNow,
           due_at: todayAt(Math.floor(naturalAt / 60), naturalAt % 60),
         }),
       )
@@ -803,7 +810,7 @@ test.describe('Dashboard Reminders panel — press and hold', () => {
       // The past slot's last reminder, considered: the pager moves on to the
       // next slot with something waiting, which here is the current one.
       await panel(page)
-        .getByRole('button', { name: 'Mark "Finish-past probe" as considered' })
+        .getByRole('button', { name: `Mark "${tFinishPastProbe}" as considered` })
         .click()
       await expect(panel(page)).toHaveAttribute('data-reminders-slot', String(natural.id))
 
@@ -821,6 +828,8 @@ test.describe('Dashboard Reminders panel — press and hold', () => {
   test('finishing the current slot goes back to the earliest one still waiting', async ({
     authenticatedPage: page,
   }) => {
+    const tEarliestUndoneProbeEarly = uniqueTitle('Earliest-undone probe (early)')
+    const tEarliestUndoneProbeNow = uniqueTitle('Earliest-undone probe (now)')
     // Trent, 2026-09-23: "Once I finish morning, it should take me
     // automatically back to early morning." Needs a slot before the current
     // one — see the test above for why and how `E2E_TZ` provides it.
@@ -842,13 +851,13 @@ test.describe('Dashboard Reminders panel — press and hold', () => {
     try {
       ids.push(
         await createReminder(page, {
-          title: 'Earliest-undone probe (early)',
+          title: tEarliestUndoneProbeEarly,
           due_at: todayAt(Math.floor(earliestAt / 60), earliestAt % 60),
         }),
       )
       ids.push(
         await createReminder(page, {
-          title: 'Earliest-undone probe (now)',
+          title: tEarliestUndoneProbeNow,
           due_at: todayAt(Math.floor(naturalAt / 60), naturalAt % 60),
         }),
       )
@@ -856,10 +865,10 @@ test.describe('Dashboard Reminders panel — press and hold', () => {
       await page.goto('/')
       await expect(panel(page)).toHaveAttribute('data-reminders-slot', String(natural.id))
       await panel(page)
-        .getByRole('button', { name: 'Mark "Earliest-undone probe (now)" as considered' })
+        .getByRole('button', { name: `Mark "${tEarliestUndoneProbeNow}" as considered` })
         .click()
       await expect(panel(page)).toHaveAttribute('data-reminders-slot', String(earliest.id))
-      await expect(panel(page).getByText('Earliest-undone probe (early)')).toBeVisible()
+      await expect(panel(page).getByText(tEarliestUndoneProbeEarly)).toBeVisible()
     } finally {
       await deleteTasks(page, ids)
     }
@@ -868,6 +877,8 @@ test.describe('Dashboard Reminders panel — press and hold', () => {
   test('tapping a reminder’s text considers it; a hold still only opens its bubble', async ({
     authenticatedPage: page,
   }) => {
+    const tTapTheTextProbe = uniqueTitle('Tap-the-text probe')
+    const tHoldTheTextProbe = uniqueTitle('Hold-the-text probe')
     // Trent, 2026-09-22: "we need to be able to tap the actual text to finish
     // the reminder... It's annoying having to tap the little circle."
     const slots = await fetchTimeSlots(page)
@@ -876,24 +887,24 @@ test.describe('Dashboard Reminders panel — press and hold', () => {
     const due = todayAt(Math.floor(at / 60), at % 60)
     const ids: number[] = []
     try {
-      ids.push(await createReminder(page, { title: 'Tap-the-text probe', due_at: due }))
-      ids.push(await createReminder(page, { title: 'Hold-the-text probe', due_at: due }))
+      ids.push(await createReminder(page, { title: tTapTheTextProbe, due_at: due }))
+      ids.push(await createReminder(page, { title: tHoldTheTextProbe, due_at: due }))
       await page.goto('/')
       const row = (title: string) => panel(page).locator('li[data-reminder-id]', { hasText: title })
-      await expect(row('Tap-the-text probe')).toBeVisible()
+      await expect(row(tTapTheTextProbe)).toBeVisible()
 
       // A hold opens the read-only bubble and does NOT consider: the click the
       // release leaves behind is swallowed.
-      await holdUntil(row('Hold-the-text probe').getByText('Hold-the-text probe'), () =>
+      await holdUntil(row(tHoldTheTextProbe).getByText(tHoldTheTextProbe), () =>
         expect(page.locator('[data-reminder-popover]')).toBeVisible(),
       )
       await page.keyboard.press('Escape')
-      await expect(row('Hold-the-text probe')).toBeVisible()
+      await expect(row(tHoldTheTextProbe)).toBeVisible()
 
       // A plain tap on the words considers it, with the same toast the circle gives.
-      await row('Tap-the-text probe').getByText('Tap-the-text probe').click()
-      await expect(row('Tap-the-text probe')).toHaveCount(0)
-      await expect(page.getByText('Considered \u201cTap-the-text probe\u201d')).toBeVisible()
+      await row(tTapTheTextProbe).getByText(tTapTheTextProbe).click()
+      await expect(row(tTapTheTextProbe)).toHaveCount(0)
+      await expect(page.getByText(`Considered \u201c${tTapTheTextProbe}\u201d`)).toBeVisible()
     } finally {
       await deleteTasks(page, ids)
     }
@@ -1010,6 +1021,8 @@ test.describe('Dashboard Reminders panel — phone', () => {
   test('appears inline above Track, not in a second column', async ({
     authenticatedPage: page,
   }) => {
+    const tPhonePanelProbe = uniqueTitle('Phone panel probe')
+    const tRemindersPhoneProbeQuota = uniqueTitle('Reminders phone probe quota')
     const slots = await fetchTimeSlots(page)
     const natural = slots[naturalSlotIndex(slots)]
     const naturalStart = parseHHMM(natural.start_time) + 1
@@ -1021,13 +1034,13 @@ test.describe('Dashboard Reminders panel — phone', () => {
       // that is not showing would never be found by the text assertion below.
       ids.push(
         await createReminder(page, {
-          title: 'Phone panel probe',
+          title: tPhonePanelProbe,
           due_at: todayAt(Math.floor(naturalStart / 60), naturalStart % 60),
         }),
       )
       ids.push(
         await createQuota(page, {
-          title: 'Reminders phone probe quota',
+          title: tRemindersPhoneProbeQuota,
           progress_target: 2,
           rrule: 'FREQ=WEEKLY',
           create_label: true,
@@ -1049,7 +1062,7 @@ test.describe('Dashboard Reminders panel — phone', () => {
       // Still above Track, same as at `xl`.
       expect(panelBox.y).toBeLessThan(trackToggleBox.y)
 
-      await expect(panel(page).getByText('Phone panel probe')).toBeVisible()
+      await expect(panel(page).getByText(tPhonePanelProbe)).toBeVisible()
     } finally {
       await deleteTasks(page, ids)
     }

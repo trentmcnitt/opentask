@@ -21,7 +21,9 @@ import {
   hideStraySegmentTasks,
   setPreferencesForTest,
   trashOpenReminders,
+  uniqueTitle,
   waitForGetsSettled,
+  waitForTaskCreate,
 } from './fixtures'
 import type { Locator, Page } from '@playwright/test'
 import { DateTime } from 'luxon'
@@ -79,11 +81,22 @@ function inStartedSlot(minutesAgo = 5): string {
   return safe.toUTC().toISO() as string
 }
 
+/**
+ * Every reminder this file makes through `createReminder`, until the test that
+ * made it ends. Each test still trashes its own in `finally`; this is the net
+ * for a test that times out, where `finally` never runs: the `afterEach` below
+ * still does, so the retry starts without the last attempt's rows (the tests
+ * here count a period's rows, and read its first row and its "all clear").
+ */
+const created: number[] = []
+
 async function createReminder(page: Page, body: Record<string, unknown>): Promise<number> {
   const res = await page.request.post('/api/tasks', { data: { is_reminder: true, ...body } })
   expect(res.ok()).toBeTruthy()
   const json = await res.json()
-  return json.data.id as number
+  const id = json.data.id as number
+  created.push(id)
+  return id
 }
 
 /**
@@ -103,8 +116,15 @@ async function openRemindersTitled(page: Page, title: string): Promise<number[]>
 async function deleteTasks(page: Page, ids: number[]): Promise<void> {
   for (const id of ids) {
     await page.request.delete(`/api/tasks/${id}`)
+    const i = created.indexOf(id)
+    if (i !== -1) created.splice(i, 1)
   }
 }
+
+// Only what a test left behind: `deleteTasks` takes what it trashes off the list.
+test.afterEach(async ({ authenticatedPage: page }) => {
+  await deleteTasks(page, created.splice(0))
+})
 
 /**
  * The toast's Undo, as opposed to the top bar's. Both are buttons named
@@ -218,19 +238,23 @@ test.describe('Reminders surface', () => {
   test('groups by time slot, orders by prominence, and stays out of the task list', async ({
     authenticatedPage: page,
   }) => {
+    const tConsiderTheEveningWind = uniqueTitle('Consider the evening wind-down')
+    const tMorningSupplements = uniqueTitle('Morning supplements')
+    const tMorningFocusAfternoonMeetings = uniqueTitle('Morning = Focus, Afternoon = Meetings')
+    const tAThoughtWithNo = uniqueTitle('A thought with no hour')
     const ids = [
       await createReminder(page, {
-        title: 'Consider the evening wind-down',
+        title: tConsiderTheEveningWind,
         due_at: todayAt(20, 30),
       }),
-      await createReminder(page, { title: 'Morning supplements', due_at: todayAt(7), priority: 3 }),
+      await createReminder(page, { title: tMorningSupplements, due_at: todayAt(7), priority: 3 }),
       await createReminder(page, {
-        title: 'Morning = Focus, Afternoon = Meetings',
+        title: tMorningFocusAfternoonMeetings,
         due_at: todayAt(7),
       }),
       // An explicit `rrule: null` is a deliberate no-schedule thought. Omitting
       // it would put the reminder in the default slot (2026-09-28).
-      await createReminder(page, { title: 'A thought with no hour', rrule: null }),
+      await createReminder(page, { title: tAThoughtWithNo, rrule: null }),
     ]
 
     try {
@@ -264,21 +288,21 @@ test.describe('Reminders surface', () => {
       await openAllSlots(page)
       const earlyMorning = page.locator('[data-slot-group="Early morning"]')
       await expect(earlyMorning.locator('li[data-reminder-id]').first()).toContainText(
-        'Morning supplements',
+        tMorningSupplements,
       )
 
       // A reminder row is a circle and a sentence — no snooze affordance, no
       // due chip, nothing that treats it as an obligation.
-      await expect(page.getByRole('button', { name: /defer "Morning supplements"/i })).toHaveCount(
-        0,
-      )
       await expect(
-        page.getByRole('button', { name: 'Mark "Morning supplements" as considered' }),
+        page.getByRole('button', { name: new RegExp(`defer "${tMorningSupplements}"`, 'i') }),
+      ).toHaveCount(0)
+      await expect(
+        page.getByRole('button', { name: `Mark "${tMorningSupplements}" as considered` }),
       ).toBeVisible()
 
       // §7.3: the dashboard is tasks. Reminders live only on their own page.
       await page.goto('/')
-      await expect(page.getByText('Morning supplements')).toHaveCount(0)
+      await expect(page.getByText(tMorningSupplements)).toHaveCount(0)
     } finally {
       await deleteTasks(page, ids)
     }
@@ -287,6 +311,8 @@ test.describe('Reminders surface', () => {
   test('completing an item drops it out, undoes, and never enters the counts', async ({
     authenticatedPage: page,
   }) => {
+    const tBreatheBeforeReplying = uniqueTitle('Breathe before replying')
+    const tStandUpAndStretch = uniqueTitle('Stand up and stretch')
     // The header's count badges are rendered from the same data as the overdue
     // badge, and only after the task list has loaded — so reading them is a
     // settled measurement, not a race against an effect.
@@ -301,8 +327,8 @@ test.describe('Reminders surface', () => {
     // a slot boundary being crossed, between the two calls.
     const dueAt = inStartedSlot()
     const ids = [
-      await createReminder(page, { title: 'Breathe before replying', due_at: dueAt }),
-      await createReminder(page, { title: 'Stand up and stretch', due_at: dueAt }),
+      await createReminder(page, { title: tBreatheBeforeReplying, due_at: dueAt }),
+      await createReminder(page, { title: tStandUpAndStretch, due_at: dueAt }),
     ]
 
     try {
@@ -313,17 +339,17 @@ test.describe('Reminders surface', () => {
       await openReminders(page)
       await openAllSlots(page)
       await expect(
-        page.getByRole('button', { name: 'Mark "Breathe before replying" as considered' }),
+        page.getByRole('button', { name: `Mark "${tBreatheBeforeReplying}" as considered` }),
       ).toBeVisible()
 
       // The slot's counter counts up ("1 of 2"), never down: the slot's size
       // stays put and the considered count climbs, like the bar beside it.
-      const slot = page.locator('[data-slot-group]', { hasText: 'Stand up and stretch' })
+      const slot = page.locator('[data-slot-group]', { hasText: tStandUpAndStretch })
       const counter = slot.locator('span[aria-label*="considered"]')
       await expect(counter).toHaveText('0 of 2')
 
       await page
-        .getByRole('button', { name: 'Mark "Breathe before replying" as considered' })
+        .getByRole('button', { name: `Mark "${tBreatheBeforeReplying}" as considered` })
         .click()
       await expect(counter).toHaveText('1 of 2')
 
@@ -331,30 +357,30 @@ test.describe('Reminders surface', () => {
       // the row element rather than by page text: undo toasts quote the title
       // back, so bare text would match the toast as well as the row.
       const consideredRow = page.locator('li[data-reminder-id]', {
-        hasText: 'Breathe before replying',
+        hasText: tBreatheBeforeReplying,
       })
       await expect(consideredRow).toHaveCount(0)
       await expect(
-        page.locator('li[data-reminder-id]', { hasText: 'Stand up and stretch' }),
+        page.locator('li[data-reminder-id]', { hasText: tStandUpAndStretch }),
       ).toBeVisible()
 
       // Completion is the ordinary complete/undo pipeline, so undo is offered —
       // and the page has to carry that pipeline itself now that it is standalone.
       // The toast names what was considered; a bare "Considered" would also match
       // the slot header's "Considered all".
-      await expect(page.getByText('Considered “Breathe before replying”')).toBeVisible()
+      await expect(page.getByText(`Considered “${tBreatheBeforeReplying}”`)).toBeVisible()
 
       // The considered one sits behind the slot's counter, checked, and its
       // circle puts it back — the direct route when a tap was a slip and the
       // undo stack has moved on.
       await slot.getByRole('button', { name: 'Show 1 considered' }).click()
       await expect(
-        slot.locator('li[data-considered-id]', { hasText: 'Breathe before replying' }),
+        slot.locator('li[data-considered-id]', { hasText: tBreatheBeforeReplying }),
       ).toBeVisible()
-      await slot.getByRole('button', { name: 'Put back "Breathe before replying"' }).click()
+      await slot.getByRole('button', { name: `Put back "${tBreatheBeforeReplying}"` }).click()
       await expect(consideredRow).toBeVisible()
       await expect(counter).toHaveText('0 of 2')
-      await expect(page.getByText('Put back “Breathe before replying”')).toBeVisible()
+      await expect(page.getByText(`Put back “${tBreatheBeforeReplying}”`)).toBeVisible()
       await expect(slot.getByRole('button', { name: /^(Show|Hide) \d+ considered$/ })).toHaveCount(
         0,
       )
@@ -366,9 +392,11 @@ test.describe('Reminders surface', () => {
   test('a tap anywhere on a row considers it, and Undo puts it back', async ({
     authenticatedPage: page,
   }) => {
+    const tAThoughtToTap = uniqueTitle('A thought to tap away')
+    const tAThoughtLeftAlone = uniqueTitle('A thought left alone')
     const ids = [
-      await createReminder(page, { title: 'A thought to tap away', due_at: todayAt(7) }),
-      await createReminder(page, { title: 'A thought left alone', due_at: todayAt(7) }),
+      await createReminder(page, { title: tAThoughtToTap, due_at: todayAt(7) }),
+      await createReminder(page, { title: tAThoughtLeftAlone, due_at: todayAt(7) }),
     ]
 
     try {
@@ -379,16 +407,16 @@ test.describe('Reminders surface', () => {
       // Trent, 2026-09-11: "I should be able to just tap reminders pretty much
       // anywhere to mark them done." The click lands on the title, not the
       // circle, and does what the circle does.
-      await row('A thought to tap away').click()
+      await row(tAThoughtToTap).click()
       await expect(page).toHaveURL(/\/reminders/)
-      await expect(row('A thought to tap away')).toHaveCount(0)
-      await expect(row('A thought left alone')).toBeVisible()
-      await expect(page.getByText('Considered \u201cA thought to tap away\u201d')).toBeVisible()
+      await expect(row(tAThoughtToTap)).toHaveCount(0)
+      await expect(row(tAThoughtLeftAlone)).toBeVisible()
+      await expect(page.getByText(`Considered \u201c${tAThoughtToTap}\u201d`)).toBeVisible()
       // A tap is not a selection: the bar never appears on the way.
       await expect(page.getByRole('button', { name: 'Cancel selection' })).toHaveCount(0)
 
       await toastUndo(page).click()
-      await expect(row('A thought to tap away')).toBeVisible()
+      await expect(row(tAThoughtToTap)).toBeVisible()
     } finally {
       await deleteTasks(page, ids)
     }
@@ -397,10 +425,13 @@ test.describe('Reminders surface', () => {
   test('press and hold selects, and the bar acts on the selection', async ({
     authenticatedPage: page,
   }) => {
+    const tFirstThoughtOfThe = uniqueTitle('First thought of the range')
+    const tSecondThoughtOfThe = uniqueTitle('Second thought of the range')
+    const tThirdThoughtOfThe = uniqueTitle('Third thought of the range')
     const ids = [
-      await createReminder(page, { title: 'First thought of the range', due_at: todayAt(7) }),
-      await createReminder(page, { title: 'Second thought of the range', due_at: todayAt(7) }),
-      await createReminder(page, { title: 'Third thought of the range', due_at: todayAt(7) }),
+      await createReminder(page, { title: tFirstThoughtOfThe, due_at: todayAt(7) }),
+      await createReminder(page, { title: tSecondThoughtOfThe, due_at: todayAt(7) }),
+      await createReminder(page, { title: tThirdThoughtOfThe, due_at: todayAt(7) }),
     ]
 
     try {
@@ -410,49 +441,49 @@ test.describe('Reminders surface', () => {
 
       // The hold turns selection mode on and checks the row. Crucially it does
       // NOT also consider it: the click the release synthesises is swallowed.
-      await longPressRow(page, row('First thought of the range'))
+      await longPressRow(page, row(tFirstThoughtOfThe))
       await expect(page).toHaveURL(/\/reminders/)
-      await expect(row('First thought of the range')).toBeVisible()
-      await expect(row('First thought of the range').getByRole('checkbox')).toBeVisible()
+      await expect(row(tFirstThoughtOfThe)).toBeVisible()
+      await expect(row(tFirstThoughtOfThe).getByRole('checkbox')).toBeVisible()
       await expect(page.getByRole('button', { name: 'Consider', exact: true })).toBeVisible()
       // Single selection offers Details; that is the deliberate way to open one.
       await expect(page.getByRole('button', { name: 'Details', exact: true })).toBeVisible()
 
       // Shift-click extends to a range, and the bar reports the count. Details
       // stays: several selected edit their schedule together.
-      await row('Third thought of the range').click({ modifiers: ['Shift'] })
-      await expect(row('Second thought of the range')).toHaveAttribute('aria-selected', 'true')
+      await row(tThirdThoughtOfThe).click({ modifiers: ['Shift'] })
+      await expect(row(tSecondThoughtOfThe)).toHaveAttribute('aria-selected', 'true')
       await expect(page.getByText('3 selected')).toBeVisible()
       await expect(page.getByRole('button', { name: 'Details', exact: true })).toBeVisible()
 
       // Inside selection mode a plain click toggles, and never considers —
       // out here a tap is destructive, so it must not silently become one.
-      await row('Second thought of the range').click()
-      await expect(row('Second thought of the range')).toHaveAttribute('aria-selected', 'false')
+      await row(tSecondThoughtOfThe).click()
+      await expect(row(tSecondThoughtOfThe)).toHaveAttribute('aria-selected', 'false')
       await expect(page.getByText('2 selected')).toBeVisible()
-      await row('Second thought of the range').click()
+      await row(tSecondThoughtOfThe).click()
       await expect(page.getByText('3 selected')).toBeVisible()
 
       // One action considers the whole selection, and one Undo brings it all back.
       await page.getByRole('button', { name: 'Consider', exact: true }).click()
-      await expect(row('First thought of the range')).toHaveCount(0)
-      await expect(row('Third thought of the range')).toHaveCount(0)
+      await expect(row(tFirstThoughtOfThe)).toHaveCount(0)
+      await expect(row(tThirdThoughtOfThe)).toHaveCount(0)
       await expect(page.getByText('Considered 3')).toBeVisible()
       await toastUndo(page).click()
-      await expect(row('First thought of the range')).toBeVisible()
-      await expect(row('Second thought of the range')).toBeVisible()
-      await expect(row('Third thought of the range')).toBeVisible()
+      await expect(row(tFirstThoughtOfThe)).toBeVisible()
+      await expect(row(tSecondThoughtOfThe)).toBeVisible()
+      await expect(row(tThirdThoughtOfThe)).toBeVisible()
 
       // Escape clears a selection, and the circles come back with it — so the
       // next tap considers again rather than selecting.
-      await longPressRow(page, row('Second thought of the range'))
+      await longPressRow(page, row(tSecondThoughtOfThe))
       await expect(page.getByRole('button', { name: 'Consider', exact: true })).toBeVisible()
       await page.keyboard.press('Escape')
       await expect(page.getByRole('button', { name: 'Consider', exact: true })).toHaveCount(0)
-      await expect(row('Second thought of the range').getByRole('checkbox')).toHaveCount(0)
+      await expect(row(tSecondThoughtOfThe).getByRole('checkbox')).toHaveCount(0)
       await expect(
-        row('Second thought of the range').getByRole('button', {
-          name: 'Mark "Second thought of the range" as considered',
+        row(tSecondThoughtOfThe).getByRole('button', {
+          name: `Mark "${tSecondThoughtOfThe}" as considered`,
         }),
       ).toBeVisible()
     } finally {
@@ -463,6 +494,9 @@ test.describe('Reminders surface', () => {
   test('a fast run of clicks at one spot considers one reminder per click, through the ghost', async ({
     authenticatedPage: page,
   }) => {
+    const tRunThoughtOne = uniqueTitle('Run thought one')
+    const tRunThoughtTwo = uniqueTitle('Run thought two')
+    const tRunThoughtThree = uniqueTitle('Run thought three')
     // Trent, 2026-11-20: "if I'm going through very quickly, sometimes it won't
     // register." A considered row used to hold its place, struck through and
     // inert, for its 180 ms collapse (so a double-click could not reach the
@@ -474,9 +508,9 @@ test.describe('Reminders surface', () => {
     // One shared moment, so all three land in the same slot.
     const dueAt = inStartedSlot()
     const ids = [
-      await createReminder(page, { title: 'Run thought one', due_at: dueAt }),
-      await createReminder(page, { title: 'Run thought two', due_at: dueAt }),
-      await createReminder(page, { title: 'Run thought three', due_at: dueAt }),
+      await createReminder(page, { title: tRunThoughtOne, due_at: dueAt }),
+      await createReminder(page, { title: tRunThoughtTwo, due_at: dueAt }),
+      await createReminder(page, { title: tRunThoughtThree, due_at: dueAt }),
     ]
     const completions = async (id: number) =>
       (await (await page.request.get(`/api/tasks/${id}`)).json()).data.completion_count
@@ -486,7 +520,7 @@ test.describe('Reminders surface', () => {
       await openAllSlots(page)
       // The slot by its name: its rows leave it as they are considered.
       const slotName = await page
-        .locator('[data-slot-group]', { hasText: 'Run thought one' })
+        .locator('[data-slot-group]', { hasText: tRunThoughtOne })
         .getAttribute('data-slot-group')
       const slot = page.locator(`[data-slot-group="${slotName}"]`)
       const counter = slot.locator('span[aria-label*="considered"]')
@@ -535,6 +569,8 @@ test.describe('Reminders surface', () => {
   test('a thought the AI is still reading leaves like any other, and the surface keeps refreshing', async ({
     authenticatedPage: page,
   }) => {
+    const tAThoughtTheAi = uniqueTitle('A thought the AI is still reading')
+    const tAThoughtAddedAfterwards = uniqueTitle('A thought added afterwards')
     // Until 2026-11-20 three animations wanted the row's single `animation`
     // property — the leaving collapse, the AI pulse, the deep-link flash — and
     // a pulse that won stranded the row and held the surface's refresh shut.
@@ -544,7 +580,7 @@ test.describe('Reminders surface', () => {
     // everything it creates.
     const ids: number[] = [
       await createReminder(page, {
-        title: 'A thought the AI is still reading',
+        title: tAThoughtTheAi,
         rrule: 'FREQ=DAILY;BYHOUR=7;BYMINUTE=0',
         labels: ['ai-to-process'],
       }),
@@ -561,7 +597,7 @@ test.describe('Reminders surface', () => {
       // The proof that nothing is stuck: something created elsewhere still
       // reaches this screen. A held refresh would drop it in silence.
       const later = await createReminder(page, {
-        title: 'A thought added afterwards',
+        title: tAThoughtAddedAfterwards,
         due_at: todayAt(7),
       })
       ids.push(later)
@@ -574,20 +610,23 @@ test.describe('Reminders surface', () => {
   test('a sweep reaches a folded slot, whose rows cannot report themselves gone', async ({
     authenticatedPage: page,
   }) => {
+    const tFoldedThoughtOne = uniqueTitle('Folded thought one')
+    const tFoldedThoughtTwo = uniqueTitle('Folded thought two')
+    const tAThoughtAfterThe = uniqueTitle('A thought after the sweep')
     // "Considered all so far" takes every started slot, folded ones included —
     // and a folded slot renders no rows. Those ids leave at once, as every
     // considered row does now.
     const soFar = inStartedSlot()
     const ids: number[] = [
-      await createReminder(page, { title: 'Folded thought one', due_at: soFar }),
-      await createReminder(page, { title: 'Folded thought two', due_at: soFar }),
+      await createReminder(page, { title: tFoldedThoughtOne, due_at: soFar }),
+      await createReminder(page, { title: tFoldedThoughtTwo, due_at: soFar }),
     ]
     try {
       await openReminders(page)
       await openAllSlots(page)
       // Held by its label, not by the text of a row the sweep is about to take.
       const label = await page
-        .locator('[data-slot-group]', { hasText: 'Folded thought one' })
+        .locator('[data-slot-group]', { hasText: tFoldedThoughtOne })
         .getAttribute('data-slot-group')
       const slot = page.locator(`[data-slot-group="${label}"]`)
       await slot.getByRole('button', { expanded: true }).first().click()
@@ -609,7 +648,7 @@ test.describe('Reminders surface', () => {
       // than the row, since the slot it lands in is the folded one.
       ids.push(
         await createReminder(page, {
-          title: 'A thought after the sweep',
+          title: tAThoughtAfterThe,
           due_at: soFar,
         }),
       )
@@ -622,6 +661,8 @@ test.describe('Reminders surface', () => {
   })
 
   test('two fast Enters on a focused row consider it once', async ({ authenticatedPage: page }) => {
+    const tAThoughtEnteredTwice = uniqueTitle('A thought Entered twice')
+    const tTheThoughtAfterIt = uniqueTitle('The thought after it')
     // Two Enters on one row before it has re-rendered must ask for one
     // completion — a recurring reminder would advance two occurrences for one
     // intention. Both events are dispatched in one task, so the pair arrives
@@ -630,11 +671,11 @@ test.describe('Reminders surface', () => {
     // only the in-flight guard can catch.
     const ids = [
       await createReminder(page, {
-        title: 'A thought Entered twice',
+        title: tAThoughtEnteredTwice,
         rrule: 'FREQ=DAILY;BYHOUR=7;BYMINUTE=0',
         due_at: todayAt(7),
       }),
-      await createReminder(page, { title: 'The thought after it', due_at: todayAt(7) }),
+      await createReminder(page, { title: tTheThoughtAfterIt, due_at: todayAt(7) }),
     ]
     const completions = async (id: number) =>
       (await (await page.request.get(`/api/tasks/${id}`)).json()).data.completion_count
@@ -670,6 +711,8 @@ test.describe('Reminders surface', () => {
   test('?row=<id> (Show in list) brings that thought on screen without opening it', async ({
     authenticatedPage: page,
   }) => {
+    const tAThoughtTheWidget = uniqueTitle('A thought the widget links to')
+    const tAThoughtForAnother = uniqueTitle('A thought for another day')
     // Show in list's link (`?row=<id>`, `reminderInListHref`; it was the
     // widget's `?reminder=<id>`, which goes to the dashboard since
     // 2026-11-09). Two shapes: one in a slot, and one with no occurrence
@@ -681,12 +724,12 @@ test.describe('Reminders surface', () => {
     const anotherDay = RRULE_DAYS[(today + 3) % 7]
     const ids = [
       await createReminder(page, {
-        title: 'A thought the widget links to',
+        title: tAThoughtTheWidget,
         rrule: 'FREQ=DAILY;BYHOUR=7;BYMINUTE=0',
         due_at: todayAt(7),
       }),
       await createReminder(page, {
-        title: 'A thought for another day',
+        title: tAThoughtForAnother,
         rrule: `FREQ=WEEKLY;BYDAY=${anotherDay};BYHOUR=7;BYMINUTE=0`,
       }),
     ]
@@ -722,12 +765,14 @@ test.describe('Reminders surface', () => {
   test('headline, nav badge, and "Considered all so far" agree on waiting-so-far', async ({
     authenticatedPage: page,
   }) => {
+    const tEarlierThoughtOne = uniqueTitle('Earlier thought one')
+    const tEarlierThoughtTwo = uniqueTitle('Earlier thought two')
     // Two reminders whose time has already passed today — in a started slot
     // (or Anytime, before the first slot), so they count "so far".
     const soFar = inStartedSlot()
     const ids = [
-      await createReminder(page, { title: 'Earlier thought one', due_at: soFar }),
-      await createReminder(page, { title: 'Earlier thought two', due_at: soFar }),
+      await createReminder(page, { title: tEarlierThoughtOne, due_at: soFar }),
+      await createReminder(page, { title: tEarlierThoughtTwo, due_at: soFar }),
     ]
 
     try {
@@ -768,12 +813,15 @@ test.describe('Reminders surface', () => {
   })
 
   test('says "all clear" once today is done', async ({ authenticatedPage: page }) => {
-    const id = await createReminder(page, { title: 'The only thought left', due_at: todayAt(12) })
+    const tTheOnlyThoughtLeft = uniqueTitle('The only thought left')
+    const id = await createReminder(page, { title: tTheOnlyThoughtLeft, due_at: todayAt(12) })
 
     try {
       await openReminders(page)
       await openAllSlots(page)
-      await page.getByRole('button', { name: 'Mark "The only thought left" as considered' }).click()
+      await page
+        .getByRole('button', { name: `Mark "${tTheOnlyThoughtLeft}" as considered` })
+        .click()
 
       // Calm, not an error state — and distinctly not the "what is this?"
       // explainer, which would be wrong for someone who just finished.
@@ -789,14 +837,14 @@ test.describe('Reminders surface', () => {
       // its considered counter is right there.
       await expect(slot.getByRole('button', { expanded: true })).toBeVisible()
       await slot.getByRole('button', { name: 'Show 1 considered' }).click()
-      await slot.getByRole('button', { name: 'Put back "The only thought left"' }).click()
-      await expect(page.getByRole('option', { name: 'The only thought left' })).toBeVisible()
+      await slot.getByRole('button', { name: `Put back "${tTheOnlyThoughtLeft}"` }).click()
+      await expect(page.getByRole('option', { name: tTheOnlyThoughtLeft })).toBeVisible()
       // Time-agnostic: before noon the thought is "waiting later" and the
       // headline reads "Caught up until…"; after noon it is "1 waiting so far".
       // Either way its slot's hairline is back to none considered.
       const slotAfter = page
         .locator('[data-slot-group]')
-        .filter({ has: page.getByRole('option', { name: 'The only thought left' }) })
+        .filter({ has: page.getByRole('option', { name: tTheOnlyThoughtLeft }) })
       await expect(slotAfter.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0')
       await expect(page.getByRole('heading', { name: 'All clear for today' })).toHaveCount(0)
     } finally {
@@ -807,11 +855,13 @@ test.describe('Reminders surface', () => {
   test('every slot starts open, later ones included, and the page opens at the top', async ({
     authenticatedPage: page,
   }) => {
+    const tAnEarlyUnfinishedThought = uniqueTitle('An early unfinished thought')
+    const tAThoughtForMuch = uniqueTitle('A thought for much later')
     // One thought in the first slot of the day and one in the last, so the
     // assertion covers both a started slot and one whose time has not come.
     const ids = [
-      await createReminder(page, { title: 'An early unfinished thought', due_at: todayAt(7) }),
-      await createReminder(page, { title: 'A thought for much later', due_at: todayAt(20, 30) }),
+      await createReminder(page, { title: tAnEarlyUnfinishedThought, due_at: todayAt(7) }),
+      await createReminder(page, { title: tAThoughtForMuch, due_at: todayAt(20, 30) }),
     ]
 
     try {
@@ -824,8 +874,8 @@ test.describe('Reminders surface', () => {
       // task segment's "Show N considered" is folded by design.)
       const slots = surface.locator('[data-slot-group]')
       await expect(slots.getByRole('button', { expanded: false })).toHaveCount(0)
-      await expect(page.getByRole('option', { name: 'An early unfinished thought' })).toBeVisible()
-      await expect(page.getByRole('option', { name: 'A thought for much later' })).toBeVisible()
+      await expect(page.getByRole('option', { name: tAnEarlyUnfinishedThought })).toBeVisible()
+      await expect(page.getByRole('option', { name: tAThoughtForMuch })).toBeVisible()
       // No scroll on arrival (Trent, 2026-09-22): it used to jump to the slot
       // the day was in, which at night is the bottom of the page.
       expect(await page.evaluate(() => window.scrollY)).toBe(0)
@@ -854,33 +904,36 @@ test.describe('Reminders surface', () => {
   test('a reminder with notes wears the notes mark after its title', async ({
     authenticatedPage: page,
   }) => {
+    const tNotedThought = uniqueTitle('Noted thought')
+    const tBlankNotedThought = uniqueTitle('Blank-noted thought')
+    const tBareThought = uniqueTitle('Bare thought')
     const ids: number[] = []
     try {
       ids.push(
         await createReminder(page, {
-          title: 'Noted thought',
+          title: tNotedThought,
           notes: 'The detail behind it',
           due_at: inStartedSlot(),
         }),
       )
       ids.push(
         await createReminder(page, {
-          title: 'Blank-noted thought',
+          title: tBlankNotedThought,
           notes: '  ',
           due_at: inStartedSlot(),
         }),
       )
-      ids.push(await createReminder(page, { title: 'Bare thought', due_at: inStartedSlot() }))
+      ids.push(await createReminder(page, { title: tBareThought, due_at: inStartedSlot() }))
       await openReminders(page)
       await openAllSlots(page)
       // By the row's text, which starts with its title (the circle holds none).
       const row = (title: string) =>
         page.locator('li[data-reminder-id]').filter({ hasText: new RegExp(`^${title}`) })
-      await expect(row('Noted thought').locator('[data-has-notes]')).toHaveCount(1)
-      await expect(row('Noted thought').getByLabel('Has notes')).toBeVisible()
-      await expect(row('Blank-noted thought')).toBeVisible()
-      await expect(row('Blank-noted thought').locator('[data-has-notes]')).toHaveCount(0)
-      await expect(row('Bare thought').locator('[data-has-notes]')).toHaveCount(0)
+      await expect(row(tNotedThought).locator('[data-has-notes]')).toHaveCount(1)
+      await expect(row(tNotedThought).getByLabel('Has notes')).toBeVisible()
+      await expect(row(tBlankNotedThought)).toBeVisible()
+      await expect(row(tBlankNotedThought).locator('[data-has-notes]')).toHaveCount(0)
+      await expect(row(tBareThought).locator('[data-has-notes]')).toHaveCount(0)
     } finally {
       await deleteTasks(page, ids)
     }
@@ -897,6 +950,7 @@ test.describe('Reminders surface', () => {
     ).sort((a, b) => a.start_time.localeCompare(b.start_time))
     expect(slots.length).toBeGreaterThan(1)
     const last = slots[slots.length - 1]
+    const seg = uniqueTitle('Segment test')
 
     const ids: number[] = []
     try {
@@ -910,7 +964,7 @@ test.describe('Reminders surface', () => {
         for (let i = 0; i < count; i++) {
           ids.push(
             await createReminder(page, {
-              title: `Segment test ${i + 1} — ${slot.label}`,
+              title: `${seg} ${i + 1} — ${slot.label}`,
               due_at: todayAt(hour, minute),
             }),
           )
@@ -934,7 +988,7 @@ test.describe('Reminders surface', () => {
       await segment.focus()
       await page.keyboard.press('Enter')
       await expect(lastSection.getByRole('button', { expanded: true })).toBeVisible()
-      await expect(lastSection.getByText(`Segment test 1 — ${last.label}`)).toBeVisible()
+      await expect(lastSection.getByText(`${seg} 1 — ${last.label}`)).toBeVisible()
       await expect(lastSection).toBeInViewport()
       // The header lands at the section's own scroll margin: clear of the
       // sticky top bar, not under it. Polled, since the scroll is smooth.
@@ -967,7 +1021,7 @@ test.describe('Reminders surface', () => {
       await page.evaluate(() => window.scrollTo(0, 0))
       await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
       const search = page.getByRole('textbox', { name: 'Search reminders' })
-      await search.fill('Segment test')
+      await search.fill(seg)
       await expect(page.locator('[data-reminders-headline]')).toHaveCount(0)
       await search.fill('')
       await expect(page.locator('[data-reminders-headline]')).toBeVisible()
@@ -991,6 +1045,7 @@ test.describe('Reminders surface', () => {
     ).sort((a, b) => a.id - b.id)
     expect(slots.length).toBeGreaterThan(1)
     const target = slots[slots.length - 1] // latest slot — furthest down the page
+    const deepLink = uniqueTitle('Deep-link test')
 
     const ids: number[] = []
     try {
@@ -1001,7 +1056,7 @@ test.describe('Reminders surface', () => {
         const [hour, minute] = slot.start_time.split(':').map(Number)
         ids.push(
           await createReminder(page, {
-            title: `Deep-link test — ${slot.label}`,
+            title: `${deepLink} — ${slot.label}`,
             due_at: todayAt(hour, minute),
           }),
         )
@@ -1028,17 +1083,18 @@ test.describe('Reminders top bar', () => {
   test('shows this surface\u2019s pills and undoes a consideration from the header', async ({
     authenticatedPage: page,
   }) => {
+    const tAThoughtForThe = uniqueTitle('A thought for the top bar')
     await page.setViewportSize({ width: 1280, height: 800 })
     // In a started slot (see `inStartedSlot`) — the "Reminder counts" pill
     // this test checks only appears once something counts toward "so far".
     const id = await createReminder(page, {
-      title: 'A thought for the top bar',
+      title: tAThoughtForThe,
       due_at: inStartedSlot(),
     })
     try {
       await openReminders(page)
       await openAllSlots(page)
-      const row = page.getByRole('option', { name: 'A thought for the top bar' })
+      const row = page.getByRole('option', { name: tAThoughtForThe })
       await expect(row).toBeVisible()
       // The banner's Undo, not the toast's: once a consideration toasts, both exist.
       const undo = page.getByRole('banner').getByRole('button', { name: /^Undo/ })
@@ -1050,9 +1106,7 @@ test.describe('Reminders top bar', () => {
       const waiting = await counts.locator('span').first().innerText()
       await expect(page.locator('[data-reminders-badge]:visible').first()).toHaveText(waiting)
 
-      await row
-        .getByRole('button', { name: 'Mark "A thought for the top bar" as considered' })
-        .click()
+      await row.getByRole('button', { name: `Mark "${tAThoughtForThe}" as considered` }).click()
       await expect(row).toHaveCount(0)
       await expect(undo).toHaveAccessibleName('Undo (1 available)')
       // The green pill is the day's score, and the popover spells it out.
@@ -1083,12 +1137,14 @@ test.describe('Reminders selection bar on a phone', () => {
   test('Clear stays level with the first row of verbs at a large text size', async ({
     authenticatedPage: page,
   }) => {
+    const tAThoughtForThe = uniqueTitle('A thought for the phone bar')
+    const tAnotherForThePhone = uniqueTitle('Another for the phone bar')
+    const tLink = uniqueTitle('Read this thread later')
     const ids = [
-      await createReminder(page, { title: 'A thought for the phone bar', due_at: todayAt(7) }),
-      await createReminder(page, { title: 'Another for the phone bar', due_at: todayAt(7) }),
+      await createReminder(page, { title: tAThoughtForThe, due_at: todayAt(7) }),
+      await createReminder(page, { title: tAnotherForThePhone, due_at: todayAt(7) }),
       await createReminder(page, {
-        title:
-          'Read this thread later https://social.example.com/sample_account/status/1234567890123456789?s=20&t=AbCdEfGhIjKlMnOpQrStUv',
+        title: `${tLink} https://social.example.com/sample_account/status/1234567890123456789?s=20&t=AbCdEfGhIjKlMnOpQrStUv`,
         due_at: todayAt(7),
       }),
     ]
@@ -1097,10 +1153,10 @@ test.describe('Reminders selection bar on a phone', () => {
       await page.evaluate(() => (document.documentElement.style.fontSize = '19.04px'))
       await openAllSlots(page)
       const row = (title: string) => page.locator('li[data-reminder-id]', { hasText: title })
-      await longPressRow(page, row('A thought for the phone bar'))
+      await longPressRow(page, row(tAThoughtForThe))
       await expect(page.getByRole('button', { name: 'Consider', exact: true })).toBeVisible()
       await expectCancelOnTopLine(page, 'one selected', { oneRow: true })
-      await row('Another for the phone bar').click()
+      await row(tAnotherForThePhone).click()
       await expect(page.getByText('2 selected')).toBeVisible()
       await expectCancelOnTopLine(page, 'two selected')
       await page.getByRole('button', { name: 'Cancel selection' }).click()
@@ -1110,8 +1166,8 @@ test.describe('Reminders selection bar on a phone', () => {
       // phone's width, and so does the editor sheet opened over it. On Trent's
       // phone a page wider than the screen let the app be zoomed out, and the
       // sheet opened in that state squeezed the page to half the screen.
-      await expect(row('Read this thread later')).toBeVisible()
-      await longPressRow(page, row('A thought for the phone bar'))
+      await expect(row(tLink)).toBeVisible()
+      await longPressRow(page, row(tAThoughtForThe))
       await page.getByRole('button', { name: 'Details', exact: true }).click()
       const sheet = page.getByRole('dialog', { name: 'Reminder' })
       await expect(sheet).toBeVisible()
@@ -1141,9 +1197,11 @@ test.describe('Considered all confirms', () => {
   test('a slot sweep asks first, names the slot, and honours cancel', async ({
     authenticatedPage: page,
   }) => {
+    const tSweepThoughtOne = uniqueTitle('Sweep thought one')
+    const tSweepThoughtTwo = uniqueTitle('Sweep thought two')
     const ids = [
-      await createReminder(page, { title: 'Sweep thought one', due_at: todayAt(7) }),
-      await createReminder(page, { title: 'Sweep thought two', due_at: todayAt(7) }),
+      await createReminder(page, { title: tSweepThoughtOne, due_at: todayAt(7) }),
+      await createReminder(page, { title: tSweepThoughtTwo, due_at: todayAt(7) }),
     ]
     try {
       await openReminders(page)
@@ -1175,25 +1233,25 @@ test.describe('Reminders trash', () => {
   test('the bar moves a selection to Trash, and Undo brings it back', async ({
     authenticatedPage: page,
   }) => {
+    const tAThoughtToLet = uniqueTitle('A thought to let go of')
+    const tAThoughtToKeep = uniqueTitle('A thought to keep')
     const ids = [
-      await createReminder(page, { title: 'A thought to let go of', due_at: todayAt(7) }),
-      await createReminder(page, { title: 'A thought to keep', due_at: todayAt(7) }),
+      await createReminder(page, { title: tAThoughtToLet, due_at: todayAt(7) }),
+      await createReminder(page, { title: tAThoughtToKeep, due_at: todayAt(7) }),
     ]
     try {
       await openReminders(page)
       await openAllSlots(page)
       const row = (title: string) => page.locator('li[data-reminder-id]', { hasText: title })
-      await longPressRow(page, row('A thought to let go of'))
+      await longPressRow(page, row(tAThoughtToLet))
       // The row and the toast are optimistic; the server's answer is what
       // the API check below depends on (on the dev server a first hit of a
       // route compiles it, which can take seconds), so wait for it by name.
       const deleted = page.waitForResponse((r) => r.url().includes('/api/tasks/bulk/delete'))
       await page.getByRole('button', { name: 'Move to Trash' }).click()
-      await expect(row('A thought to let go of')).toHaveCount(0)
-      await expect(row('A thought to keep')).toBeVisible()
-      await expect(
-        page.getByText('Moved \u201cA thought to let go of\u201d to Trash'),
-      ).toBeVisible()
+      await expect(row(tAThoughtToLet)).toHaveCount(0)
+      await expect(row(tAThoughtToKeep)).toBeVisible()
+      await expect(page.getByText(`Moved \u201c${tAThoughtToLet}\u201d to Trash`)).toBeVisible()
       await deleted
       await expect
         .poll(
@@ -1204,7 +1262,7 @@ test.describe('Reminders trash', () => {
 
       const undone = page.waitForResponse((r) => r.url().includes('/api/undo'))
       await toastUndo(page).click()
-      await expect(row('A thought to let go of')).toBeVisible()
+      await expect(row(tAThoughtToLet)).toBeVisible()
       await undone
       await expect
         .poll(
@@ -1232,9 +1290,10 @@ test.describe('Reminder details', () => {
   test('Details opens the editor; moving it to another slot moves the row, and Undo moves it back', async ({
     authenticatedPage: page,
   }) => {
+    const tAThoughtForThe = uniqueTitle('A thought for the evening')
     await page.setViewportSize({ width: 1280, height: 800 })
     const id = await createReminder(page, {
-      title: 'A thought for the evening',
+      title: tAThoughtForThe,
       rrule: 'FREQ=DAILY;BYHOUR=7;BYMINUTE=0',
       due_at: todayAt(7),
     })
@@ -1243,7 +1302,7 @@ test.describe('Reminder details', () => {
       await openAllSlots(page)
       const row = (slot: string) =>
         page.locator(`[data-slot-group="${slot}"] li[data-reminder-id]`, {
-          hasText: 'A thought for the evening',
+          hasText: tAThoughtForThe,
         })
       await longPressRow(page, row('Early morning'))
       await page.getByRole('button', { name: 'Details', exact: true }).click()
@@ -1291,6 +1350,8 @@ test.describe('Reminder details', () => {
   test('hold then Details opens the editor, and a row says when it is not every day', async ({
     authenticatedPage: page,
   }) => {
+    const tAThoughtForSome = uniqueTitle('A thought for some days')
+    const tAThoughtForEvery = uniqueTitle('A thought for every day')
     await page.setViewportSize({ width: 1280, height: 800 })
     // Today and the day after, so the weekly one is on today's list whatever
     // day the suite runs; the mark shows both codes.
@@ -1301,12 +1362,12 @@ test.describe('Reminder details', () => {
     const days = [today, other].sort((a, b) => a - b)
     const ids = [
       await createReminder(page, {
-        title: 'A thought for some days',
+        title: tAThoughtForSome,
         rrule: `FREQ=WEEKLY;BYDAY=${days.map((d) => RRULE_DAYS[d]).join(',')};BYHOUR=7;BYMINUTE=0`,
         due_at: todayAt(7),
       }),
       await createReminder(page, {
-        title: 'A thought for every day',
+        title: tAThoughtForEvery,
         rrule: 'FREQ=DAILY;BYHOUR=7;BYMINUTE=0',
         due_at: todayAt(7),
       }),
@@ -1315,19 +1376,19 @@ test.describe('Reminder details', () => {
       await openReminders(page)
       await openAllSlots(page)
       const row = (title: string) => page.locator('li[data-reminder-id]', { hasText: title })
-      await expect(row('A thought for some days').locator('[data-cadence-mark]')).toHaveText(
+      await expect(row(tAThoughtForSome).locator('[data-cadence-mark]')).toHaveText(
         days.map((d) => CODES[d]).join(', '),
       )
-      await expect(row('A thought for every day').locator('[data-cadence-mark]')).toHaveCount(0)
+      await expect(row(tAThoughtForEvery).locator('[data-cadence-mark]')).toHaveCount(0)
 
       // Hold, then Details: the only way in to a reminder's editor now that a
       // plain tap considers it (Trent, 2026-09-11: "we just tap and hold and
       // then click Details with the item checked").
-      await longPressRow(page, row('A thought for every day'))
+      await longPressRow(page, row(tAThoughtForEvery))
       await page.getByRole('button', { name: 'Details', exact: true }).click()
       const dialog = page.getByRole('dialog', { name: 'Reminder' })
       await expect(dialog).toBeVisible()
-      await expect(dialog).toContainText('A thought for every day')
+      await expect(dialog).toContainText(tAThoughtForEvery)
       await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
       await expect(dialog).toHaveCount(0)
 
@@ -1339,8 +1400,8 @@ test.describe('Reminder details', () => {
 
       // Neither the hold nor the editor considered anything: the thoughts are
       // both still on the surface with no completion behind them.
-      await expect(row('A thought for every day')).toBeVisible()
-      await expect(row('A thought for some days')).toBeVisible()
+      await expect(row(tAThoughtForEvery)).toBeVisible()
+      await expect(row(tAThoughtForSome)).toBeVisible()
       expect(await taskField(page, ids[0], 'completion_count')).toBe(0)
       expect(await taskField(page, ids[1], 'completion_count')).toBe(0)
     } finally {
@@ -1351,9 +1412,10 @@ test.describe('Reminder details', () => {
   test('the keyboard reaches a reminder with no pointer at all', async ({
     authenticatedPage: page,
   }) => {
+    const tAThoughtForThe = uniqueTitle('A thought for the keyboard')
     await page.setViewportSize({ width: 1280, height: 800 })
     const id = await createReminder(page, {
-      title: 'A thought for the keyboard',
+      title: tAThoughtForThe,
       due_at: todayAt(7),
     })
     try {
@@ -1366,16 +1428,14 @@ test.describe('Reminder details', () => {
       await row.press('ControlOrMeta+Enter')
       const dialog = page.getByRole('dialog', { name: 'Reminder' })
       await expect(dialog).toBeVisible()
-      await expect(dialog).toContainText('A thought for the keyboard')
+      await expect(dialog).toContainText(tAThoughtForThe)
       await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
       await expect(dialog).toHaveCount(0)
 
       // And Enter on the focused row is the tap.
       await row.press('Enter')
       await expect(page.locator(`li[data-reminder-id="${id}"]`)).toHaveCount(0)
-      await expect(
-        page.getByText('Considered \u201cA thought for the keyboard\u201d'),
-      ).toBeVisible()
+      await expect(page.getByText(`Considered \u201c${tAThoughtForThe}\u201d`)).toBeVisible()
       await toastUndo(page).click()
       await expect(page.locator(`li[data-reminder-id="${id}"]`)).toBeVisible()
     } finally {
@@ -1386,18 +1446,20 @@ test.describe('Reminder details', () => {
   test('several selected edit their schedule together, each keeping its own days', async ({
     authenticatedPage: page,
   }) => {
+    const tAThoughtEveryDay = uniqueTitle('A thought every day')
+    const tAThoughtOnSome = uniqueTitle('A thought on some days')
     await page.setViewportSize({ width: 1280, height: 800 })
     const RRULE_DAYS = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU']
     const today = DateTime.now().setZone(TEST_TZ).weekday - 1
     const weeklyDays = [today, (today + 3) % 7].sort((a, b) => a - b).map((d) => RRULE_DAYS[d])
     const ids = [
       await createReminder(page, {
-        title: 'A thought every day',
+        title: tAThoughtEveryDay,
         rrule: 'FREQ=DAILY;BYHOUR=7;BYMINUTE=0',
         due_at: todayAt(7),
       }),
       await createReminder(page, {
-        title: 'A thought on some days',
+        title: tAThoughtOnSome,
         rrule: `FREQ=WEEKLY;BYDAY=${weeklyDays.join(',')};BYHOUR=7;BYMINUTE=0`,
         due_at: todayAt(7),
       }),
@@ -1408,9 +1470,9 @@ test.describe('Reminder details', () => {
       await openReminders(page)
       await openAllSlots(page)
       const row = (title: string) => page.locator('li[data-reminder-id]', { hasText: title })
-      await longPressRow(page, row('A thought every day'))
+      await longPressRow(page, row(tAThoughtEveryDay))
       // Cmd/Ctrl-click still adds to a selection, as on the dashboard.
-      await row('A thought on some days').click({ modifiers: ['ControlOrMeta'] })
+      await row(tAThoughtOnSome).click({ modifiers: ['ControlOrMeta'] })
       await expect(page.getByText('2 selected')).toBeVisible()
       await page.getByRole('button', { name: 'Details', exact: true }).click()
 
@@ -1474,15 +1536,15 @@ test.describe('Reminder details', () => {
         page.getByRole('region', { name: 'Reminders' }).getByRole('heading').first(),
       )
       const input = page.getByRole('textbox', { name: 'Add a reminder' })
-      await input.fill('A thought typed in place')
-      const posted = page.waitForResponse(
-        (r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/tasks',
-      )
+      const title = uniqueTitle('A thought typed in place')
+      await input.fill(title)
+      // Armed before the Enter, and the id taken first, so `finally` can always trash the row.
+      const posted = waitForTaskCreate(page)
       await input.press('Enter')
       const response = await posted
+      id = (await response.json()).data.id as number
       // The quick add sends only the words (and `enrich`) — no schedule.
       expect(response.request().postDataJSON()).not.toHaveProperty('rrule')
-      id = (await response.json()).data.id as number
       // Named in the toast the moment the server answers: the default slot.
       await expect(page.getByText(`Added to ${chosen.label}`)).toBeVisible()
       const task = (await (await page.request.get(`/api/tasks/${id}`)).json()).data
@@ -1490,7 +1552,7 @@ test.describe('Reminder details', () => {
       const [hour, minute] = chosen.start_time.split(':').map(Number)
       expect(task.rrule).toBe(`FREQ=DAILY;BYHOUR=${hour};BYMINUTE=${minute}`)
       // One reminder made, not two.
-      expect(await openRemindersTitled(page, 'A thought typed in place')).toEqual([id])
+      expect(await openRemindersTitled(page, title)).toEqual([id])
     } finally {
       if (id) await deleteTasks(page, [id])
     }
@@ -1510,19 +1572,19 @@ test.describe('Reminder details', () => {
       await page.getByRole('button', { name: 'Add Reminder' }).click()
       const dialog = page.getByRole('dialog', { name: 'New reminder' })
       await expect(dialog).toBeVisible()
-      await dialog.getByRole('textbox', { name: 'Reminder text' }).fill('A one-off thought')
+      const title = uniqueTitle('A one-off thought')
+      await dialog.getByRole('textbox', { name: 'Reminder text' }).fill(title)
       await dialog.locator('[data-cadence="once"]').click()
-      const posted = page.waitForResponse(
-        (r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/tasks',
-      )
+      // Armed before the click, and the id taken first, so `finally` can always trash the row.
+      const posted = waitForTaskCreate(page)
       await dialog.getByRole('button', { name: 'Add reminder' }).click()
       const response = await posted
-      expect(response.request().postDataJSON().rrule).toBeNull()
       id = (await response.json()).data.id as number
+      expect(response.request().postDataJSON().rrule).toBeNull()
       const task = (await (await page.request.get(`/api/tasks/${id}`)).json()).data
       expect(task.rrule).toBeNull()
       // One reminder made, not two.
-      expect(await openRemindersTitled(page, 'A one-off thought')).toEqual([id])
+      expect(await openRemindersTitled(page, title)).toEqual([id])
       await expect(
         page.locator('[data-slot-group]').getByText('Anytime', { exact: true }),
       ).toBeVisible()
@@ -1538,6 +1600,7 @@ test.describe('Reminder details', () => {
     const RRULE_DAYS = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU']
     const today = DateTime.now().setZone(TEST_TZ).weekday - 1
     const tomorrow = (today + 1) % 7
+    const title = uniqueTitle('A thought for tomorrow')
     let id: number | null = null
     try {
       await openReminders(page)
@@ -1546,30 +1609,29 @@ test.describe('Reminder details', () => {
       await expect(page).toHaveURL(/\/reminders/)
       const dialog = page.getByRole('dialog', { name: 'New reminder' })
       await expect(dialog).toBeVisible()
-      await dialog.getByRole('textbox', { name: 'Reminder text' }).fill('A thought for tomorrow')
+      await dialog.getByRole('textbox', { name: 'Reminder text' }).fill(title)
       await dialog.locator('[data-cadence="weekly"]').click()
       await dialog.locator(`[data-weekday="${tomorrow}"]`).click()
+      // Armed before the click, and the id taken at once, so `finally` can always trash the row.
+      const posted = waitForTaskCreate(page)
       await dialog.getByRole('button', { name: 'Add reminder' }).click()
+      id = (await (await posted).json()).data.id as number
       await expect(dialog).toHaveCount(0)
 
       // Not on today's list; reachable under the fold, with its day as the mark.
-      await expect(
-        page.locator('li[data-reminder-id]', { hasText: 'A thought for tomorrow' }),
-      ).toHaveCount(0)
+      await expect(page.locator('li[data-reminder-id]', { hasText: title })).toHaveCount(0)
       const fold = page.locator('[data-not-today]')
       await expect(fold).toBeVisible()
       await fold.getByRole('button', { name: /Not today/ }).click()
-      const entry = fold.locator('[data-not-today-id]', { hasText: 'A thought for tomorrow' })
+      const entry = fold.locator('[data-not-today-id]', { hasText: title })
       await expect(entry).toBeVisible()
-      id = Number(await entry.getAttribute('data-not-today-id'))
+      await expect(entry).toHaveAttribute('data-not-today-id', String(id))
       const task = (await (await page.request.get(`/api/tasks/${id}`)).json()).data
       expect(task.rrule).toContain(`BYDAY=${RRULE_DAYS[tomorrow]}`)
 
       // A click opens its editor — that is what the fold is for.
       await entry.getByRole('button').click()
-      await expect(page.getByRole('dialog', { name: 'Reminder', exact: true })).toContainText(
-        'A thought for tomorrow',
-      )
+      await expect(page.getByRole('dialog', { name: 'Reminder', exact: true })).toContainText(title)
     } finally {
       if (id) await deleteTasks(page, [id])
     }
@@ -1578,15 +1640,17 @@ test.describe('Reminder details', () => {
   test('priority is the same five values, and reads as prominence in the slot', async ({
     authenticatedPage: page,
   }) => {
+    const tAQuietThought = uniqueTitle('A quiet thought')
+    const tAThoughtToLift = uniqueTitle('A thought to lift')
     await page.setViewportSize({ width: 1280, height: 800 })
     const ids = [
       await createReminder(page, {
-        title: 'A quiet thought',
+        title: tAQuietThought,
         rrule: 'FREQ=DAILY;BYHOUR=7;BYMINUTE=0',
         due_at: todayAt(7),
       }),
       await createReminder(page, {
-        title: 'A thought to lift',
+        title: tAThoughtToLift,
         rrule: 'FREQ=DAILY;BYHOUR=7;BYMINUTE=0',
         due_at: todayAt(7),
       }),
@@ -1597,7 +1661,7 @@ test.describe('Reminder details', () => {
       await openReminders(page)
       await openAllSlots(page)
       const rows = page.locator('[data-slot-group="Early morning"] li[data-reminder-id]')
-      await expect(rows.nth(0)).toContainText('A quiet thought')
+      await expect(rows.nth(0)).toContainText(tAQuietThought)
 
       await longPressRow(page, rows.nth(1))
       await page.getByRole('button', { name: 'Details', exact: true }).click()
@@ -1617,7 +1681,7 @@ test.describe('Reminder details', () => {
       await expect(dialog).toHaveCount(0)
       await expect.poll(() => taskField(ids[1], 'priority')).toBe(3)
       // Higher priority sits first in the slot, and nothing else about it shouts.
-      await expect(rows.nth(0)).toContainText('A thought to lift')
+      await expect(rows.nth(0)).toContainText(tAThoughtToLift)
 
       await toastUndo(page).click()
       await expect.poll(() => taskField(ids[1], 'priority')).toBe(0)
@@ -1629,18 +1693,16 @@ test.describe('Reminder details', () => {
   test('a one-time thought reads as Once and can start repeating in its own slot', async ({
     authenticatedPage: page,
   }) => {
+    const tAThoughtWithA = uniqueTitle('A thought with a date but no rule')
     await page.setViewportSize({ width: 1280, height: 800 })
     const id = await createReminder(page, {
-      title: 'A thought with a date but no rule',
+      title: tAThoughtWithA,
       due_at: todayAt(12),
     })
     try {
       await openReminders(page)
       await openAllSlots(page)
-      await longPressRow(
-        page,
-        page.locator('li[data-reminder-id]', { hasText: 'A thought with a date but no rule' }),
-      )
+      await longPressRow(page, page.locator('li[data-reminder-id]', { hasText: tAThoughtWithA }))
       await page.getByRole('button', { name: 'Details', exact: true }).click()
       const dialog = page.getByRole('dialog', { name: 'Reminder' })
       await expect(dialog.locator('[data-cadence="once"]')).toHaveAttribute('aria-pressed', 'true')
@@ -1664,9 +1726,10 @@ test.describe('Reminder details', () => {
   test('the page is the same editor, and "Make this a task" hands it to the task editor', async ({
     authenticatedPage: page,
   }) => {
+    const tAThoughtThatBecame = uniqueTitle('A thought that became a task')
     await page.setViewportSize({ width: 1280, height: 800 })
     const id = await createReminder(page, {
-      title: 'A thought that became a task',
+      title: tAThoughtThatBecame,
       rrule: 'FREQ=DAILY;BYHOUR=9;BYMINUTE=0',
       due_at: todayAt(9),
     })
@@ -1698,14 +1761,15 @@ test.describe('Reminder details', () => {
   test('the dialog opens the full page, whose back arrow returns to Reminders', async ({
     authenticatedPage: page,
   }) => {
+    const tAThoughtWorthOpening = uniqueTitle('A thought worth opening')
     await page.setViewportSize({ width: 1280, height: 800 })
-    const id = await createReminder(page, { title: 'A thought worth opening', due_at: todayAt(7) })
+    const id = await createReminder(page, { title: tAThoughtWorthOpening, due_at: todayAt(7) })
     try {
       await openReminders(page)
       await openAllSlots(page)
       await longPressRow(
         page,
-        page.locator('li[data-reminder-id]', { hasText: 'A thought worth opening' }),
+        page.locator('li[data-reminder-id]', { hasText: tAThoughtWorthOpening }),
       )
       await page.getByRole('button', { name: 'Details', exact: true }).click()
       await page
@@ -1722,19 +1786,17 @@ test.describe('Reminder details', () => {
   })
 
   test('on a phone the editor is a bottom sheet', async ({ authenticatedPage: page }) => {
+    const tAThoughtOnThe = uniqueTitle('A thought on the phone')
     await page.setViewportSize({ width: 375, height: 812 })
     const id = await createReminder(page, {
-      title: 'A thought on the phone',
+      title: tAThoughtOnThe,
       rrule: 'FREQ=DAILY;BYHOUR=7;BYMINUTE=0',
       due_at: todayAt(7),
     })
     try {
       await openReminders(page)
       await openAllSlots(page)
-      await longPressRow(
-        page,
-        page.locator('li[data-reminder-id]', { hasText: 'A thought on the phone' }),
-      )
+      await longPressRow(page, page.locator('li[data-reminder-id]', { hasText: tAThoughtOnThe }))
       await page.getByRole('button', { name: 'Details', exact: true }).click()
       const sheet = page.getByRole('dialog', { name: 'Reminder' })
       await expect(sheet).toBeVisible()
@@ -1749,12 +1811,13 @@ test.describe('Reminder details', () => {
   test('a reminder the AI gave up on says so, and Retry hands it back', async ({
     authenticatedPage: page,
   }) => {
+    const tAiFailedProbe = uniqueTitle('AI failed probe')
     // The quick add puts a thought in the default slot with a daily rule before
     // the AI has read a word, so a failure would look exactly like success
     // unless the row says otherwise. `ai-failed` is a system label the API
     // accepts on create, which is how the state is staged without an AI.
     const id = await createReminder(page, {
-      title: 'AI failed probe',
+      title: tAiFailedProbe,
       rrule: 'FREQ=DAILY;BYHOUR=9;BYMINUTE=0',
       labels: ['ai-failed'],
     })
@@ -1779,12 +1842,17 @@ test.describe('Reminder details', () => {
   test('search narrows the slots to matching thoughts and leaves the folds as they were', async ({
     authenticatedPage: page,
   }) => {
+    // Unique search words: a retry's leftovers from a timed-out attempt never match.
+    const zebra = uniqueTitle('zebra')
+    const walrus = uniqueTitle('walrus')
+    const tZebraThoughtAboutMornings = `${zebra} thought about mornings`
+    const tWalrusThoughtAboutEvenings = `${walrus} thought about evenings`
     const morning = await createReminder(page, {
-      title: 'Zebra thought about mornings',
+      title: tZebraThoughtAboutMornings,
       rrule: 'FREQ=DAILY;BYHOUR=9;BYMINUTE=0',
     })
     const evening = await createReminder(page, {
-      title: 'Walrus thought about evenings',
+      title: tWalrusThoughtAboutEvenings,
       rrule: 'FREQ=DAILY;BYHOUR=20;BYMINUTE=30',
     })
     try {
@@ -1798,17 +1866,17 @@ test.describe('Reminder details', () => {
       // At this viewport the field is already in the top bar (the icon that
       // expands it is the phone layout).
       const field = page.getByRole('textbox', { name: 'Search reminders' })
-      await field.fill('zebra')
+      await field.fill(zebra)
 
       const count = page.locator('[data-search-count]')
       await expect(count).toHaveAttribute('data-search-count', '1')
       await expect(page.locator(`[data-reminder-id="${morning}"]`)).toBeVisible()
       await expect(page.locator(`[data-reminder-id="${evening}"]`)).toHaveCount(0)
       // A matching thought is never behind a fold: its slot renders open.
-      await expect(page.getByText('Zebra thought about mornings')).toBeVisible()
+      await expect(page.getByText(tZebraThoughtAboutMornings)).toBeVisible()
 
       // Notes are searched too, matching the Tasks page.
-      await field.fill('walrus')
+      await field.fill(walrus)
       await expect(count).toHaveAttribute('data-search-count', '1')
       await expect(page.locator(`[data-reminder-id="${evening}"]`)).toBeVisible()
 
@@ -1839,27 +1907,29 @@ test.describe('Reminders with reduced motion', () => {
   test('a considered row still leaves the list with animations off', async ({
     authenticatedPage: page,
   }) => {
+    const tAThoughtConsideredQuietly = uniqueTitle('A thought considered quietly')
+    const tAThoughtThatStays = uniqueTitle('A thought that stays put')
     await page.emulateMedia({ reducedMotion: 'reduce' })
     const ids = [
-      await createReminder(page, { title: 'A thought considered quietly', due_at: todayAt(7) }),
-      await createReminder(page, { title: 'A thought that stays put', due_at: todayAt(7) }),
+      await createReminder(page, { title: tAThoughtConsideredQuietly, due_at: todayAt(7) }),
+      await createReminder(page, { title: tAThoughtThatStays, due_at: todayAt(7) }),
     ]
     try {
       await openReminders(page)
       await openAllSlots(page)
       const row = (title: string) => page.locator('li[data-reminder-id]', { hasText: title })
 
-      await row('A thought considered quietly').click()
-      await expect(row('A thought considered quietly')).toHaveCount(0)
-      await expect(row('A thought that stays put')).toBeVisible()
+      await row(tAThoughtConsideredQuietly).click()
+      await expect(row(tAThoughtConsideredQuietly)).toHaveCount(0)
+      await expect(row(tAThoughtThatStays)).toBeVisible()
       await expect(
-        page.getByText('Considered \u201cA thought considered quietly\u201d'),
+        page.getByText(`Considered \u201c${tAThoughtConsideredQuietly}\u201d`),
       ).toBeVisible()
 
       // The surface still refreshes afterwards — a row that never reported
       // itself gone would have held the refresh shut.
       await toastUndo(page).click()
-      await expect(row('A thought considered quietly')).toBeVisible()
+      await expect(row(tAThoughtConsideredQuietly)).toBeVisible()
     } finally {
       await page.emulateMedia({ reducedMotion: 'no-preference' })
       await deleteTasks(page, ids)

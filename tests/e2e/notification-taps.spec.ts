@@ -10,7 +10,7 @@
  * and shows today whatever the hour (the card pages through every period of
  * the day), and every prompt key is read from `GET /api/reminders`.
  */
-import { test, expect } from './fixtures'
+import { test, expect, uniqueTitle } from './fixtures'
 import type { Page } from '@playwright/test'
 
 const created: number[] = []
@@ -21,11 +21,18 @@ async function userSlots(page: Page): Promise<{ id: number; start_time: string }
   return [...slots].sort((a, b) => a.start_time.localeCompare(b.start_time))
 }
 
-/** A daily reminder at the start of this period. */
+/**
+ * A daily reminder at the start of this period. The title is made unique: the
+ * rows are found by id, and a retried attempt never meets the last one's.
+ */
 async function makeReminder(page: Page, title: string, slot: { start_time: string }) {
   const [h, m] = slot.start_time.split(':').map(Number)
   const res = await page.request.post('/api/tasks', {
-    data: { title, is_reminder: true, rrule: `FREQ=DAILY;BYHOUR=${h};BYMINUTE=${m}` },
+    data: {
+      title: uniqueTitle(title),
+      is_reminder: true,
+      rrule: `FREQ=DAILY;BYHOUR=${h};BYMINUTE=${m}`,
+    },
   })
   expect(res.ok()).toBeTruthy()
   const id = (await res.json()).data.id as number
@@ -33,10 +40,10 @@ async function makeReminder(page: Page, title: string, slot: { start_time: strin
   return id
 }
 
-/** A daily quota of one, its prompt in this period; returns its prompt key. */
+/** A daily quota of one (unique title), its prompt in this period; returns its prompt key. */
 async function makePromptIn(page: Page, title: string, slot: { id: number }) {
   const res = await page.request.post('/api/tasks', {
-    data: { title, rrule: 'FREQ=DAILY', progress_target: 1, is_tracked: true },
+    data: { title: uniqueTitle(title), rrule: 'FREQ=DAILY', progress_target: 1, is_tracked: true },
   })
   expect(res.ok()).toBeTruthy()
   const id = (await res.json()).data.id as number
