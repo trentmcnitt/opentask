@@ -48,6 +48,7 @@ import { getOverdueCount } from '@/core/notifications/dismiss'
 import { lastBadgeSent, usersWithNonZeroBadge } from '@/core/notifications/badge-state'
 import { effectiveDueAt } from '@/core/recurrence/occurrence'
 import { dayBoundaryForUser } from '@/core/tasks/rollover-time'
+import { DUE_CANDIDATE_SQL } from '@/core/tasks/currently-due'
 import {
   APP_URL,
   OVERDUE_SUMMARY_COLLAPSE_ID,
@@ -439,23 +440,12 @@ function overdueTasksAt(now: Date): OverdueTask[] {
              u.critical_alert_volume
       FROM tasks t
       INNER JOIN users u ON t.user_id = u.id
-      WHERE t.done = 0
-        AND t.deleted_at IS NULL
-        AND t.archived_at IS NULL
-        AND ${notifiableUserSql('u')}
-        -- §5: tracked items are exempt from the cadence loop (see
-        -- currently-due.ts for the rationale).
-        AND t.progress_target <= 1
-        AND t.is_tracked = 0
-        -- §6: reminders are never overdue — their period notifies (Medium+
-        -- ones by name, reminder-nags.ts), never this checker.
-        AND t.is_reminder = 0
-        -- On deck (2026-10-20): a target-less deck never nags (see currently-due.ts).
-        AND (t.on_deck_day IS NULL OR t.due_at IS NOT NULL)
-        AND (
-          t.rrule IS NOT NULL
-          OR (t.due_at IS NOT NULL AND datetime(t.due_at) <= datetime(?))
-        )
+      WHERE ${notifiableUserSql('u')}
+        -- The badge's and the sweep's own candidates (currently-due.ts), for
+        -- every notifiable user at once: quotas, reminders (their period
+        -- notifies — Medium+ ones by name, reminder-nags.ts), target-less
+        -- decks, archived and done rows are never this checker's.
+        AND (${DUE_CANDIDATE_SQL})
       ORDER BY t.priority DESC, t.due_at ASC
     `,
     )
@@ -476,6 +466,8 @@ function overdueTasksAt(now: Date): OverdueTask[] {
     return dayStarts.get(userId)!
   }
   return targeted.flatMap((task) => {
+    // `isCurrentlyDue`'s own test (effective at or before now), kept open
+    // here because the push needs the effective time itself.
     const effective = effectiveDueAt(task, task.timezone, dayStartOf(task.user_id), now)
     if (!effective || effective.getTime() > now.getTime()) return []
     return [{ ...task, effective_due_at: effective.toISOString() }]
