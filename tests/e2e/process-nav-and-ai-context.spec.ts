@@ -37,8 +37,9 @@ const THEMES = ['light', 'dark'] as const
  * The handler fetches the real answer first, so a read the page starts late
  * (the dashboard's, right before a test's last assertion) can still be in
  * its `route.fetch()` when the test ends — the page then closes under it and
- * the fetch fails the test ("route.fetch: Test ended.", CI 2026-12-07,
- * `:200` dark). So every handler run is tracked, and the AI describe's
+ * the fetch fails a test — its own in teardown, or the next one ("route.fetch:
+ * Test ended.", seen under local CPU load at `:200` dark, and reproduced by
+ * delaying the fetch). So every handler run is tracked, and the AI describe's
  * `afterEach` waits for them all (`aiReadsSettled`) while the page is open.
  */
 const aiReads = new Set<Promise<void>>()
