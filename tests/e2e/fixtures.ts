@@ -943,9 +943,9 @@ export async function remindersCardOn(
  * own copy of these; they share this one.
  *
  * Pin at or before real now, never ahead: the cron jobs run on the shifted
- * clock for every user (AGENTS.md § Pinning the server's clock). And the task
- * rollover is stamped as of REAL now first, so a cron run on the pinned clock
- * finds its day already done and leaves every user's targets alone.
+ * clock for every user. And the task rollover is stamped as of REAL now
+ * first, so a cron run on the pinned clock finds its day already done and
+ * leaves every user's targets alone. (AGENTS.md, "Pinning the server's clock".)
  */
 
 /** The E2E user's zone (globalSetup seeds it; `E2E_TZ` overrides). */
