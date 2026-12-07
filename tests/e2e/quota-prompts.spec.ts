@@ -92,9 +92,10 @@ test.describe('Quota prompts', () => {
   test('the circle considers a prompt without logging, and the header Undo brings it back', async ({
     authenticatedPage: page,
   }) => {
-    const id = await makeQuota(page, 'E2E prompt consider')
+    const tE2ePromptConsider = uniqueTitle('E2E prompt consider')
+    const id = await makeQuota(page, tE2ePromptConsider)
     await page.goto('/reminders')
-    const row = promptRow(page, 'E2E prompt consider')
+    const row = promptRow(page, tE2ePromptConsider)
     await expect(row).toBeVisible()
     await expectCount(row, '0 of 3 this week')
     // A dashed circle, not the reminder's solid one: on a prompt it means
@@ -120,15 +121,16 @@ test.describe('Quota prompts', () => {
     const undone = page.waitForResponse((r) => r.url().includes('/api/undo'))
     await page.getByRole('banner').getByRole('button', { name: /^Undo/ }).click()
     await undone
-    await expect(promptRow(page, 'E2E prompt consider')).toBeVisible()
+    await expect(promptRow(page, tE2ePromptConsider)).toBeVisible()
   })
 
   test('the square checkbox logs one, and the toast Undo takes it back', async ({
     authenticatedPage: page,
   }) => {
-    const id = await makeQuota(page, 'E2E prompt did')
+    const tE2ePromptDid = uniqueTitle('E2E prompt did')
+    const id = await makeQuota(page, tE2ePromptDid)
     await page.goto('/reminders')
-    const row = promptRow(page, 'E2E prompt did')
+    const row = promptRow(page, tE2ePromptDid)
     await expect(row).toBeVisible()
 
     const did = page.waitForResponse((r) => r.url().includes('/api/quota-prompts/did'))
@@ -140,17 +142,18 @@ test.describe('Quota prompts', () => {
     const undone = page.waitForResponse((r) => r.url().includes('/api/undo'))
     await page.locator('[data-sonner-toast]').getByRole('button', { name: 'Undo' }).click()
     await undone
-    await expect(promptRow(page, 'E2E prompt did')).toBeVisible()
-    await expectCount(promptRow(page, 'E2E prompt did'), '0 of 3 this week')
+    await expect(promptRow(page, tE2ePromptDid)).toBeVisible()
+    await expectCount(promptRow(page, tE2ePromptDid), '0 of 3 this week')
     expect(await progressOf(page, id)).toBe(0)
   })
 
   test("a prompt's hold opens its quota's bubble, whose switch turns it off", async ({
     authenticatedPage: page,
   }) => {
-    await makeQuota(page, 'E2E prompt editor')
+    const tE2ePromptEditor = uniqueTitle('E2E prompt editor')
+    await makeQuota(page, tE2ePromptEditor)
     await page.goto('/reminders')
-    const row = promptRow(page, 'E2E prompt editor')
+    const row = promptRow(page, tE2ePromptEditor)
     await expect(row).toBeVisible()
 
     // Press and hold: the quota's bubble — on a prompt the hold never selects.
@@ -171,7 +174,7 @@ test.describe('Quota prompts', () => {
     await page.getByRole('button', { name: 'Save' }).click()
     const body = await (await saved).json()
     expect(body.data.quota_prompt_config).toEqual({ enabled: false })
-    await expect(promptRow(page, 'E2E prompt editor')).toHaveCount(0)
+    await expect(promptRow(page, tE2ePromptEditor)).toHaveCount(0)
   })
 
   test("the count names its period, in the Quotas panel's words — on the dashboard card too", async ({
@@ -289,11 +292,12 @@ test.describe('Quota prompts — moving', () => {
   test('a period chip in the bubble moves a prompt for good; the toast Undo puts it back', async ({
     authenticatedPage: page,
   }) => {
-    const id = await makeQuota(page, 'E2E prompt move')
+    const tE2ePromptMove = uniqueTitle('E2E prompt move')
+    const id = await makeQuota(page, tE2ePromptMove)
     const slots = await userSlots(page)
     const last = slots[slots.length - 1]
     await page.goto('/reminders')
-    const row = promptRow(page, 'E2E prompt move')
+    const row = promptRow(page, tE2ePromptMove)
     await expect(row).toBeVisible()
     const from = await row.evaluate(
       (el) => el.closest('[data-slot-group]')!.getAttribute('data-slot-group')!,
@@ -311,18 +315,18 @@ test.describe('Quota prompts — moving', () => {
     await expect(page.locator('[data-track-popover]')).toHaveCount(0)
     const body = await (await saved).json()
     expect(body.data.quota_prompt_config).toEqual({ slot_id: last.id })
-    await expect(promptIn(page, last.label, 'E2E prompt move')).toBeVisible()
-    await expect(promptIn(page, from, 'E2E prompt move')).toHaveCount(0)
+    await expect(promptIn(page, last.label, tE2ePromptMove)).toBeVisible()
+    await expect(promptIn(page, from, tE2ePromptMove)).toHaveCount(0)
 
     const toast = page.locator('[data-sonner-toast]', {
-      hasText: `Moved “E2E prompt move” to ${last.label}`,
+      hasText: `Moved “${tE2ePromptMove}” to ${last.label}`,
     })
     await expect(toast).toBeVisible()
     const undone = page.waitForResponse((r) => r.url().includes('/api/undo'))
     await toast.getByRole('button', { name: 'Undo' }).click()
     await undone
-    await expect(promptIn(page, from, 'E2E prompt move')).toBeVisible()
-    await expect(promptIn(page, last.label, 'E2E prompt move')).toHaveCount(0)
+    await expect(promptIn(page, from, tE2ePromptMove)).toBeVisible()
+    await expect(promptIn(page, last.label, tE2ePromptMove)).toHaveCount(0)
     const after = await page.request.get(`/api/tasks/${id}`)
     expect((await after.json()).data.quota_prompt_config).toBeNull()
   })
@@ -330,6 +334,7 @@ test.describe('Quota prompts — moving', () => {
   test('a daily row moves only its own numbers — at phone width', async ({
     authenticatedPage: page,
   }) => {
+    const tE2ePromptDaily = uniqueTitle('E2E prompt daily')
     await page.setViewportSize({ width: 375, height: 812 })
     const prefs = (await (await page.request.get('/api/user/preferences')).json()).data
     const slots = await userSlots(page)
@@ -339,10 +344,10 @@ test.describe('Quota prompts — moving', () => {
       data: { quota_prompt_slot_id: first.id },
     })
     try {
-      await makeQuota(page, 'E2E prompt daily', 'FREQ=DAILY', 2)
+      await makeQuota(page, tE2ePromptDaily, 'FREQ=DAILY', 2)
       await page.goto('/reminders')
-      await expect(promptIn(page, first.label, 'E2E prompt daily')).toBeVisible()
-      const row = promptIn(page, second.label, 'E2E prompt daily')
+      await expect(promptIn(page, first.label, tE2ePromptDaily)).toBeVisible()
+      const row = promptIn(page, second.label, tE2ePromptDaily)
       await expect(row).toBeVisible()
       // The count says which period it is counting: a daily quota's is today.
       await expectCount(row, '0 of 2 today')
@@ -363,10 +368,10 @@ test.describe('Quota prompts — moving', () => {
       await bubble.locator(`[data-prompt-period="${last.id}"]`).click()
       const body = await (await saved).json()
       expect(body.data.quota_prompt_config).toEqual({ numbers: { '2': last.id } })
-      await expect(promptIn(page, last.label, 'E2E prompt daily')).toBeVisible()
-      await expect(promptIn(page, second.label, 'E2E prompt daily')).toHaveCount(0)
+      await expect(promptIn(page, last.label, tE2ePromptDaily)).toBeVisible()
+      await expect(promptIn(page, second.label, tE2ePromptDaily)).toHaveCount(0)
       // The 1st stays where it was.
-      await expect(promptIn(page, first.label, 'E2E prompt daily')).toBeVisible()
+      await expect(promptIn(page, first.label, tE2ePromptDaily)).toBeVisible()
     } finally {
       await page.request.patch('/api/user/preferences', {
         data: { quota_prompt_slot_id: prefs.quota_prompt_slot_id ?? null },
@@ -484,15 +489,17 @@ test.describe('Quota prompts — multi-edit', () => {
   test('a period for weekly and daily quotas at once — mixed first, one Undo after', async ({
     authenticatedPage: page,
   }) => {
+    const tE2eMultiWeekly = uniqueTitle('E2E multi weekly')
+    const tE2eMultiDaily = uniqueTitle('E2E multi daily')
     const slots = await userSlots(page)
     const [first, second] = slots
     const last = slots[slots.length - 1]
-    const weekly = await makeQuota(page, 'E2E multi weekly', 'FREQ=WEEKLY', 3)
-    const daily = await makeQuota(page, 'E2E multi daily', 'FREQ=DAILY', 3)
+    const weekly = await makeQuota(page, tE2eMultiWeekly, 'FREQ=WEEKLY', 3)
+    const daily = await makeQuota(page, tE2eMultiDaily, 'FREQ=DAILY', 3)
     await configure(page, weekly, { slot_id: last.id })
     await configure(page, daily, { slot_id: first.id, numbers: { '3': last.id } })
 
-    const field = await openDetails(page, ['E2E multi weekly', 'E2E multi daily'])
+    const field = await openDetails(page, [tE2eMultiWeekly, tE2eMultiDaily])
     // Both remind (the default for weekly and daily): the switch agrees.
     await expect(field.locator('[data-quota-prompt-enabled]')).toHaveAttribute(
       'aria-checked',
@@ -533,7 +540,7 @@ test.describe('Quota prompts — multi-edit', () => {
 
     // And the editor reads the restored disagreement again.
     await page.keyboard.press('Escape')
-    const again = await openDetails(page, ['E2E multi weekly', 'E2E multi daily'])
+    const again = await openDetails(page, [tE2eMultiWeekly, tE2eMultiDaily])
     await expect(again.locator('[data-quota-prompt-mixed="slot"]')).toHaveText('—')
   })
 })
@@ -576,13 +583,14 @@ test.describe('Quota prompts — selection', () => {
   test('a mixed selection is considered in one request, with one Undo', async ({
     authenticatedPage: page,
   }) => {
+    const [tThought, tQuota] = ['E2E select thought', 'E2E select quota'].map(uniqueTitle)
     const [slot] = await userSlots(page)
-    const reminder = await makeReminder(page, 'E2E select thought', slot)
-    const quota = await makeQuota(page, 'E2E select quota')
+    const reminder = await makeReminder(page, tThought, slot)
+    const quota = await makeQuota(page, tQuota)
     await placeIn(page, quota, { slot_id: slot.id })
     await page.goto('/reminders')
-    const thought = reminderRow(page, 'E2E select thought')
-    const prompt = promptRow(page, 'E2E select quota')
+    const thought = reminderRow(page, tThought)
+    const prompt = promptRow(page, tQuota)
     await expect(thought).toBeVisible()
     await expect(prompt).toBeVisible()
     const key = await prompt.getAttribute('data-prompt-key')
@@ -617,20 +625,21 @@ test.describe('Quota prompts — selection', () => {
     const undone = page.waitForResponse((r) => r.url().includes('/api/undo'))
     await page.locator('[data-sonner-toast]').getByRole('button', { name: 'Undo' }).click()
     await undone
-    await expect(reminderRow(page, 'E2E select thought')).toBeVisible()
-    await expect(promptRow(page, 'E2E select quota')).toBeVisible()
+    await expect(reminderRow(page, tThought)).toBeVisible()
+    await expect(promptRow(page, tQuota)).toBeVisible()
   })
 
   test('a mixed selection (a Shift-click range) disables Details; Delete is always offered', async ({
     authenticatedPage: page,
   }) => {
+    const [tRangeThought, tRangeQuota] = ['E2E range thought', 'E2E range quota'].map(uniqueTitle)
     const [slot] = await userSlots(page)
-    await makeReminder(page, 'E2E range thought', slot)
-    const quota = await makeQuota(page, 'E2E range quota')
+    await makeReminder(page, tRangeThought, slot)
+    const quota = await makeQuota(page, tRangeQuota)
     await placeIn(page, quota, { slot_id: slot.id })
     await page.goto('/reminders')
-    const thought = reminderRow(page, 'E2E range thought')
-    const prompt = promptRow(page, 'E2E range quota')
+    const thought = reminderRow(page, tRangeThought)
+    const prompt = promptRow(page, tRangeQuota)
     await expect(prompt).toBeVisible()
 
     // Reminders only: Details and Trash, as always.
@@ -665,21 +674,23 @@ test.describe('Quota prompts — selection', () => {
   test('a prompts-only selection opens Details on its quotas, deduped', async ({
     authenticatedPage: page,
   }) => {
+    const [tWeekly, tUntouched] = ['E2E details weekly', 'E2E details untouched'].map(uniqueTitle)
+    const tE2eDetailsDaily = uniqueTitle('E2E details daily')
     const slots = await userSlots(page)
     const [first, second] = slots
     const last = slots[slots.length - 1]
-    const weekly = await makeQuota(page, 'E2E details weekly')
-    const other = await makeQuota(page, 'E2E details untouched')
-    const daily = await makeQuota(page, 'E2E details daily', 'FREQ=DAILY', 2)
+    const weekly = await makeQuota(page, tWeekly)
+    const other = await makeQuota(page, tUntouched)
+    const daily = await makeQuota(page, tE2eDetailsDaily, 'FREQ=DAILY', 2)
     await placeIn(page, weekly, { slot_id: first.id })
     await placeIn(page, other, { slot_id: first.id })
     await placeIn(page, daily, { slot_id: first.id, numbers: { '2': second.id } })
     await page.goto('/reminders')
 
-    const dailyFirst = promptIn(page, first.label, 'E2E details daily')
-    const dailySecond = promptIn(page, second.label, 'E2E details daily')
-    await expect(promptRow(page, 'E2E details untouched')).toBeVisible()
-    await promptRow(page, 'E2E details weekly').click({ modifiers: ['ControlOrMeta'] })
+    const dailyFirst = promptIn(page, first.label, tE2eDetailsDaily)
+    const dailySecond = promptIn(page, second.label, tE2eDetailsDaily)
+    await expect(promptRow(page, tUntouched)).toBeVisible()
+    await promptRow(page, tWeekly).click({ modifiers: ['ControlOrMeta'] })
     await dailyFirst.click({ modifiers: ['ControlOrMeta'] })
     await dailySecond.click({ modifiers: ['ControlOrMeta'] })
     await expect(bar(page)).toContainText('3 selected')
@@ -701,12 +712,13 @@ test.describe('Quota prompts — selection', () => {
   })
 
   test("a daily quota's two prompts select separately", async ({ authenticatedPage: page }) => {
+    const tE2eSelectDaily = uniqueTitle('E2E select daily')
     const [first, second] = await userSlots(page)
-    const daily = await makeQuota(page, 'E2E select daily', 'FREQ=DAILY', 2)
+    const daily = await makeQuota(page, tE2eSelectDaily, 'FREQ=DAILY', 2)
     await placeIn(page, daily, { slot_id: first.id, numbers: { '2': second.id } })
     await page.goto('/reminders')
-    const one = promptIn(page, first.label, 'E2E select daily')
-    const two = promptIn(page, second.label, 'E2E select daily')
+    const one = promptIn(page, first.label, tE2eSelectDaily)
+    const two = promptIn(page, second.label, tE2eSelectDaily)
     await expect(one).toBeVisible()
     await expect(two).toBeVisible()
     const keys = [
@@ -1040,7 +1052,8 @@ test.describe('Quota prompts — widget deep link', () => {
   test('?prompt=<key> lifts that exact row in the dashboard’s card, not its sibling', async ({
     authenticatedPage: page,
   }) => {
-    const { id, one, two } = await twoRowQuota(page, 'E2E linked daily')
+    const tE2eLinkedDaily = uniqueTitle('E2E linked daily')
+    const { id, one, two } = await twoRowQuota(page, tE2eLinkedDaily)
     // Two rows of ONE quota (one task id): the key is what tells them apart.
     expect(one).not.toBe(two)
     const card = page.locator('[data-reminders-panel]')
@@ -1068,8 +1081,9 @@ test.describe('Quota prompts — widget deep link', () => {
   test('a key from another day lands on today’s row for the same quota and number', async ({
     authenticatedPage: page,
   }) => {
+    const tE2eStaleLinkDaily = uniqueTitle('E2E stale link daily')
     // A widget last drawn before midnight sends the day before's key.
-    const { two } = await twoRowQuota(page, 'E2E stale link daily')
+    const { two } = await twoRowQuota(page, tE2eStaleLinkDaily)
     const [, taskId, number, date] = two.split(':')
     const dayBefore = DateTime.fromISO(date).minus({ days: 1 }).toISODate()
     const stale = `q:${taskId}:${number}:${dayBefore}`
@@ -1090,11 +1104,15 @@ test.describe('Quota prompts — keyboard', () => {
   test('Enter on a focused prompt considers it and hands focus to the next row', async ({
     authenticatedPage: page,
   }) => {
+    const tE2ePromptFocusOne = uniqueTitle('E2E prompt focus one')
+    const tE2ePromptFocusTwo = uniqueTitle('E2E prompt focus two')
     // Two prompts, so the first one in the list has a row after it.
-    await makeQuota(page, 'E2E prompt focus one')
-    await makeQuota(page, 'E2E prompt focus two')
+    await makeQuota(page, tE2ePromptFocusOne)
+    await makeQuota(page, tE2ePromptFocusTwo)
     await page.goto('/reminders')
-    const rows = page.locator('li[data-prompt-key]', { hasText: /E2E prompt focus/ })
+    const rows = page
+      .locator('li[data-prompt-key]')
+      .filter({ hasText: new RegExp(`${tE2ePromptFocusOne}|${tE2ePromptFocusTwo}`) })
     await expect(rows).toHaveCount(2)
     const row = rows.first()
     const key = await row.getAttribute('data-prompt-key')
@@ -1124,14 +1142,15 @@ test.describe('Quota prompts — one check is one', () => {
   test("a daily quota's 2nd row, checked at 0, logs one — the 1st still waits", async ({
     authenticatedPage: page,
   }) => {
+    const tE2ePromptWalks = uniqueTitle('E2E prompt walks')
     const slots = await userSlots(page)
     const [first] = slots
     const last = slots[slots.length - 1]
-    const id = await makeQuota(page, 'E2E prompt walks', 'FREQ=DAILY', 2)
+    const id = await makeQuota(page, tE2ePromptWalks, 'FREQ=DAILY', 2)
     await placeIn(page, id, { slot_id: first.id, numbers: { '2': last.id } })
     await page.goto('/reminders')
-    const one = promptIn(page, first.label, 'E2E prompt walks')
-    const two = promptIn(page, last.label, 'E2E prompt walks')
+    const one = promptIn(page, first.label, tE2ePromptWalks)
+    const two = promptIn(page, last.label, tE2ePromptWalks)
     await expect(one).toBeVisible()
     await expect(two).toBeVisible()
     await expectCount(two, '0 of 2 today')
@@ -1165,18 +1184,19 @@ test.describe('Quota prompts — deleting from a selection', () => {
   test('a quota prompt alone: Delete asks once, deletes the quota, and Undo restores it', async ({
     authenticatedPage: page,
   }) => {
+    const tE2eDeleteQuotaAlone = uniqueTitle('E2E delete quota alone')
     const [slot] = await userSlots(page)
-    const quota = await makeQuota(page, 'E2E delete quota alone')
+    const quota = await makeQuota(page, tE2eDeleteQuotaAlone)
     await placeIn(page, quota, { slot_id: slot.id })
     await page.goto('/reminders')
-    const prompt = promptRow(page, 'E2E delete quota alone')
+    const prompt = promptRow(page, tE2eDeleteQuotaAlone)
     await prompt.click({ modifiers: ['ControlOrMeta'] })
     await bar(page)
       .getByRole('button', { name: /to trash/i })
       .click()
 
     await expect(dialog(page).getByRole('heading')).toHaveText('Delete this quota?')
-    await expect(dialog(page).locator('[data-delete-quota]')).toHaveText(['E2E delete quota alone'])
+    await expect(dialog(page).locator('[data-delete-quota]')).toHaveText([tE2eDeleteQuotaAlone])
     await expect(dialog(page)).toContainText('deletes the quota itself, not just today’s prompt')
     // No reminders in the selection: no "Reminders only".
     await expect(dialog(page).getByRole('button', { name: 'Reminders only' })).toHaveCount(0)
@@ -1187,32 +1207,36 @@ test.describe('Quota prompts — deleting from a selection', () => {
     await dialog(page).getByRole('button', { name: 'Delete quota' }).click()
     expect((await sent).request().postDataJSON()).toEqual({ ids: [quota] })
     await expect(prompt).toHaveCount(0)
-    await expect(page.getByText('Deleted quota “E2E delete quota alone”')).toBeVisible()
+    await expect(page.getByText(`Deleted quota “${tE2eDeleteQuotaAlone}”`)).toBeVisible()
     expect(await isTrashed(page, quota)).toBe(true)
 
     const undone = page.waitForResponse((r) => r.url().includes('/api/undo'))
     await page.locator('[data-sonner-toast]').getByRole('button', { name: 'Undo' }).click()
     await undone
-    await expect(promptRow(page, 'E2E delete quota alone')).toBeVisible()
+    await expect(promptRow(page, tE2eDeleteQuotaAlone)).toBeVisible()
     expect(await isTrashed(page, quota)).toBe(false)
   })
 
   test('a mix: Cancel changes nothing; Reminders only leaves the quotas; Delete all is one request and one Undo', async ({
     authenticatedPage: page,
   }) => {
+    const tE2eDeleteMixThought = uniqueTitle('E2E delete mix thought one')
+    const tE2eDeleteMixThought2 = uniqueTitle('E2E delete mix thought two')
+    const tE2eDeleteMixDaily = uniqueTitle('E2E delete mix daily')
+    const tE2eDeleteMixWeekly = uniqueTitle('E2E delete mix weekly')
     const [slot, laterSlot] = await userSlots(page)
-    const first = await makeReminder(page, 'E2E delete mix thought one', slot)
-    const second = await makeReminder(page, 'E2E delete mix thought two', slot)
+    const first = await makeReminder(page, tE2eDeleteMixThought, slot)
+    const second = await makeReminder(page, tE2eDeleteMixThought2, slot)
     // A daily quota of two: two prompt rows, ONE quota in the dialog.
-    const daily = await makeQuota(page, 'E2E delete mix daily', 'FREQ=DAILY', 2)
-    const weekly = await makeQuota(page, 'E2E delete mix weekly')
+    const daily = await makeQuota(page, tE2eDeleteMixDaily, 'FREQ=DAILY', 2)
+    const weekly = await makeQuota(page, tE2eDeleteMixWeekly)
     await placeIn(page, weekly, { slot_id: slot.id })
     await placeIn(page, daily, { slot_id: slot.id, numbers: { '2': laterSlot.id } })
     await page.goto('/reminders')
-    const thoughtOne = reminderRow(page, 'E2E delete mix thought one')
-    const thoughtTwo = reminderRow(page, 'E2E delete mix thought two')
-    const dailyRows = promptRow(page, 'E2E delete mix daily')
-    const weeklyRow = promptRow(page, 'E2E delete mix weekly')
+    const thoughtOne = reminderRow(page, tE2eDeleteMixThought)
+    const thoughtTwo = reminderRow(page, tE2eDeleteMixThought2)
+    const dailyRows = promptRow(page, tE2eDeleteMixDaily)
+    const weeklyRow = promptRow(page, tE2eDeleteMixWeekly)
     await expect(weeklyRow).toBeVisible()
     await expect(dailyRows).toHaveCount(2)
     const dailyCount = 2
@@ -1277,7 +1301,7 @@ test.describe('Quota prompts — deleting from a selection', () => {
       .getByRole('button', { name: 'Undo' })
       .click()
     await undone
-    await expect(reminderRow(page, 'E2E delete mix thought two')).toBeVisible()
+    await expect(reminderRow(page, tE2eDeleteMixThought2)).toBeVisible()
     expect(await isTrashed(page, daily)).toBe(false)
     expect(await isTrashed(page, weekly)).toBe(false)
   })

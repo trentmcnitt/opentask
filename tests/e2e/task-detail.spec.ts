@@ -114,10 +114,11 @@ test.describe('Task detail', () => {
   test('save-and-leave stores the edit before the next page loads', async ({
     authenticatedPage: page,
   }) => {
-    const id = await createTask(page, 'Leave-with-save probe')
+    const tLeaveWithSaveProbe = uniqueTitle('Leave-with-save probe')
+    const id = await createTask(page, tLeaveWithSaveProbe)
     try {
       await page.goto(`/tasks/${id}`)
-      await stageTitle(page, 'Leave-with-save probe', 'Leave-with-save probe, renamed')
+      await stageTitle(page, tLeaveWithSaveProbe, `${tLeaveWithSaveProbe}, renamed`)
 
       await page.getByRole('button', { name: 'Back to dashboard' }).click()
       const dialog = page.getByRole('alertdialog', { name: 'Unsaved Changes' })
@@ -126,7 +127,7 @@ test.describe('Task detail', () => {
 
       // Not polled: the page may only leave once the PATCH has landed, so the
       // new title is already stored by the time the dashboard loads.
-      expect(await taskTitle(page, id)).toBe('Leave-with-save probe, renamed')
+      expect(await taskTitle(page, id)).toBe(`${tLeaveWithSaveProbe}, renamed`)
 
       // One toast: the save's own description, carrying Undo — not a second,
       // generic "Changes saved" on top of it.
@@ -142,10 +143,11 @@ test.describe('Task detail', () => {
   test('a failed save-and-leave stays on the page with the edit', async ({
     authenticatedPage: page,
   }) => {
-    const id = await createTask(page, 'Failed-save probe')
+    const tFailedSaveProbe = uniqueTitle('Failed-save probe')
+    const id = await createTask(page, tFailedSaveProbe)
     try {
       await page.goto(`/tasks/${id}`)
-      await stageTitle(page, 'Failed-save probe', 'Failed-save probe, renamed')
+      await stageTitle(page, tFailedSaveProbe, `${tFailedSaveProbe}, renamed`)
 
       // Refuse the save once.
       await page.route(`**/api/tasks/${id}`, (route) =>
@@ -165,14 +167,14 @@ test.describe('Task detail', () => {
       await expect(page.getByText('The server said no')).toBeVisible()
       await expect(dialog).toHaveCount(0)
       await expect(toasts(page)).toHaveCount(1)
-      expect(await taskTitle(page, id)).toBe('Failed-save probe')
+      expect(await taskTitle(page, id)).toBe(tFailedSaveProbe)
 
       // Still here, edit still staged: the panel's own Save now stores it.
       await page.unroute(`**/api/tasks/${id}`)
       await expect(page).toHaveURL(`/tasks/${id}`)
-      await expect(page.getByText('Failed-save probe, renamed', { exact: true })).toBeVisible()
+      await expect(page.getByText(`${tFailedSaveProbe}, renamed`, { exact: true })).toBeVisible()
       await page.getByRole('button', { name: 'Save', exact: true }).click()
-      await expect.poll(() => taskTitle(page, id)).toBe('Failed-save probe, renamed')
+      await expect.poll(() => taskTitle(page, id)).toBe(`${tFailedSaveProbe}, renamed`)
       await expect(page).toHaveURL(`/tasks/${id}`)
     } finally {
       await page.request.delete(`/api/tasks/${id}`)
@@ -182,9 +184,10 @@ test.describe('Task detail', () => {
   test('a save the editor declines stays on the page and says why', async ({
     authenticatedPage: page,
   }) => {
+    const tDeclinedSaveProbe = uniqueTitle('Declined-save probe')
     // A quota's editor refuses a target outside 1..1000: nothing is sent, so
     // leaving must neither claim a save nor go.
-    const id = await createTask(page, 'Declined-save probe', {
+    const id = await createTask(page, tDeclinedSaveProbe, {
       progress_target: 2,
       rrule: 'FREQ=WEEKLY',
     })
@@ -224,7 +227,8 @@ test.describe('Task detail: every time', () => {
   test('every time: Save returns to this one; save-and-leave stores a changed schedule', async ({
     authenticatedPage: page,
   }) => {
-    const id = await createTask(page, 'Every-time page probe', {
+    const tEveryTimePageProbe = uniqueTitle('Every-time page probe')
+    const id = await createTask(page, tEveryTimePageProbe, {
       rrule: 'FREQ=WEEKLY;BYDAY=FR;BYHOUR=16;BYMINUTE=0',
     })
     try {
