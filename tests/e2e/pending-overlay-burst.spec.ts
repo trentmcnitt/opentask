@@ -18,6 +18,12 @@
  * recorded, so a one-frame blip fails. Several tap paces, since the race
  * depends on how the taps fall between the answers.
  *
+ * When to stop recording is decided by counting, not by a timer
+ * (`SlowNetwork.settled`): once nothing routed is still out and a refresh
+ * requested after the last write answered has been delivered, no payload on
+ * its way can still list a tapped row. (A fixed 1.5 s pause stood here
+ * before: about 15 s a suite, with no account of what had landed.)
+ *
  * Its own user (`queue@opentask.local`, as deadlines-teal): the switch on.
  * Unique titles; every task trashed in `finally`.
  */
@@ -51,21 +57,47 @@ async function trash(page: Page, ids: number[]) {
   if (ids.length) await page.request.post('/api/tasks/bulk/delete', { data: { ids } })
 }
 
-/** Records, on every animation frame, the ids of the card's waiting rows. */
-async function recordFrames(page: Page) {
-  await page.evaluate(() => {
+/** Which rows the frame recorder reads, and where each keeps its id. */
+interface Rows {
+  /** Every row of the list. */
+  selector: string
+  /** The attribute holding the row's id, less `prefix`. */
+  attr: string
+  prefix?: string
+  /** Only rows still showing their "Mark …" circle (not ones already handled). */
+  waiting?: boolean
+}
+
+/** The task card's waiting rows. */
+const CARD_ROWS: Rows = {
+  selector: '[data-tasks-panel] [data-segment-task]',
+  attr: 'data-segment-task',
+  waiting: true,
+}
+/** The dashboard task list's rows. */
+const LIST_ROWS: Rows = { selector: '[id^="task-row-"]', attr: 'id', prefix: 'task-row-' }
+/** The /reminders page's waiting rows. */
+const REMINDER_ROWS: Rows = {
+  selector: '[data-reminder-id]',
+  attr: 'data-reminder-id',
+  waiting: true,
+}
+
+/** Records, on every animation frame, the ids of the `rows` on screen. */
+async function recordFrames(page: Page, rows: Rows) {
+  await page.evaluate(({ selector, attr, prefix = '', waiting = false }) => {
     const w = window as unknown as { __frames: string[]; __raf: number }
     w.__frames = []
     const tick = () => {
-      const ids = [...document.querySelectorAll('[data-tasks-panel] [data-segment-task]')]
-        .filter((r) => r.querySelector('button[aria-label^="Mark \\""]'))
-        .map((r) => r.getAttribute('data-segment-task'))
+      const ids = [...document.querySelectorAll(selector)]
+        .filter((r) => !waiting || r.querySelector('button[aria-label^="Mark \\""]'))
+        .map((r) => (r.getAttribute(attr) ?? '').slice(prefix.length))
       const line = ids.join(',')
       if (w.__frames[w.__frames.length - 1] !== line) w.__frames.push(line)
       w.__raf = requestAnimationFrame(tick)
     }
     tick()
-  })
+  }, rows)
 }
 
 async function stopFrames(page: Page): Promise<string[][]> {
@@ -88,6 +120,71 @@ function reappeared(frames: string[][], ids: number[]): number[] {
     }
     return false
   })
+}
+
+const later = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/**
+ * The slow network, counted. Each routed request is fetched from the server at
+ * once (so its payload is fixed when the page asked for it) and handed to the
+ * page `delayMs` later — the delays and the tap gaps are this spec's inputs,
+ * the shape of the race, not waits for anything.
+ *
+ * `settled()` is the end of the burst, decided by counting: no routed request
+ * is still out, and a refresh the page asked for after the last write was
+ * answered has been delivered. Every payload that could still list a tapped
+ * row was asked for before that write answered, so by then each has been
+ * delivered to the page. It also refuses to settle if no write ever went
+ * through a `write` route: a route that matches nothing the page sends (the
+ * reminders half routed `bulk/complete` while the circle posts `/:id/done`)
+ * would leave the race unexercised and the burst trivially "settled".
+ */
+class SlowNetwork {
+  private seq = 0
+  private out = 0
+  private lastWriteAnswered = 0
+  private freshRefreshDelivered = false
+  private writesSeen = 0
+
+  constructor(private readonly page: Page) {}
+
+  /**
+   * Route `pattern` through the slow network: a `write`, a `refresh` of the
+   * list under test, or `other` (counted while out, but no list's refresh).
+   */
+  async route(pattern: string | RegExp, delayMs: number, kind: 'write' | 'refresh' | 'other') {
+    await this.page.route(pattern, async (route: Route) => {
+      const askedAt = ++this.seq
+      this.out++
+      if (kind === 'write') this.writesSeen++
+      try {
+        const response = await route.fetch()
+        await later(delayMs)
+        // A write is stamped BEFORE it is handed over: the page's follow-up
+        // refresh can reach this handler before `fulfill` returns here, and
+        // must count as asked after the answer.
+        if (kind === 'write') {
+          this.lastWriteAnswered = ++this.seq
+          this.freshRefreshDelivered = false
+        }
+        await route.fulfill({ response })
+        if (kind === 'refresh' && askedAt > this.lastWriteAnswered) {
+          this.freshRefreshDelivered = true
+        }
+      } finally {
+        this.out--
+      }
+    })
+  }
+
+  async settled() {
+    expect(this.writesSeen, 'no write went through a slowed write route').toBeGreaterThan(0)
+    await expect
+      .poll(() => this.out === 0 && this.freshRefreshDelivered, {
+        message: 'every routed request answered, and a refresh after the last write delivered',
+      })
+      .toBe(true)
+  }
 }
 
 const firstCircle = (page: Page) =>
@@ -129,29 +226,18 @@ for (const { gap, viewport } of RUNS) {
       for (let i = 0; i < 7; i++) {
         ids.push(await create(page, { title: uniqueTitle(`CB burst ${i}`), horizon: 'days' }))
       }
-      const later = (ms: number) => new Promise((r) => setTimeout(r, ms))
-      await page.route(/\/api\/reminders(\?|$)/, async (route: Route) => {
-        const response = await route.fetch()
-        await later(450)
-        await route.fulfill({ response })
-      })
-      await page.route(/\/api\/tasks\?limit=/, async (route: Route) => {
-        const response = await route.fetch()
-        await later(350)
-        await route.fulfill({ response })
-      })
-      await page.route('**/api/task-segments/consider', async (route: Route) => {
-        const response = await route.fetch()
-        await later(250)
-        await route.fulfill({ response })
-      })
+      const network = new SlowNetwork(page)
+      await network.route(/\/api\/reminders(\?|$)/, 450, 'refresh')
+      // The dashboard's task list, not the card: slow too, but not its refresh.
+      await network.route(/\/api\/tasks\?limit=/, 350, 'other')
+      await network.route('**/api/task-segments/consider', 250, 'write')
       await page.goto('/?tasks=days')
       await expect(page.locator('[data-tasks-panel]')).toHaveAttribute(
         'data-tasks-page',
         'tasks:days',
       )
       await expect(firstCircle(page)).toBeVisible()
-      await recordFrames(page)
+      await recordFrames(page, CARD_ROWS)
       const tapped: number[] = []
       for (let i = 0; i < 5; i++) {
         const circle = firstCircle(page)
@@ -165,7 +251,7 @@ for (const { gap, viewport } of RUNS) {
       for (const id of tapped) {
         await expect(page.locator(`[data-tasks-panel] [data-segment-task="${id}"]`)).toHaveCount(0)
       }
-      await later(1500)
+      await network.settled()
       const frames = await stopFrames(page)
       expect(new Set(tapped).size, `tapped ${tapped}`).toBe(5)
       expect(reappeared(frames, tapped), `frames: ${JSON.stringify(frames)}`).toEqual([])
@@ -184,7 +270,6 @@ for (const { gap, viewport } of RUNS) {
 for (const gap of [120, 650]) {
   test(`the task list: five Done taps ${gap} ms apart, no row comes back`, async ({ page }) => {
     const ids: number[] = []
-    const later = (ms: number) => new Promise((r) => setTimeout(r, ms))
     const project = await page.request.post('/api/projects', {
       data: { name: uniqueTitle('CB project') },
     })
@@ -202,32 +287,14 @@ for (const gap of [120, 650]) {
       }
       // A write answering slower than a refresh: the order that let an older
       // refresh land after the next tap had taken its row off.
-      await page.route(/\/api\/tasks\?limit=/, async (route: Route) => {
-        const response = await route.fetch()
-        await later(300)
-        await route.fulfill({ response })
-      })
-      await page.route(/\/api\/tasks\/\d+\/done$/, async (route: Route) => {
-        const response = await route.fetch()
-        await later(600)
-        await route.fulfill({ response })
-      })
+      const network = new SlowNetwork(page)
+      await network.route(/\/api\/tasks\?limit=/, 300, 'refresh')
+      await network.route(/\/api\/tasks\/\d+\/done$/, 600, 'write')
       await page.goto(`/?project=${projectId}`)
       const doneButton = () => page.getByRole('button', { name: /^Mark ".*CB list.*" as done$/ })
       // Six of the seven show (the list's row cap): enough for five taps.
       await expect(doneButton().nth(5)).toBeVisible()
-      await page.evaluate(() => {
-        const w = window as unknown as { __frames: string[]; __raf: number }
-        w.__frames = []
-        const tick = () => {
-          const line = [...document.querySelectorAll('[id^="task-row-"]')]
-            .map((r) => r.id.slice('task-row-'.length))
-            .join(',')
-          if (w.__frames[w.__frames.length - 1] !== line) w.__frames.push(line)
-          w.__raf = requestAnimationFrame(tick)
-        }
-        tick()
-      })
+      await recordFrames(page, LIST_ROWS)
       const tapped: number[] = []
       for (let i = 0; i < 5; i++) {
         const button = doneButton().first()
@@ -237,7 +304,7 @@ for (const gap of [120, 650]) {
         await later(gap)
       }
       for (const id of tapped) await expect(page.locator(`#task-row-${id}`)).toHaveCount(0)
-      await later(1500)
+      await network.settled()
       const frames = await stopFrames(page)
       expect(new Set(tapped).size, `tapped ${tapped}`).toBe(5)
       expect(reappeared(frames, tapped), `frames: ${JSON.stringify(frames)}`).toEqual([])
@@ -257,7 +324,6 @@ for (const gap of [120, 650]) {
 for (const gap of [120, 650]) {
   test(`reminders: five Considered taps ${gap} ms apart, no row comes back`, async ({ page }) => {
     const ids: number[] = []
-    const later = (ms: number) => new Promise((r) => setTimeout(r, ms))
     try {
       const slots = (await (await page.request.get('/api/time-slots')).json()).data.time_slots as {
         start_time: string
@@ -272,16 +338,11 @@ for (const gap of [120, 650]) {
           }),
         )
       }
-      await page.route(/\/api\/reminders(\?|$)/, async (route: Route) => {
-        const response = await route.fetch()
-        await later(300)
-        await route.fulfill({ response })
-      })
-      await page.route('**/api/tasks/bulk/complete', async (route: Route) => {
-        const response = await route.fetch()
-        await later(600)
-        await route.fulfill({ response })
-      })
+      const network = new SlowNetwork(page)
+      await network.route(/\/api\/reminders(\?|$)/, 300, 'refresh')
+      // The circle's write: `POST /api/tasks/:id/done` (`completionRequest`,
+      // src/lib/prompt-intents.ts), one reminder per tap.
+      await network.route(/\/api\/tasks\/\d+\/done$/, 600, 'write')
       await page.goto('/reminders')
       const circle = () =>
         page.getByRole('button', { name: /^Mark ".*CB reminder.*" as considered$/ })
@@ -293,19 +354,7 @@ for (const gap of [120, 650]) {
       const showAll = slot.getByRole('button', { name: /^Show all \d+/ })
       if ((await showAll.count()) > 0) await showAll.click()
       await expect(circle()).toHaveCount(7)
-      await page.evaluate(() => {
-        const w = window as unknown as { __frames: string[]; __raf: number }
-        w.__frames = []
-        const tick = () => {
-          const line = [...document.querySelectorAll('[data-reminder-id]')]
-            .filter((r) => r.querySelector('button[aria-label^="Mark \\""]'))
-            .map((r) => r.getAttribute('data-reminder-id'))
-            .join(',')
-          if (w.__frames[w.__frames.length - 1] !== line) w.__frames.push(line)
-          w.__raf = requestAnimationFrame(tick)
-        }
-        tick()
-      })
+      await recordFrames(page, REMINDER_ROWS)
       const tapped: number[] = []
       for (let i = 0; i < 5; i++) {
         const button = circle().first()
@@ -317,7 +366,7 @@ for (const gap of [120, 650]) {
         await later(gap)
       }
       await expect(circle()).toHaveCount(2)
-      await later(1500)
+      await network.settled()
       const frames = await stopFrames(page)
       expect(new Set(tapped).size, `tapped ${tapped}`).toBe(5)
       expect(reappeared(frames, tapped), `frames: ${JSON.stringify(frames)}`).toEqual([])
