@@ -8,7 +8,7 @@
  * The shared test user, quota reminders on; a unique title, trashed in
  * `finally`.
  */
-import { test, expect, uniqueTitle } from './fixtures'
+import { test, expect, uniqueTitle, remindersCardOn } from './fixtures'
 import type { Locator, Page } from '@playwright/test'
 
 interface Slot {
@@ -20,26 +20,6 @@ async function firstSlot(page: Page): Promise<Slot> {
   const res = await page.request.get('/api/time-slots')
   const slots = (await res.json()).data.time_slots as Slot[]
   return [...slots].sort((a, b) => a.start_time.localeCompare(b.start_time))[0]
-}
-
-/** The Reminders card on `slotId`'s page, its rows all shown. */
-async function cardOn(page: Page, slotId: number): Promise<Locator> {
-  const card = page.locator('section[data-reminders-panel]')
-  await expect(card).toBeVisible()
-  for (let i = 0; i < 10; i++) {
-    const at = Number(await card.getAttribute('data-reminders-slot'))
-    if (at === slotId) break
-    const prev = card.getByRole('button', { name: 'Previous time slot' })
-    await (
-      at > slotId && (await prev.isEnabled())
-        ? prev
-        : card.getByRole('button', { name: 'Next time slot' })
-    ).click()
-  }
-  await expect(card).toHaveAttribute('data-reminders-slot', String(slotId))
-  const more = card.getByRole('button', { name: /show more/i })
-  if (await more.isVisible()) await more.click()
-  return card
 }
 
 async function hold(page: Page, row: Locator, bubble: Locator) {
@@ -65,7 +45,7 @@ async function withQuotaBubble(page: Page, run: (bubble: Locator) => Promise<voi
     })
     expect(placed.ok()).toBeTruthy()
     await page.goto('/')
-    const card = await cardOn(page, slot.id)
+    const card = await remindersCardOn(page, slot.id)
     const bubble = page.locator(`[data-track-popover="${id}"]`)
     await hold(page, card.locator('li[data-prompt-key]', { hasText: title }), bubble)
     await run(bubble)

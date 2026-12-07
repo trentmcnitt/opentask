@@ -31,6 +31,7 @@ import {
   uniqueTitle,
   waitForPrefsLoaded,
   withPreferences,
+  pickCalendarDay,
 } from './fixtures'
 import type { Page } from '@playwright/test'
 import { DateTime } from 'luxon'
@@ -418,18 +419,9 @@ test.describe('Dashboard multi-select — the panel date line and "…" menu', (
         const setDate = page.getByRole('button', { name: 'Set Date', exact: true })
         await expect(setDate).toBeVisible()
 
-        // The calendar opens on the selection's month; step forward if the
-        // target day is not on it. Day cells are keyed by the browser's own
-        // toLocaleDateString, so the key is built in the page.
-        const dayKey = await page.evaluate(
-          ([y, m, d]) => new Date(y, m - 1, d).toLocaleDateString(),
-          [target.year, target.month, target.day],
-        )
-        const day = page.locator(`button[data-day="${dayKey}"]`).first()
-        if ((await day.count()) === 0) {
-          await page.getByRole('button', { name: /next month/i }).click()
-        }
-        await day.click()
+        // The calendar opens on the selection's month; `pickCalendarDay`
+        // turns to the target's when it is not that one.
+        await pickCalendarDay(page, target.toISODate()!)
         await page.getByRole('textbox', { name: 'Hour' }).fill('10')
         await page.getByRole('textbox', { name: 'Minute' }).fill('30')
         const period = page.getByRole('button', { name: /^Toggle AM\/PM/ })

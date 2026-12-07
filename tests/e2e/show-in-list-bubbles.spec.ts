@@ -13,7 +13,7 @@
  * The shared test user, quota reminders on; unique titles, every item trashed
  * in `finally`.
  */
-import { test, expect, holdUntil, uniqueTitle } from './fixtures'
+import { test, expect, holdUntil, uniqueTitle, remindersCardOn } from './fixtures'
 import type { Locator, Page } from '@playwright/test'
 
 interface Slot {
@@ -44,28 +44,6 @@ async function trash(page: Page, ids: number[]) {
   for (const id of ids) await page.request.delete(`/api/tasks/${id}`)
 }
 
-const panel = (page: Page) => page.locator('section[data-reminders-panel]')
-
-/** The card on the page of `slotId`, its rows all shown. */
-async function cardOn(page: Page, slotId: number): Promise<Locator> {
-  const card = panel(page)
-  await expect(card).toBeVisible()
-  for (let i = 0; i < 10; i++) {
-    const at = Number(await card.getAttribute('data-reminders-slot'))
-    if (at === slotId) break
-    const prev = card.getByRole('button', { name: 'Previous time slot' })
-    await (
-      at > slotId && (await prev.isEnabled())
-        ? prev
-        : card.getByRole('button', { name: 'Next time slot' })
-    ).click()
-  }
-  await expect(card).toHaveAttribute('data-reminders-slot', String(slotId))
-  const more = card.getByRole('button', { name: /show more/i })
-  if (await more.isVisible()) await more.click()
-  return card
-}
-
 /** Press and hold a row until `bubble` opens. */
 async function hold(page: Page, row: Locator, bubble: Locator) {
   const box = (await row.boundingBox())!
@@ -88,7 +66,7 @@ test("a reminder's bubble: Show in list lands on its row on the Reminders tab", 
   const id = await reminderIn(page, title, early)
   try {
     await page.goto('/')
-    const card = await cardOn(page, early.id)
+    const card = await remindersCardOn(page, early.id)
     const bubble = page.locator(`[data-reminder-popover="${id}"]`)
     await hold(page, card.locator(`li[data-reminder-id="${id}"]`), bubble)
     await expect(bubble.getByRole('button', { name: 'Open' })).toBeVisible()
@@ -126,7 +104,7 @@ test("a quota prompt's bubble: Show in list lands on its chip on the Quotas tab"
     })
     expect(placed.ok()).toBeTruthy()
     await page.goto('/')
-    const card = await cardOn(page, early.id)
+    const card = await remindersCardOn(page, early.id)
     const bubble = page.locator(`[data-track-popover="${id}"]`)
     await hold(page, card.locator('li[data-prompt-key]', { hasText: title }), bubble)
     await expect(bubble.locator('[data-show-in-list]')).toBeVisible()
@@ -162,7 +140,7 @@ test("the card's header keeps EARLY MORNING · 7:00 AM on one line at 402 and 11
     await page.goto('/')
     // An iPhone 16 Pro at the app's 119% text (ios/OpenTask/WebView.swift).
     await page.evaluate(() => (document.documentElement.style.fontSize = '19.04px'))
-    const card = await cardOn(page, early.id)
+    const card = await remindersCardOn(page, early.id)
     const title = card.locator('[data-slot-header-toggle] > span')
     await expect(title).toContainText(early.label)
     const lines = await title.evaluate((el) => {

@@ -476,21 +476,30 @@ test.describe('Reminders surface', () => {
       const x = box.x + 8
       const y = box.y + box.height / 2
 
+      // Each ghost removes itself when its fade ends (`animationend`,
+      // src/lib/row-ghost.ts). Paused here, so the checks below always see
+      // them — not only when a check wins the race with the fade — and the
+      // later clicks must pass through ghosts still over the spot.
+      const fadeHeld = await page.addStyleTag({
+        content:
+          '[data-row-ghost], [data-row-ghost] * { animation-play-state: paused !important; }',
+      })
+
       // The first click: the row is gone from the list at once, and its ghost
       // is over the spot, out of the way of the pointer.
       await page.mouse.click(x, y)
       await expect(counter).toHaveText('1 of 3')
       const ghost = page.locator('[data-row-ghost]')
-      expect(await ghost.count()).toBeLessThanOrEqual(1)
-      if ((await ghost.count()) === 1) {
-        expect(await ghost.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe('none')
-      }
+      await expect(ghost).toHaveCount(1)
+      expect(await ghost.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe('none')
       // Two more at the same spot, as fast as a hand: each takes the next row.
       await page.mouse.click(x, y)
       await page.mouse.click(x, y)
       await expect(counter).toHaveText('3 of 3')
+      await expect(ghost).toHaveCount(3)
       for (const id of ids) await expect.poll(() => completions(id)).toBe(1)
-      // The ghosts take themselves away.
+      // Let the fades run: the ghosts take themselves away.
+      await fadeHeld.evaluate((el) => (el as Element).remove())
       await expect(ghost).toHaveCount(0)
 
       // Three toasts, one per click; the newest is the third's (sonner

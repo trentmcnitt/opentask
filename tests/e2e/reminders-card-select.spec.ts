@@ -9,8 +9,8 @@
  * The shared test user, quota reminders on; unique titles, every item trashed
  * in `finally`.
  */
-import { test, expect, uniqueTitle, backdateCreated } from './fixtures'
-import type { Locator, Page } from '@playwright/test'
+import { test, expect, uniqueTitle, backdateCreated, remindersCardOn, pageUntil } from './fixtures'
+import type { Page } from '@playwright/test'
 
 interface Slot {
   id: number
@@ -50,28 +50,6 @@ async function considered(page: Page, id: number): Promise<boolean> {
   return groups.some((g) => (g.considered_items ?? []).some((r) => r.id === id))
 }
 
-const panel = (page: Page) => page.locator('section[data-reminders-panel]')
-
-/** The card on the page of `slotId`, its rows all shown. */
-async function cardOn(page: Page, slotId: number): Promise<Locator> {
-  const card = panel(page)
-  await expect(card).toBeVisible()
-  for (let i = 0; i < 10; i++) {
-    const at = Number(await card.getAttribute('data-reminders-slot'))
-    if (at === slotId) break
-    const prev = card.getByRole('button', { name: 'Previous time slot' })
-    await (
-      at > slotId && (await prev.isEnabled())
-        ? prev
-        : card.getByRole('button', { name: 'Next time slot' })
-    ).click()
-  }
-  await expect(card).toHaveAttribute('data-reminders-slot', String(slotId))
-  const more = card.getByRole('button', { name: /show more/i })
-  if (await more.isVisible()) await more.click()
-  return card
-}
-
 test.describe.configure({ mode: 'serial' })
 
 // Quota reminders are on: every test starts on the baseline (`BASELINE_PREFERENCES`).
@@ -92,7 +70,7 @@ for (const [name, viewport] of [
     ]
     try {
       await page.goto('/')
-      const card = await cardOn(page, first.id)
+      const card = await remindersCardOn(page, first.id)
       const row = (id: number) => card.locator(`li[data-reminder-id="${id}"]`)
       const pill = card.locator('[data-queue-select-toggle]:visible')
       await expect(pill).toHaveAttribute('aria-pressed', 'false')
@@ -149,7 +127,7 @@ test('Select turns off when the card changes period; a quota prompt in the pick 
     })
     expect(placed.ok()).toBeTruthy()
     await page.goto('/')
-    const card = await cardOn(page, first.id)
+    const card = await remindersCardOn(page, first.id)
     const pill = card.locator('[data-queue-select-toggle]:visible')
     await pill.click()
     await card.locator(`li[data-reminder-id="${ids[0]}"]`).click()
@@ -191,7 +169,7 @@ for (const [name, viewport, fontSize] of [
       // An iPhone 16 Pro at the app's 119% text (ios/OpenTask/WebView.swift).
       if (fontSize)
         await page.evaluate((f) => (document.documentElement.style.fontSize = f), fontSize)
-      const card = await cardOn(page, first.id)
+      const card = await remindersCardOn(page, first.id)
       const title = card.locator('[data-slot-header-toggle] > span')
       const lines = await title.evaluate((el) => {
         const range = document.createRange()
@@ -236,10 +214,7 @@ test('the Task queue card: Select on its actions line too, at 402 and 119% text'
     await page.evaluate(() => (document.documentElement.style.fontSize = '19.04px'))
     await expect(queue).toBeVisible()
     const row = queue.locator(`[data-segment-task="${id}"]`)
-    for (let i = 0; i < 8 && !(await row.isVisible()); i++) {
-      await queue.getByRole('button', { name: 'Next task segment' }).click()
-    }
-    await expect(row).toBeVisible()
+    await pageUntil(queue, row)
     const pill = queue.locator('[data-queue-select-toggle]:visible')
     await expect(pill).toBeVisible()
     await pill.click()

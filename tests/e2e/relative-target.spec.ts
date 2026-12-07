@@ -25,6 +25,7 @@ import {
   uniqueTitle,
   waitForPrefsLoaded,
   withPreferences,
+  pickCalendarDay,
 } from './fixtures'
 import type { Locator, Page, Request } from '@playwright/test'
 
@@ -110,15 +111,9 @@ async function noSideScroll(page: Page) {
   ).toBe(true)
 }
 
-/** Pick a day in the open picker's calendar (the next month's page when needed). */
+/** Pick a day in the open picker's calendar (`pickCalendarDay` turns the month). */
 async function pickDay(page: Page, day: DateTime) {
-  const key = await page.evaluate(
-    ([y, m, d]) => new Date(y, m - 1, d).toLocaleDateString(),
-    [day.year, day.month, day.day],
-  )
-  const cell = page.locator(`button[data-day="${key}"]`).first()
-  if ((await cell.count()) === 0) await page.getByRole('button', { name: /next month/i }).click()
-  await cell.click()
+  await pickCalendarDay(page, day.toISODate()!)
 }
 
 async function pick(page: Page, select: Locator, option: string | RegExp) {

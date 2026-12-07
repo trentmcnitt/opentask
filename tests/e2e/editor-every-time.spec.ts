@@ -17,6 +17,7 @@ import {
   uniqueTitle,
   waitForPrefsLoaded,
   withPreferences,
+  pickCalendarDay,
 } from './fixtures'
 import type { Locator, Page, Request } from '@playwright/test'
 import { createModeTask, draftFromTask } from '@/lib/every-time'
@@ -636,15 +637,7 @@ test('a deadline-anchored repeat: a new deadline previews the target it re-deriv
       // The deadline a day later (the picker's own time): the target, the day before, follows.
       await dialog.locator('[data-quick-panel-deadline]').click()
       const next = nextWeekday(6, 8).plus({ days: 1 })
-      const key = await page.evaluate(
-        ([y, m, d]) => new Date(y, m - 1, d).toLocaleDateString(),
-        [next.year, next.month, next.day],
-      )
-      const cell = page.locator(`button[data-day="${key}"]`).first()
-      if ((await cell.count()) === 0) {
-        await page.getByRole('button', { name: /next month/i }).click()
-      }
-      await cell.click()
+      await pickCalendarDay(page, next.toISODate()!)
       await page.getByRole('button', { name: 'Set Date', exact: true }).click()
       await expect(target).toContainText('moves with the deadline')
       await expect(target).toContainText(next.minus({ days: 1 }).toFormat('ccc, LLL d'))

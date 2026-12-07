@@ -16,7 +16,15 @@
 import path from 'path'
 import Database from 'better-sqlite3'
 import { DateTime } from 'luxon'
-import { test, expect, openQuickPanel, openTaskDay, showAllNow, uniqueTitle } from './fixtures'
+import {
+  test,
+  expect,
+  openQuickPanel,
+  openTaskDay,
+  showAllNow,
+  uniqueTitle,
+  pickCalendarDay,
+} from './fixtures'
 import type { Locator, Page } from '@playwright/test'
 
 const QUEUE_USER_ID = 2
@@ -648,19 +656,10 @@ async function openPanel(page: Page, id: number): Promise<Locator> {
 /** Stage a deadline `days` out (the picker's own time) in the open panel. */
 async function stageDeadline(page: Page, dialog: Locator, days: number) {
   await dialog.locator('[data-quick-panel-deadline]').click()
-  const t = DateTime.now().setZone(TZ).plus({ days })
-  const key = await page.evaluate(
-    ([y, m, d]) => new Date(y, m - 1, d).toLocaleDateString(),
-    [t.year, t.month, t.day],
-  )
-  const cell = page.locator(`button[data-day="${key}"]`).first()
   // The empty picker opens on tomorrow's month, so the day can be in the
-  // month before as well as after: on Oct 31, yesterday is in October and the
-  // picker shows November (it only ever turned forward, and hung).
-  if ((await cell.count()) === 0) {
-    await page.getByRole('button', { name: days < 0 ? /previous month/i : /next month/i }).click()
-  }
-  await cell.click()
+  // month before as well as after (on Oct 31, yesterday): `pickCalendarDay`
+  // turns either way.
+  await pickCalendarDay(page, DateTime.now().setZone(TZ).plus({ days }).toISODate()!)
   await page.getByRole('button', { name: 'Set Date', exact: true }).click()
   await expect(dialog.locator('[data-quick-panel-deadline] .text-blue-500')).toBeVisible()
 }
@@ -832,15 +831,9 @@ test('the date picker: opens on an allowed day, resets on reopen; no deck on a p
     await expect(picker.locator('[data-deck-date-submit]')).toBeEnabled()
     // Pick another day, close without choosing: the next open starts afresh.
     const three = today.plus({ days: 3 })
-    const key = await page.evaluate(
-      ([y, m, d]) => new Date(y, m - 1, d).toLocaleDateString(),
-      [three.year, three.month, three.day],
-    )
-    const cell = picker.locator(`button[data-day="${key}"]`).first()
-    if ((await cell.count()) > 0) {
-      await cell.click()
-      await expect(picker.locator('[data-selected-single="true"]')).toHaveText(dayOf(3))
-    }
+    // Always picked: in the next month's page when the third day is there.
+    await pickCalendarDay(picker, three.toISODate()!)
+    await expect(picker.locator('[data-selected-single="true"]')).toHaveText(dayOf(3))
     await page.keyboard.press('Escape')
     await expect(picker).toHaveCount(0)
     picker = await openPicker(id)

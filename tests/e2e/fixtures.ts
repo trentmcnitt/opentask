@@ -783,3 +783,132 @@ export async function fromTheTop(page: Page): Promise<void> {
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
 }
+
+/*
+ * CALENDAR AND CARD PAGING (2026-12-07, the E2E audit's E2E-9). Both used to be
+ * copied into specs as "if the cell isn't there, click next" — a count read
+ * before the popover or card had rendered took the wrong branch, and either
+ * hung (the calendar turned past the month) or paged past the row. These turn
+ * a known number of times and wait for each turn to land before the next.
+ */
+
+/** `yyyy-MM` → a month count, for the distance between two months. */
+function monthIndex(isoDate: string): number {
+  const [y, m] = isoDate.split('-').map(Number)
+  return y * 12 + (m - 1)
+}
+
+/**
+ * Show `isoDate`'s month (yyyy-MM-dd) in the calendar open under `root`, and
+ * return that day's in-month button. The calendar is react-day-picker: each
+ * day's cell (`td`) carries its ISO date in `data-day`, and a day of the month
+ * before or after drawn to fill the grid carries `data-outside` — so the shown
+ * month is the one its in-month cells name, and the button returned is never
+ * an outside copy of the day. (The `button`'s own `data-day` is the browser's
+ * `toLocaleDateString`, `src/components/ui/calendar.tsx`; not read here.)
+ *
+ * It counts the turns once, from the month shown when the calendar is
+ * visible, clicks previous or next that many times, and waits for each click
+ * to show the next month before the following one.
+ */
+export async function showCalendarDay(root: Page | Locator, isoDate: string): Promise<Locator> {
+  const grid = root.getByRole('grid')
+  await expect(grid).toBeVisible()
+  const inMonth = grid.locator('td[data-day]:not([data-outside])')
+  const shownOf = async () => ((await inMonth.first().getAttribute('data-day')) ?? '').slice(0, 7)
+  const shown = await shownOf()
+  expect(shown, 'the calendar names its month in its cells').toMatch(/^\d{4}-\d{2}$/)
+  const turns = monthIndex(isoDate) - monthIndex(shown)
+  const button = root.getByRole('button', { name: turns < 0 ? /previous month/i : /next month/i })
+  for (let i = 1; i <= Math.abs(turns); i++) {
+    await button.click()
+    const want = monthIndex(shown) + Math.sign(turns) * i
+    const y = Math.floor(want / 12)
+    const m = String((want % 12) + 1).padStart(2, '0')
+    await expect(inMonth.first()).toHaveAttribute('data-day', new RegExp(`^${y}-${m}-`))
+  }
+  return grid.locator(`td[data-day="${isoDate}"]:not([data-outside]) button`)
+}
+
+/** Pick `isoDate` (yyyy-MM-dd) in the calendar open under `root` (`showCalendarDay`). */
+export async function pickCalendarDay(root: Page | Locator, isoDate: string): Promise<void> {
+  await (await showCalendarDay(root, isoDate)).click()
+}
+
+/**
+ * The dashboard's two paged cards, each naming the page it shows: the
+ * Reminders card its period (`data-reminders-slot`), the Tasks card its task
+ * segment (`data-tasks-page`).
+ */
+const CARD_PAGERS = [
+  { attr: 'data-reminders-slot', previous: 'Previous time slot', next: 'Next time slot' },
+  { attr: 'data-tasks-page', previous: 'Previous task segment', next: 'Next task segment' },
+] as const
+
+async function pagerOf(card: Locator) {
+  await expect(card).toBeVisible()
+  for (const pager of CARD_PAGERS) {
+    if ((await card.getAttribute(pager.attr)) !== null) return pager
+  }
+  throw new Error('pageUntil: not a paged dashboard card')
+}
+
+/** Click `button` and wait for the card to show another page than `from`. */
+async function turnPage(card: Locator, attr: string, from: string, button: Locator) {
+  await expect(button, `the card's "${await button.getAttribute('aria-label')}"`).toBeEnabled()
+  await button.click()
+  await expect(card).not.toHaveAttribute(attr, from)
+}
+
+/**
+ * Page a dashboard card (Reminders or Tasks) forward until `row` is on the
+ * page shown. Each Next waits for the card's page to change before the row is
+ * looked for again; a page's rows are drawn in the same render as its name, so
+ * a row not visible then is not on that page. Fails by name when Next runs out
+ * (the row is on no page) instead of looping past it.
+ */
+export async function pageUntil(card: Locator, row: Locator): Promise<void> {
+  const pager = await pagerOf(card)
+  const next = card.getByRole('button', { name: pager.next, exact: true })
+  for (;;) {
+    const at = (await card.getAttribute(pager.attr)) ?? ''
+    if (await row.isVisible()) return
+    await turnPage(card, pager.attr, at, next)
+  }
+}
+
+/**
+ * Page the dashboard's Reminders card to period `slotId`, back or forward,
+ * each turn waiting for the card's period to change; then open its folded
+ * rows ("Show more", drawn in the same render as the period, and only over
+ * the row cap) unless `showMore: false`, so the card shows every row.
+ */
+export async function remindersCardOn(
+  page: Page,
+  slotId: number,
+  { showMore = true }: { showMore?: boolean } = {},
+): Promise<Locator> {
+  const card = page.locator('section[data-reminders-panel]')
+  const pager = await pagerOf(card)
+  const order = (
+    (await (await page.request.get('/api/time-slots')).json()).data.time_slots as {
+      id: number
+      start_time: string
+    }[]
+  )
+    .sort((a, b) => a.start_time.localeCompare(b.start_time))
+    .map((s) => s.id)
+  for (;;) {
+    const at = (await card.getAttribute(pager.attr)) ?? ''
+    if (at === String(slotId)) break
+    const back = order.indexOf(Number(at)) > order.indexOf(slotId)
+    const button = card.getByRole('button', {
+      name: back ? pager.previous : pager.next,
+      exact: true,
+    })
+    await turnPage(card, pager.attr, at, button)
+  }
+  const more = card.getByRole('button', { name: /show more/i })
+  if (showMore && (await more.isVisible())) await more.click()
+  return card
+}

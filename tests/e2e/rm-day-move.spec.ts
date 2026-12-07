@@ -22,7 +22,15 @@
  */
 
 import { DateTime } from 'luxon'
-import { test, expect, uniqueTitle, holdUntil, TEST_EMAIL, TEST_PASSWORD } from './fixtures'
+import {
+  test,
+  expect,
+  uniqueTitle,
+  holdUntil,
+  TEST_EMAIL,
+  TEST_PASSWORD,
+  remindersCardOn,
+} from './fixtures'
 import type { APIRequestContext, Locator, Page } from '@playwright/test'
 
 const TZ = process.env.E2E_TZ || 'America/Chicago'
@@ -123,14 +131,9 @@ async function openBubble(page: Page, id: number): Promise<Locator> {
   return bubble(page, id)
 }
 
-/** Page the dashboard card to the period `label` (`slotId`). */
+/** Page the dashboard card to the period `label` (`slotId`), its folded rows left folded. */
 async function pageTo(page: Page, slotId: number) {
-  const card = panel(page)
-  for (let i = 0; i < 6; i++) {
-    if ((await card.getAttribute('data-reminders-slot')) === String(slotId)) return
-    await card.getByRole('button', { name: 'Next time slot' }).click()
-  }
-  await expect(card).toHaveAttribute('data-reminders-slot', String(slotId))
+  await remindersCardOn(page, slotId, { showMore: false })
 }
 
 test.describe.configure({ mode: 'serial' })
