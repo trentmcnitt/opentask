@@ -1,21 +1,36 @@
 /**
- * RE-TAPPING THE CURRENT TAB CLEARS AN ACTIVE SEARCH (Trent, 2026-11-12:
- * "tapping the tab bar at the bottom (if you're tapping the exact same bar)
- * should clear the search… Likewise for Reminders and Quotas"), and does only
- * that on that tap: the page does not scroll. With no search, the re-tap is
- * the walk / the top as before (nav-retap-top.spec, nav-retap-walk.spec).
- * The phone's tab bar and the desktop sidebar (`useTabRetap`, `SearchBar`).
+ * RE-TAPPING THE TAB YOU ARE ON (`useTabRetap`), on the phone's tab bar and
+ * the desktop sidebar. Two rules, one file since 2026-12-07 (they were
+ * nav-retap-top.spec and nav-retap-search.spec, with the same helpers):
+ *
+ * - **The top.** A re-tap scrolls its page to the top (Trent, 2026-10-29: "if
+ *   you tap the tab, it should scroll you to the top the same way it does
+ *   when you tap on Dashboard… The same is true for quotas";
+ *   `scrollPageToTop`) — the end of the re-tap's walk, when nothing that
+ *   needs you is left (nav-retap-walk.spec). Every destination. The page is
+ *   made taller than the screen first, so there is always somewhere to scroll
+ *   from.
+ * - **An active search.** A re-tap clears it (Trent, 2026-11-12: "tapping the
+ *   tab bar at the bottom (if you're tapping the exact same bar) should clear
+ *   the search… Likewise for Reminders and Quotas"), and does only that on
+ *   that tap: the page does not scroll. With no search, the re-tap is the
+ *   walk / the top as before (`SearchBar`).
  */
 import { test, expect } from './fixtures'
 import type { Page } from '@playwright/test'
 
+/** The tabs with a search, for the search tests. */
 const TABS = [
   ['/', 'Dashboard', 'tasks'],
   ['/reminders', 'Reminders', 'reminders'],
   ['/quotas', 'Quotas', 'quotas'],
 ] as const
 
-/** The link's click handler is attached (nav-retap-top.spec's `hydrated`). */
+/**
+ * The link's click handler is attached (React has hydrated it): before that a
+ * click is the browser's own navigation to the same page, which scrolls
+ * nowhere.
+ */
 async function hydrated(page: Page, scope: string, path: string) {
   await page.waitForFunction(
     ([scope, path]) => {
@@ -45,6 +60,23 @@ async function scrolledDown(page: Page) {
 
 test.describe('phone tab bar', () => {
   test.use({ viewport: { width: 390, height: 700 } })
+  for (const [path, label] of [
+    ['/reminders', 'Reminders'],
+    ['/quotas', 'Quotas'],
+    ['/history', 'History'],
+  ] as const) {
+    test(`re-tapping ${label} scrolls to the top and stays on the page`, async ({
+      authenticatedPage: page,
+    }) => {
+      await page.goto(path)
+      await hydrated(page, 'nav', path)
+      await scrolledDown(page)
+      await page.locator('nav').getByRole('link', { name: label, exact: true }).click()
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
+      expect(new URL(page.url()).pathname).toBe(path)
+    })
+  }
+
   for (const [path, label, subject] of TABS) {
     test(`${label}: a re-tap clears the search and nothing else; the next one scrolls to the top`, async ({
       authenticatedPage: page,
@@ -76,6 +108,26 @@ test.describe('phone tab bar', () => {
 
 test.describe('desktop sidebar', () => {
   test.use({ viewport: { width: 1280, height: 700 } })
+  for (const [path, label] of [
+    ['/reminders', 'Reminders'],
+    ['/quotas', 'Quotas'],
+    ['/history', 'History'],
+    ['/archive', 'Archive'],
+    ['/trash', 'Trash'],
+    ['/settings', 'Settings'],
+  ] as const) {
+    test(`clicking ${label} while on it scrolls to the top`, async ({
+      authenticatedPage: page,
+    }) => {
+      await page.goto(path)
+      await hydrated(page, 'aside', path)
+      await scrolledDown(page)
+      await page.locator('aside').getByRole('link', { name: label }).click()
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
+      expect(new URL(page.url()).pathname).toBe(path)
+    })
+  }
+
   for (const [path, label, subject] of TABS) {
     test(`${label}: clicking it while on it clears the search and nothing else`, async ({
       authenticatedPage: page,

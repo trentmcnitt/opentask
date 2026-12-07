@@ -4,7 +4,7 @@
  * grouped by kind, a reminder or quota as a pointer row that goes to it. The
  * Reminders and Quotas tabs search in place and add one line for what else
  * matches, which opens the dashboard's search. Re-tapping the tab clears it
- * all (nav-retap-search.spec).
+ * all (nav-retap.spec).
  */
 import { test, expect, uniqueTitle } from './fixtures'
 import type { Page } from '@playwright/test'

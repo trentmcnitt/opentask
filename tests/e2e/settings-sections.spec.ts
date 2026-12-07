@@ -1,7 +1,8 @@
 /**
  * The Settings page after its split into src/components/settings/ (cleanup
- * A11b): every section still renders in order, and the state each section
- * now owns still behaves:
+ * A11b): the state each section now owns still behaves. (The sections' order
+ * is settings-layout.spec's, at both widths; this file checked it too until
+ * 2026-12-07.)
  *
  * - each auto-snooze row owns its "Custom..." editor (it used to be ten
  *   page-level useStates), so opening one leaves the others as selects;
@@ -31,26 +32,6 @@ function autoSnoozeRow(page: Page, label: string) {
 }
 
 test.describe('Settings sections', () => {
-  test('every section renders, in order', async ({ authenticatedPage: page }) => {
-    await page.goto('/settings')
-    await expect(page.locator('main').getByRole('heading', { level: 2 })).toHaveText([
-      'Account',
-      'Theme',
-      'Help',
-      'Priority Display',
-      'Notifications',
-      'Your day',
-      'Reminder periods',
-      'Number pad',
-      'Defer',
-      'Labels',
-      'Projects',
-      'API Tokens',
-      'More',
-      'About',
-    ])
-  })
-
   test('an auto-snooze row opens its own custom editor and saves it', async ({
     authenticatedPage: page,
   }) => {
