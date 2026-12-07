@@ -36,6 +36,45 @@ interface DueCandidate {
   timezone: string
 }
 
+/**
+ * The candidate conditions on `tasks t` — the one copy (CORE-2, 2026-12-07):
+ * this module's own per-user fetch and the overdue checker's every-user fetch
+ * (overdue-checker.ts) both splice it into their WHERE, so what counts as
+ * overdue can only change here. One `?` parameter: now (ISO). Open, not
+ * archived, not a quota or a reminder, not a target-less deck; every repeat
+ * (its schedule decides in JS), and one-offs at or before now.
+ */
+export const DUE_CANDIDATE_SQL = `
+  t.done = 0
+  AND t.deleted_at IS NULL
+  AND t.archived_at IS NULL
+  -- §5: tracked items are EXEMPT from the §4.1 cadence loop. Their
+  -- only notification is the pace nudge; without this exclusion a
+  -- tracked task with a due date would get the standard nag PLUS the
+  -- nudge, which is the pile-up this redesign exists to remove.
+  AND t.progress_target <= 1
+  AND t.is_tracked = 0
+  -- §6: reminders have NO DEBT. They are never counted in overdue,
+  -- never reach the badge, and never fire individually — the time slot
+  -- notifies, not the item. Missing one costs nothing; the next
+  -- occurrence simply arrives.
+  AND t.is_reminder = 0
+  -- On deck (2026-10-20): a deck never nags — a decked repeating
+  -- task (no target) must not have its schedule asked; a deck with a
+  -- target is a deadline's automatic one, which protects regardless
+  -- (effectiveDueAt says the same). That is the 10-20 A1, replaced
+  -- 2026-10-22 by the deadlines page. A deck with a target: PARKED
+  -- I-01/I-02.
+  -- (restates RULE DECK-NEVER-NAGS, home: src/core/recurrence/occurrence.ts)
+  AND (t.on_deck_day IS NULL OR t.due_at IS NOT NULL)
+  AND (
+    t.rrule IS NOT NULL
+    -- At or before now: an automatic target set to "now" (ruling Q10)
+    -- is over target at once, as isCurrentlyDue says.
+    OR (t.due_at IS NOT NULL AND datetime(t.due_at) <= datetime(?))
+  )
+`
+
 // (restates RULE TGT-OVERDUE, home: src/core/recurrence/occurrence.ts)
 /**
  * Candidate rows for a user: every recurring task (its due_at is untrustworthy,
@@ -52,34 +91,7 @@ function fetchDueCandidates(userId: number, now: Date): DueCandidate[] {
          FROM tasks t
          INNER JOIN users u ON t.user_id = u.id
         WHERE t.user_id = ?
-          AND t.done = 0
-          AND t.deleted_at IS NULL
-          AND t.archived_at IS NULL
-          -- §5: tracked items are EXEMPT from the §4.1 cadence loop. Their
-          -- only notification is the pace nudge; without this exclusion a
-          -- tracked task with a due date would get the standard nag PLUS the
-          -- nudge, which is the pile-up this redesign exists to remove.
-          AND t.progress_target <= 1
-          AND t.is_tracked = 0
-          -- §6: reminders have NO DEBT. They are never counted in overdue,
-          -- never reach the badge, and never fire individually — the time slot
-          -- notifies, not the item. Missing one costs nothing; the next
-          -- occurrence simply arrives.
-          AND t.is_reminder = 0
-          -- On deck (2026-10-20): a deck never nags — a decked repeating
-          -- task (no target) must not have its schedule asked; a deck with a
-          -- target is a deadline's automatic one, which protects regardless
-          -- (effectiveDueAt says the same). That is the 10-20 A1, replaced
-          -- 2026-10-22 by the deadlines page. A deck with a target: PARKED
-          -- I-01/I-02.
-          -- (restates RULE DECK-NEVER-NAGS, home: src/core/recurrence/occurrence.ts)
-          AND (t.on_deck_day IS NULL OR t.due_at IS NOT NULL)
-          AND (
-            t.rrule IS NOT NULL
-            -- At or before now: an automatic target set to "now" (ruling Q10)
-            -- is over target at once, as isCurrentlyDue says.
-            OR (t.due_at IS NOT NULL AND datetime(t.due_at) <= datetime(?))
-          )
+          AND (${DUE_CANDIDATE_SQL})
         ORDER BY t.due_at ASC NULLS LAST`,
     )
     .all(userId, now.toISOString()) as DueCandidate[]
