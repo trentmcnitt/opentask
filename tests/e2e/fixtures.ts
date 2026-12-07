@@ -396,13 +396,45 @@ export async function withPreferences(
  *   the link keeps the click from the row — Cmd-click there never selects.
  * - Not the far left edge: outside selection mode that is the Done circle.
  * The row's own padding, just past the circle and below the text, is none of
- * these on any row.
+ * these on any row (`rowNeutralSpot`).
  */
 export async function cmdClickRow(row: Locator): Promise<void> {
+  const position = await rowNeutralSpot(row, 'cmdClickRow')
+  await row.click({ modifiers: ['ControlOrMeta'], position })
+}
+
+/**
+ * Open a dashboard task row's Quick panel: a double-click (desktop), or with
+ * `{ tap: true }` a tap (a touch phone, where a tap opens the editor sheet).
+ * The caller asserts on the panel it expects.
+ *
+ * At the row's neutral spot (`rowNeutralSpot`), never its centre: what sits at
+ * the centre depends on the time of day. A target a few hours ahead draws as a
+ * wide countdown chip ("In 2h 21m · 12:00 PM") across the middle, and a
+ * double-click there opens the chip's menu, not the editor — editor-every-time
+ * failed that way on every CI run before noon on 2026-12-04 (#523). The title
+ * is no good either: it is a link to the task's page.
+ */
+export async function openQuickPanel(
+  row: Locator,
+  { tap = false }: { tap?: boolean } = {},
+): Promise<void> {
+  const position = await rowNeutralSpot(row, 'openQuickPanel')
+  if (tap) await row.tap({ position })
+  else await row.dblclick({ position })
+}
+
+/**
+ * Scroll a dashboard task row toward the middle of the viewport and return its
+ * neutral spot: 56 px in (past the Done circle) and 6 px above its bottom edge
+ * (below the title link and the meta line's chips). Nothing that acts on its
+ * own sits there on any row, whatever the time of day.
+ */
+async function rowNeutralSpot(row: Locator, who: string): Promise<{ x: number; y: number }> {
   await row.evaluate((el) => el.scrollIntoView({ block: 'center' }))
   const box = await row.boundingBox()
-  if (!box) throw new Error('cmdClickRow: the row is not on screen')
-  await row.click({ modifiers: ['ControlOrMeta'], position: { x: 56, y: box.height - 6 } })
+  if (!box) throw new Error(`${who}: the row is not on screen`)
+  return { x: 56, y: box.height - 6 }
 }
 
 /**

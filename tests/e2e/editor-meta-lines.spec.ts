@@ -23,7 +23,7 @@
 import path from 'path'
 import Database from 'better-sqlite3'
 import { DateTime } from 'luxon'
-import { test, expect, openTaskDay, uniqueTitle, withPreferences } from './fixtures'
+import { test, expect, openQuickPanel, openTaskDay, uniqueTitle, withPreferences } from './fixtures'
 import type { Locator, Page } from '@playwright/test'
 
 const TZ = process.env.E2E_TZ || 'America/Chicago'
@@ -245,8 +245,7 @@ test.describe('1280', () => {
         for (const kind of KINDS) {
           await page.goto('/')
           const row = page.locator(`#task-row-${ids[kind]}`)
-          await row.evaluate((el) => el.scrollIntoView({ block: 'center' }))
-          await row.dblclick()
+          await openQuickPanel(row)
           const dialog = page.getByRole('dialog')
           await expect(dialog.getByRole('button', { name: 'Save' })).toBeVisible()
           await shoot(page, dialog, kind, '.tmp/meta-dialog-1280-light.png')
@@ -277,11 +276,7 @@ test.describe('375', () => {
         for (const kind of KINDS) {
           await page.goto('/')
           const row = page.locator(`#task-row-${ids[kind]}`)
-          await row.evaluate((el) => el.scrollIntoView({ block: 'center' }))
-          const box = await row.boundingBox()
-          if (!box) throw new Error('row not on screen')
-          // The row's own padding: not the title link, not the Done circle.
-          await row.tap({ position: { x: 56, y: box.height - 6 } })
+          await openQuickPanel(row, { tap: true })
           const sheet = page.locator('[data-slot="sheet-content"]')
           await expect(sheet.getByRole('button', { name: 'Save' })).toBeVisible()
           await shoot(page, sheet, kind, '.tmp/meta-sheet-375-dark.png')

@@ -15,7 +15,14 @@
  * sheet, a finger: the same lock cancelled touchmove).
  */
 import { DateTime } from 'luxon'
-import { test, expect, uniqueTitle, waitForPrefsLoaded, withPreferences } from './fixtures'
+import {
+  test,
+  expect,
+  openQuickPanel,
+  uniqueTitle,
+  waitForPrefsLoaded,
+  withPreferences,
+} from './fixtures'
 import type { Locator, Page } from '@playwright/test'
 
 const TZ = process.env.E2E_TZ || 'America/Chicago'
@@ -80,8 +87,7 @@ test('the Target picker in task details scrolls with the mouse wheel', async ({
     await withPreferences(page, { default_grouping: 'unified' }, async () => {
       const row = page.locator(`#task-row-${id}`)
       await waitForPrefsLoaded(page, () => page.goto('/'), row)
-      await row.evaluate((el) => el.scrollIntoView({ block: 'center' }))
-      await row.dblclick()
+      await openQuickPanel(row)
       const dialog = page.getByRole('dialog')
       await expect(dialog.locator('[data-this-one]')).toBeVisible()
       await dialog.getByRole('button', { name: 'Target: change' }).click()

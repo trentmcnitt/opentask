@@ -8,7 +8,7 @@
  * always offered on a one-off; the "not in effect" note shows only when the
  * task really has a target.
  */
-import { test, expect, uniqueTitle, withPreferences } from './fixtures'
+import { test, expect, openQuickPanel, uniqueTitle, withPreferences } from './fixtures'
 import type { Locator, Page } from '@playwright/test'
 
 test.use({
@@ -31,11 +31,7 @@ async function stateOf(page: Page, id: number): Promise<Record<string, unknown>>
 /** Tap the row's own padding (not the title link, not the Done circle) to open the sheet. */
 async function openEditor(page: Page, id: number): Promise<Locator> {
   await page.goto('/')
-  const row = page.locator(`#task-row-${id}`)
-  await row.evaluate((el) => el.scrollIntoView({ block: 'center' }))
-  const box = await row.boundingBox()
-  if (!box) throw new Error('row not on screen')
-  await row.tap({ position: { x: 56, y: box.height - 6 } })
+  await openQuickPanel(page.locator(`#task-row-${id}`), { tap: true })
   const sheet = page.locator('[data-slot="sheet-content"]')
   await expect(sheet.getByRole('button', { name: 'Save' })).toBeVisible()
   return sheet
