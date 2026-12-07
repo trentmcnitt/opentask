@@ -299,3 +299,85 @@ describe('RM-MV-06 moved into an open period, the named push starts at once (RM-
     expect(pendingReminderNags(at(16))).toMatchObject([{ taskId: r.id, slotLabel: 'Afternoon' }])
   })
 })
+
+/**
+ * RM-MV-07: with the task-queue switch on — production — "today" is the
+ * OpenTask day, from the 3:00 AM day start (`dayBoundaryForUser`), not the
+ * calendar date. The tests above run with the switch off (midnight). A move
+ * made late in the evening holds until 03:00, and one made after midnight
+ * belongs to the day that started the evening before.
+ */
+describe('RM-MV-07 the move on a real OpenTask day (task-queue switch on, day starts 03:00)', () => {
+  beforeEach(() => vi.stubEnv('OPENTASK_TASK_QUEUE', '1'))
+  afterEach(() => vi.unstubAllEnvs())
+
+  function dayMoveOf(id: number): { date: string; slot_id: number } | null {
+    const row = getDb().prepare('SELECT day_move FROM tasks WHERE id = ?').get(id) as {
+      day_move: string | null
+    }
+    return row.day_move ? JSON.parse(row.day_move) : null
+  }
+
+  test('moved at 23:00, it is still moved at 02:59 and home at 03:00', () => {
+    const r = reminder(0, 20, 45)
+    vi.setSystemTime(at(23))
+    expect(periodOf(r.id, at(23))).toBe('Evening')
+    move([r.id], 'Afternoon')
+    expect(dayMoveOf(r.id)!.date).toBe('2026-01-15')
+    expect(periodOf(r.id, at(23))).toBe('Afternoon')
+    expect(periodOf(r.id, at(2, 59, 16))).toBe('Afternoon')
+    expect(periodOf(r.id, at(3, 0, 16))).toBe('Evening')
+  })
+
+  test('moved at 01:00 on the 16th, the move is dated the 15th and holds until 03:00', () => {
+    const r = reminder(0, 20, 45)
+    vi.setSystemTime(at(1, 0, 16))
+    expect(periodOf(r.id, at(1, 0, 16))).toBe('Evening')
+    move([r.id], 'Midday')
+    expect(dayMoveOf(r.id)!.date).toBe('2026-01-15')
+    expect(periodOf(r.id, at(1, 0, 16))).toBe('Midday')
+    expect(periodOf(r.id, at(2, 59, 16))).toBe('Midday')
+    expect(periodOf(r.id, at(3, 0, 16))).toBe('Evening')
+  })
+
+  test('a reminder and a prompt in one call: one undo entry, and one Undo puts both home', () => {
+    const r = reminder()
+    const q = createTask({
+      userId: TEST_USER_ID,
+      userTimezone: tz,
+      input: { title: 'Sketch a page', rrule: 'FREQ=WEEKLY', progress_target: 3, is_tracked: true },
+    })
+    updateTask({
+      userId: TEST_USER_ID,
+      userTimezone: tz,
+      taskId: q.id,
+      input: validateTaskUpdate({ quota_prompt_config: { slot_id: slotId('Morning') } }),
+    })
+    vi.setSystemTime(at(10))
+    const promptAt = () => {
+      for (const [id, prompts] of getQuotaPromptsBySlot(TEST_USER_ID, tz, at(10))) {
+        const hit = prompts.find((p) => p.task_id === q.id)
+        if (hit)
+          return {
+            slot: listTimeSlots(TEST_USER_ID).find((s) => s.id === id)?.label,
+            key: hit.prompt_key,
+          }
+      }
+      return null
+    }
+    const key = promptAt()!.key
+    expect([periodOf(r.id, at(10)), promptAt()!.slot]).toEqual(['Morning', 'Morning'])
+    const entries = () =>
+      (
+        getDb().prepare('SELECT action FROM undo_log ORDER BY id').all() as { action: string }[]
+      ).map((e) => e.action)
+    const before = entries().length
+
+    move([r.id], 'Evening', [key])
+    expect([periodOf(r.id, at(10)), promptAt()!.slot]).toEqual(['Evening', 'Evening'])
+    expect(entries().slice(before)).toEqual(['reminder_move'])
+
+    executeUndo(TEST_USER_ID)
+    expect([periodOf(r.id, at(10)), promptAt()!.slot]).toEqual(['Morning', 'Morning'])
+  })
+})
