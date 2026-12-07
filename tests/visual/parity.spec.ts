@@ -204,17 +204,21 @@ async function settledHtml(page: Page): Promise<string> {
   return last
 }
 
-/** Both modes for one surface; `fullPage` for a page, the viewport for an overlay. */
+/**
+ * Both modes for one surface; `fullPage` for a page, the viewport for an
+ * overlay. The DOM is read first: taking a screenshot leaves marks in it (the
+ * caret-hiding style leaves an empty `style=""` on every input).
+ */
 async function capture(page: Page, name: string, opts: { fullPage: boolean }) {
   await quiet()
-  if (PIXEL) {
-    await expect.soft(page).toHaveScreenshot(`${name}.png`, { fullPage: opts.fullPage })
-  }
   if (DOM) {
     const html = await settledHtml(page)
     const aria = await page.locator('body').ariaSnapshot()
     expect.soft(aria, `${name}: aria`).toMatchSnapshot(`${name}.aria.yml`)
     expect.soft(html, `${name}: html`).toMatchSnapshot(`${name}.html`)
+  }
+  if (PIXEL) {
+    await expect.soft(page).toHaveScreenshot(`${name}.png`, { fullPage: opts.fullPage })
   }
 }
 
