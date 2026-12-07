@@ -81,11 +81,22 @@ function inStartedSlot(minutesAgo = 5): string {
   return safe.toUTC().toISO() as string
 }
 
+/**
+ * Every reminder this file makes through `createReminder`, until the test that
+ * made it ends. Each test still trashes its own in `finally`; this is the net
+ * for a test that times out, where `finally` never runs: the `afterEach` below
+ * still does, so the retry starts without the last attempt's rows (the tests
+ * here count a period's rows, and read its first row and its "all clear").
+ */
+const created: number[] = []
+
 async function createReminder(page: Page, body: Record<string, unknown>): Promise<number> {
   const res = await page.request.post('/api/tasks', { data: { is_reminder: true, ...body } })
   expect(res.ok()).toBeTruthy()
   const json = await res.json()
-  return json.data.id as number
+  const id = json.data.id as number
+  created.push(id)
+  return id
 }
 
 /**
@@ -107,6 +118,11 @@ async function deleteTasks(page: Page, ids: number[]): Promise<void> {
     await page.request.delete(`/api/tasks/${id}`)
   }
 }
+
+// Trashing one twice is harmless: the second DELETE answers 404.
+test.afterEach(async ({ authenticatedPage: page }) => {
+  await deleteTasks(page, created.splice(0))
+})
 
 /**
  * The toast's Undo, as opposed to the top bar's. Both are buttons named
@@ -1121,12 +1137,12 @@ test.describe('Reminders selection bar on a phone', () => {
   }) => {
     const tAThoughtForThe = uniqueTitle('A thought for the phone bar')
     const tAnotherForThePhone = uniqueTitle('Another for the phone bar')
+    const tLink = uniqueTitle('Read this thread later')
     const ids = [
       await createReminder(page, { title: tAThoughtForThe, due_at: todayAt(7) }),
       await createReminder(page, { title: tAnotherForThePhone, due_at: todayAt(7) }),
       await createReminder(page, {
-        title:
-          'Read this thread later https://social.example.com/sample_account/status/1234567890123456789?s=20&t=AbCdEfGhIjKlMnOpQrStUv',
+        title: `${tLink} https://social.example.com/sample_account/status/1234567890123456789?s=20&t=AbCdEfGhIjKlMnOpQrStUv`,
         due_at: todayAt(7),
       }),
     ]
@@ -1148,7 +1164,7 @@ test.describe('Reminders selection bar on a phone', () => {
       // phone's width, and so does the editor sheet opened over it. On Trent's
       // phone a page wider than the screen let the app be zoomed out, and the
       // sheet opened in that state squeezed the page to half the screen.
-      await expect(row('Read this thread later')).toBeVisible()
+      await expect(row(tLink)).toBeVisible()
       await longPressRow(page, row(tAThoughtForThe))
       await page.getByRole('button', { name: 'Details', exact: true }).click()
       const sheet = page.getByRole('dialog', { name: 'Reminder' })
