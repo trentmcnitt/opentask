@@ -14,10 +14,12 @@
  * (the task rollover is stamped as of real now first, switch off, so a
  * shifted cron run finds its day already done). Every expected date here is
  * worked out from the pinned instant, never from the Playwright process's
- * own clock (`openTaskDay` reads that, so it is not used here).
+ * own clock (`openTaskDay` reads that, so it is not used here). `pinClocks`
+ * does the pinning, in beforeEach.
  *
  * The queue user (id 2) with the task-queue switch on, like od-on-deck.spec.ts.
- * The real clock goes back in afterAll, and again in the global teardown.
+ * The real clock comes back after each test (fixtures' `unpinClocksAfter`),
+ * and again in the global teardown.
  */
 
 import path from 'path'
@@ -25,39 +27,27 @@ import Database from 'better-sqlite3'
 import { DateTime } from 'luxon'
 import { addDays, openTaskDayOf } from '@/lib/opentask-day'
 import { DEFAULT_DAY_START } from '@/lib/anchor-times'
-import { test, expect, uniqueTitle } from './fixtures'
+import {
+  test,
+  expect,
+  uniqueTitle,
+  mostRecent,
+  pinClocks,
+  setServerClock,
+  stampRollover,
+} from './fixtures'
 import type { APIRequestContext, Locator, Page } from '@playwright/test'
 
 const TZ = process.env.E2E_TZ || 'America/Chicago'
 test.use({ timezoneId: TZ })
 
-/** The most recent 01:30 in the user's zone, at or before real now. */
-function lateNight(): DateTime {
-  const now = DateTime.now().setZone(TZ)
-  const at = now.set({ hour: 1, minute: 30, second: 0, millisecond: 0 })
-  return at > now ? at.minus({ days: 1 }) : at
-}
-
-const PIN = lateNight()
+const PIN = mostRecent(1, 30, TZ)
 /** The OpenTask day at the pin: the calendar day before it (01:30 < 3:00). */
 const OT_TODAY = openTaskDayOf(PIN.toJSDate(), TZ, DEFAULT_DAY_START)
-
-/** Pin the server's clock (null: the real one); answers the server's now. */
-async function setClock(request: APIRequestContext, now: string | null): Promise<string> {
-  const res = await request.post('/api/test/clock', { data: { now } })
-  expect(res.ok(), await res.text()).toBeTruthy()
-  return (await res.json()).data.now as string
-}
 
 async function setQueue(request: APIRequestContext, enabled: boolean) {
   const res = await request.post('/api/test/task-queue', { data: { enabled } })
   expect(res.ok()).toBeTruthy()
-}
-
-/** Stamp every user's task rollover as of REAL now (switch off: stamp only). */
-async function stampRollover(request: APIRequestContext) {
-  const res = await request.post('/api/test/rollover', { data: {} })
-  expect(res.ok(), await res.text()).toBeTruthy()
 }
 
 async function signIn(page: Page) {
@@ -119,21 +109,18 @@ test.beforeAll(async ({ request }) => {
 
 test.beforeEach(async ({ page }) => {
   // The server and the browser on the same instant, before the first page.
-  await setClock(page.request, PIN.toUTC().toISO())
-  await page.clock.install({ time: PIN.toJSDate() })
+  await pinClocks(page, PIN)
   await signIn(page)
 })
 
 test.afterAll(async ({ request }) => {
-  await setClock(request, null)
   await setQueue(request, false)
-  await stampRollover(request)
 })
 
 test('the pin is inside the late night: the server reads 01:30, its day is yesterday’s date', async ({
   page,
 }) => {
-  const server = await setClock(page.request, PIN.toUTC().toISO())
+  const server = await setServerClock(page.request, PIN.toUTC().toISO())
   expect(DateTime.fromISO(server).setZone(TZ).toFormat('HH:mm')).toBe('01:30')
   const prefs = (await (await page.request.get('/api/user/preferences')).json()).data
   expect(prefs.rollover_time).toBe(DEFAULT_DAY_START)

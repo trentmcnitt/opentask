@@ -14,8 +14,8 @@
  * (`fastForward`). Only the browser's clock is moved on, by minutes.
  */
 import { DateTime } from 'luxon'
-import { test, expect, uniqueTitle } from './fixtures'
-import type { APIRequestContext, Page } from '@playwright/test'
+import { test, expect, uniqueTitle, mostRecent, pinClocks } from './fixtures'
+import type { Page } from '@playwright/test'
 
 const TZ = process.env.E2E_TZ || 'America/Chicago'
 test.use({ timezoneId: TZ })
@@ -32,16 +32,7 @@ const minutesOf = (hhmm: string) => {
 }
 
 /** The most recent time the local clock read `minutes` past midnight, at or before real now. */
-function mostRecent(minutes: number): DateTime {
-  const now = DateTime.now().setZone(TZ)
-  const at = now.startOf('day').plus({ minutes })
-  return at > now ? at.minus({ days: 1 }) : at
-}
-
-async function setClock(request: APIRequestContext, now: string | null) {
-  const res = await request.post('/api/test/clock', { data: { now } })
-  expect(res.ok(), await res.text()).toBeTruthy()
-}
+const mostRecentMinute = (minutes: number) => mostRecent(Math.floor(minutes / 60), minutes % 60, TZ)
 
 /** The day's first two periods, in start order. */
 async function firstTwoSlots(page: Page): Promise<[Slot, Slot]> {
@@ -53,14 +44,6 @@ async function firstTwoSlots(page: Page): Promise<[Slot, Slot]> {
   // Room before the second one opens for a pin inside the first.
   expect(minutesOf(slots[1].start_time) - minutesOf(slots[0].start_time)).toBeGreaterThan(5)
   return [slots[0], slots[1]]
-}
-
-/** Pin both clocks at `pin` (the browser's paused), stamping the rollover first. */
-async function pinClocks(page: Page, pin: DateTime) {
-  const stamp = await page.request.post('/api/test/rollover', { data: {} })
-  expect(stamp.ok(), await stamp.text()).toBeTruthy()
-  await setClock(page.request, pin.toUTC().toISO())
-  await page.clock.install({ time: pin.toJSDate() })
 }
 
 /**
@@ -96,17 +79,11 @@ const consider = (page: Page, title: string) =>
     .click()
 
 test.describe('Dashboard pager hand-off', () => {
-  // The bare `request` fixture, not the page's: after a test that timed out
-  // the page is gone, and a server clock left pinned breaks every spec after.
-  test.afterEach(async ({ request }) => {
-    await setClock(request, null)
-  })
-
   test('PAGER-FINISH-MOVE: the card goes to the earliest waiting period at once, on no timer; Undo puts the row back and the card stays', async ({
     authenticatedPage: page,
   }) => {
     const [first, second] = await firstTwoSlots(page)
-    const pin = mostRecent(minutesOf(second.start_time) + 2)
+    const pin = mostRecentMinute(minutesOf(second.start_time) + 2)
     await pinClocks(page, pin)
     const early = uniqueTitle('Synthetic kettle')
     const late = uniqueTitle('Synthetic lantern')
@@ -141,7 +118,7 @@ test.describe('Dashboard pager hand-off', () => {
     authenticatedPage: page,
   }) => {
     const [first, second] = await firstTwoSlots(page)
-    const pin = mostRecent(minutesOf(second.start_time) - 2)
+    const pin = mostRecentMinute(minutesOf(second.start_time) - 2)
     await pinClocks(page, pin)
     const early = uniqueTitle('Synthetic kettle')
     const late = uniqueTitle('Synthetic lantern')
@@ -169,7 +146,7 @@ test.describe('Dashboard pager hand-off', () => {
     authenticatedPage: page,
   }) => {
     const [first, second] = await firstTwoSlots(page)
-    const pin = mostRecent(minutesOf(second.start_time) - 2)
+    const pin = mostRecentMinute(minutesOf(second.start_time) - 2)
     await pinClocks(page, pin)
     const late = uniqueTitle('Synthetic lantern')
     const ids = [await reminderIn(page, second, pin, late)]
@@ -207,7 +184,7 @@ test.describe('Dashboard pager hand-off', () => {
     authenticatedPage: page,
   }) => {
     const [first, second] = await firstTwoSlots(page)
-    const pin = mostRecent(minutesOf(second.start_time) - 2)
+    const pin = mostRecentMinute(minutesOf(second.start_time) - 2)
     await pinClocks(page, pin)
     const early = uniqueTitle('Synthetic kettle')
     const late = uniqueTitle('Synthetic lantern')

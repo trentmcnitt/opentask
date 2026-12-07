@@ -17,11 +17,11 @@
  * does: the server's through the test-only POST /api/test/clock, the
  * browser's through `page.clock.install`. At 10:00 Morning (09:00) is open
  * and Midday, Afternoon and Evening are still to come. Every time here is
- * worked out from the pin, never from the real clock. The real clock goes
- * back in afterAll (and in the global teardown). Invented titles only.
+ * worked out from the pin, never from the real clock. The real clock comes
+ * back after each test (fixtures' `unpinClocksAfter`, and the global
+ * teardown). Invented titles only.
  */
 
-import { DateTime } from 'luxon'
 import {
   test,
   expect,
@@ -30,31 +30,17 @@ import {
   TEST_EMAIL,
   TEST_PASSWORD,
   remindersCardOn,
+  mostRecent,
+  pinClocks,
 } from './fixtures'
-import type { APIRequestContext, Locator, Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 
 const TZ = process.env.E2E_TZ || 'America/Chicago'
 test.use({ timezoneId: TZ })
 
-/** The most recent 10:00 in the user's zone, at or before real now. */
-function midMorning(): DateTime {
-  const now = DateTime.now().setZone(TZ)
-  const at = now.set({ hour: 10, minute: 0, second: 0, millisecond: 0 })
-  return at > now ? at.minus({ days: 1 }) : at
-}
-const PIN = midMorning()
+const PIN = mostRecent(10, 0, TZ)
 /** HH:MM on the pinned day, as a UTC ISO instant. */
 const pinnedAt = (hour: number, minute = 0) => PIN.set({ hour, minute }).toUTC().toISO() as string
-
-async function setClock(request: APIRequestContext, now: string | null): Promise<void> {
-  const res = await request.post('/api/test/clock', { data: { now } })
-  expect(res.ok(), await res.text()).toBeTruthy()
-}
-
-async function stampRollover(request: APIRequestContext) {
-  const res = await request.post('/api/test/rollover', { data: {} })
-  expect(res.ok(), await res.text()).toBeTruthy()
-}
 
 async function signIn(page: Page) {
   await page.goto('/login')
@@ -138,19 +124,9 @@ async function pageTo(page: Page, slotId: number) {
 
 test.describe.configure({ mode: 'serial' })
 
-test.beforeAll(async ({ request }) => {
-  await stampRollover(request)
-})
-
 test.beforeEach(async ({ page }) => {
-  await setClock(page.request, PIN.toUTC().toISO())
-  await page.clock.install({ time: PIN.toJSDate() })
+  await pinClocks(page, PIN)
   await signIn(page)
-})
-
-test.afterAll(async ({ request }) => {
-  await setClock(request, null)
-  await stampRollover(request)
 })
 
 for (const [name, viewport] of [
