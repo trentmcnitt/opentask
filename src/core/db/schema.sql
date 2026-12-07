@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS users (
   -- Why: Unset means nobody stated a priority, not "lowest", so it is tunable apart, and nothing
   --   goes fully silent by default (L2).
   -- Ruling: §4.1 cadence ladder (no person or date recorded); the 1440 ceiling is explained at
-  --   src/app/api/user/preferences/route.ts:288.
+  --   src/core/validation/preferences.ts (validateGeneralFields).
   -- Restated at: src/core/notifications/overdue-checker.ts (getEffectiveInterval).
   auto_snooze_minutes INTEGER NOT NULL DEFAULT 30,
   auto_snooze_urgent_minutes INTEGER NOT NULL DEFAULT 5,

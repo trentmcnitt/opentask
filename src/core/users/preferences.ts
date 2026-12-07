@@ -13,7 +13,17 @@ import { rolloverTrackedPeriods } from '@/core/tasks/period-rollover'
 import { emitSyncEvent } from '@/lib/sync-events'
 import { dismissEndedPromptPushes, promptPushEndCheck } from '@/core/notifications/prompt-nags'
 import { nowUtc } from '@/core/recurrence'
-import type { PriorityDisplayConfig } from '@/types'
+import type { LabelConfig, PriorityDisplayConfig } from '@/types'
+import { isAIEnabled } from '@/core/ai/sdk'
+import { isSdkAvailableSync } from '@/core/ai/provider'
+import { getFeatureInfo, isAnyApiProviderAvailable } from '@/core/ai/models'
+import type { FeatureMode } from '@/core/ai/user-context'
+import { shelvedAiFeaturesOn } from '@/core/ai/shelved'
+import { taskQueueEnabled } from '@/core/tasks/task-queue'
+import { getDayStart, resolveUserAnchorTimes } from '@/core/users/anchor-times'
+import { coerceWeekStart } from '@/lib/week-start'
+import { coerceCheckInDay } from '@/lib/task-segments'
+import { coerceGrouping } from '@/lib/grouping'
 
 export const DEFAULT_PRIORITY_DISPLAY: PriorityDisplayConfig = {
   trailingDot: true,
@@ -295,4 +305,138 @@ export function ownedTimeSlot(
       .prepare('SELECT id, start_time FROM time_slots WHERE id = ? AND user_id = ?')
       .get(slotId, userId) as { id: number; start_time: string } | undefined) ?? null
   )
+}
+
+// --- The API response (moved from src/app/api/user/preferences/route.ts) ---
+
+/**
+ * Parse label_config and priority_display JSON columns from a preferences row,
+ * returning typed values with safe fallbacks.
+ */
+function parsePreferencesRow(row: { label_config: string; priority_display: string }): {
+  labelConfig: LabelConfig[]
+  priorityDisplay: PriorityDisplayConfig
+} {
+  let labelConfig: LabelConfig[] = []
+  try {
+    labelConfig = row.label_config ? JSON.parse(row.label_config) : []
+  } catch {
+    labelConfig = []
+  }
+
+  let priorityDisplay: PriorityDisplayConfig = DEFAULT_PRIORITY_DISPLAY
+  try {
+    priorityDisplay = row.priority_display
+      ? { ...DEFAULT_PRIORITY_DISPLAY, ...JSON.parse(row.priority_display) }
+      : DEFAULT_PRIORITY_DISPLAY
+  } catch {
+    priorityDisplay = DEFAULT_PRIORITY_DISPLAY
+  }
+
+  return { labelConfig, priorityDisplay }
+}
+
+/**
+ * The preferences response (GET and PATCH /api/user/preferences): the row's values as the
+ * API spells them, plus the server's read-only switches. Moved verbatim from the route
+ * (cleanup CORE-5, 2026-12-07).
+ */
+export function formatPreferencesResponse(row: PreferencesRow, userId: number) {
+  const { labelConfig, priorityDisplay } = parsePreferencesRow(row)
+  const anchors = resolveUserAnchorTimes(userId, row)
+  const dayStart = getDayStart(userId)
+  return {
+    // The task queue (task-queue PR 3, read-only): the server's switch
+    // (`OPENTASK_TASK_QUEUE`, which gates the queue UI) and the user's
+    // rollover time (HH:MM — their "Day starts at", `getDayStart`: unset, the
+    // fixed 3:00 AM default).
+    // With the switch on a client counts attempts in OpenTask days from that
+    // time, exactly as the server does; off, in calendar days.
+    task_queue: taskQueueEnabled(),
+    rollover_time: dayStart.time,
+    ai_available: isAIEnabled(),
+    // SHELVED (2026-10-22, read-only): the server's `OPENTASK_AI_UNSHELVE`
+    // switch. False (the default) while What's Next, Insights and Quick Take
+    // are shelved — clients hide every surface of the three. The user's own
+    // `ai_*_mode` values below are untouched and still reported.
+    ai_unshelved: shelvedAiFeaturesOn(),
+    // Coerced on the way out too, so a 'time' written by anything that
+    // skipped this route reads as the 'project' the dashboard will show.
+    default_grouping: coerceGrouping(row.default_grouping),
+    default_sort: row.default_sort,
+    default_sort_reversed: row.default_sort_reversed !== 0,
+    filters_expanded: row.filters_expanded !== 0,
+    project_preview_count: row.project_preview_count,
+    track_expanded: row.track_expanded !== 0,
+    quotas_details: row.quotas_details !== 0,
+    label_config: labelConfig,
+    priority_display: priorityDisplay,
+    auto_snooze_minutes: row.auto_snooze_minutes,
+    auto_snooze_urgent_minutes: row.auto_snooze_urgent_minutes,
+    auto_snooze_high_minutes: row.auto_snooze_high_minutes,
+    // §4.1 cadence ladder: P1 and P2. Settings hydrates from these, so leaving
+    // them out made Low/Medium read back as their client defaults on reload.
+    auto_snooze_low_minutes: row.auto_snooze_low_minutes,
+    auto_snooze_medium_minutes: row.auto_snooze_medium_minutes,
+    default_snooze_option: row.default_snooze_option,
+    bulk_snooze_default: row.bulk_snooze_default,
+    week_start: coerceWeekStart(row.week_start),
+    check_in_day: coerceCheckInDay(row.check_in_day),
+    quota_prompt_slot_id: row.quota_prompt_slot_id,
+    // Alias: the same column, under the name it has meant since 2026-09-28.
+    default_reminder_slot_id: row.quota_prompt_slot_id,
+    quota_prompts_enabled: row.quota_prompts_enabled !== 0,
+    // ANCHOR TIMES (2026-10-21): each time is the RESOLVED one — a linked
+    // period's start — so a client reads it as it always has; the slot id
+    // says which period it follows (null: a custom time). `pad_presets` is
+    // the number pad's four buttons, resolved the same way.
+    morning_time: anchors.morning.time,
+    morning_slot_id: anchors.morning.slot_id,
+    wake_time: anchors.wake.time,
+    wake_slot_id: anchors.wake.slot_id,
+    sleep_time: anchors.sleep.time,
+    sleep_slot_id: anchors.sleep.slot_id,
+    pad_presets: anchors.pad.map((p) => ({ slot_id: p.slot_id, time: p.time })),
+    // "Day starts at" (2026-10-23): the resolved time (= `rollover_time`),
+    // the period it is linked to (null: custom, or the default), and whether
+    // it is the unset default — 3:00 AM for everyone (2026-10-24).
+    day_start_time: dayStart.time,
+    day_start_slot_id: dayStart.slot_id,
+    day_start_default: dayStart.default,
+    notifications_enabled: row.notifications_enabled !== 0,
+    enrichment_notifications_enabled: row.enrichment_notifications_enabled !== 0,
+    sweep_feedback_notifications_enabled: row.sweep_feedback_notifications_enabled !== 0,
+    critical_alert_volume: row.critical_alert_volume,
+    ai_context: row.ai_context,
+    // When `ai_context` last changed (null: never, or not since 2026-10-10,
+    // when this began to be recorded). Read-only — the server stamps it.
+    ai_context_updated_at: row.ai_context_updated_at,
+    ai_mode: row.ai_mode,
+    ai_show_scores: row.ai_show_scores !== 0,
+    ai_show_signals: row.ai_show_signals !== 0,
+    ai_enrichment_mode: row.ai_enrichment_mode as FeatureMode,
+    ai_quicktake_mode: row.ai_quicktake_mode as FeatureMode,
+    ai_whats_next_mode: row.ai_whats_next_mode as FeatureMode,
+    ai_insights_mode: row.ai_insights_mode as FeatureMode,
+    // Process's AI (project recommendations, duplicate groups) — its own
+    // mode since 2026-10-22, and not shelved (src/core/ai/process.ts).
+    ai_process_mode: row.ai_process_mode as FeatureMode,
+    ai_wn_commentary_unfiltered: row.ai_wn_commentary_unfiltered !== 0,
+    ai_wn_highlight: row.ai_wn_highlight !== 0,
+    ai_insights_signal_chips: row.ai_insights_signal_chips !== 0,
+    ai_insights_score_chips: row.ai_insights_score_chips !== 0,
+    ai_enrichment_timeout_ms: row.ai_enrichment_timeout_ms,
+    ai_quicktake_timeout_ms: row.ai_quicktake_timeout_ms,
+    ai_whats_next_timeout_ms: row.ai_whats_next_timeout_ms,
+    ai_insights_timeout_ms: row.ai_insights_timeout_ms,
+    ai_sdk_available: isSdkAvailableSync(),
+    ai_api_available: isAnyApiProviderAvailable(),
+    ai_feature_info: {
+      enrichment: getFeatureInfo('enrichment', row.ai_enrichment_mode as FeatureMode),
+      quick_take: getFeatureInfo('quick_take', row.ai_quicktake_mode as FeatureMode),
+      whats_next: getFeatureInfo('whats_next', row.ai_whats_next_mode as FeatureMode),
+      insights: getFeatureInfo('insights', row.ai_insights_mode as FeatureMode),
+      process: getFeatureInfo('process', row.ai_process_mode as FeatureMode),
+    },
+  }
 }
