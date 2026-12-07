@@ -60,9 +60,13 @@ function readTimeSlots(): TimeSlotRow[] {
 /**
  * Put each user's `time_slots` rows back to `before`, straight in the E2E
  * database: rows added since are deleted, changed ones rewritten, deleted ones
- * re-inserted under their original id (so a preference or quota that names a
- * period by id still finds it, as the app's own Undo does). Returns whether
- * anything differed. Nothing references `time_slots` by foreign key.
+ * re-inserted under their original id (as the app's own Undo does). Returns
+ * whether anything differed. Nothing references `time_slots` by foreign key.
+ *
+ * Only the period rows come back. Deleting a period also turns every setting
+ * linked to it into a custom time (Morning, Wake, the pad, the day start), and
+ * this does not relink them: `BASELINE_PREFERENCES` puts those settings back
+ * to their defaults before the next test.
  *
  * Only users who HAD periods in `before` are touched: a user with none had
  * not been given the defaults yet (`backfillTimeSlots`, when the server first
@@ -99,15 +103,27 @@ const E2E_TOKEN = 'a'.repeat(64)
  * test@'s server preferences as a fresh account has them (the column defaults
  * in src/core/db/schema.sql), for the fields specs change and others read:
  * the dashboard's grouping and filter chips, the quota reminders and their
- * default period, the priority display. Every one is server-side; the
- * dashboard mode (`opentask_dashboard_mode`) is device storage, fresh in every
- * Playwright context, so it can't leak and isn't here.
+ * default period, the priority display — and the anchor times. A spec that
+ * deletes a period (anchor-times, day-start) turns every setting linked to it
+ * custom, at that period's time, and `restoreTimeSlots` brings the period back
+ * but not the link: day-start's "default" test then read a custom day start.
+ * The anchors here are the E2E user's (custom, unlinked: the server's startup
+ * backfill installs periods without linking anything); a time sent alone
+ * unlinks, and `day_start_time: null` is the default (3:00 AM, unset).
+ * Every one is server-side; the dashboard mode (`opentask_dashboard_mode`) is
+ * device storage, fresh in every Playwright context, so it can't leak and
+ * isn't here.
  */
 export const BASELINE_PREFERENCES = {
   default_grouping: 'project',
   filters_expanded: false,
   quota_prompts_enabled: true,
   default_reminder_slot_id: null,
+  morning_time: '09:00',
+  wake_time: '07:00',
+  sleep_time: '22:00',
+  pad_presets: null,
+  day_start_time: null,
   priority_display: {
     trailingDot: true,
     badgeStyle: 'words',
