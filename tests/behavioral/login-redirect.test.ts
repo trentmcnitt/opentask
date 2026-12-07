@@ -15,6 +15,29 @@ describe('safeCallbackUrl', () => {
     expect(safeCallbackUrl('javascript:alert(1)')).toBe('/')
   })
 
+  // Browsers strip ASCII tab and newline from a URL before parsing it (WHATWG URL), so
+  // '/\t/evil.example.com' becomes '//evil.example.com': protocol-relative, another origin.
+  // The login page reads callbackUrl with searchParams.get(), which decodes %09 to a real tab.
+  test('rejects paths that a browser turns protocol-relative (tab, newline, CR)', () => {
+    expect(safeCallbackUrl('/\t/evil.example.com')).toBe('/')
+    expect(safeCallbackUrl('/\n/evil.example.com')).toBe('/')
+    expect(safeCallbackUrl('/\r/evil.example.com')).toBe('/')
+    expect(safeCallbackUrl('/\t\\evil.example.com')).toBe('/')
+    expect(safeCallbackUrl('/\r\n\t/evil.example.com/x?y=1')).toBe('/')
+  })
+
+  test('keeps a percent-encoded tab, which stays a same-origin path', () => {
+    // '%09' is never stripped by the URL parser: it is a path segment on this origin.
+    expect(safeCallbackUrl('/%09/evil.example.com')).toBe('/%09/evil.example.com')
+  })
+
+  test('returns accepted paths unchanged, query and hash included', () => {
+    expect(safeCallbackUrl('/')).toBe('/')
+    expect(safeCallbackUrl('/tasks/123?from=widget#notes')).toBe('/tasks/123?from=widget#notes')
+    expect(safeCallbackUrl('/reminders')).toBe('/reminders')
+    expect(safeCallbackUrl('/a/../tasks/5')).toBe('/a/../tasks/5')
+  })
+
   test('falls back to / for missing or non-string input', () => {
     expect(safeCallbackUrl(null)).toBe('/')
     expect(safeCallbackUrl(undefined)).toBe('/')
@@ -35,5 +58,7 @@ describe('loginUrlFor', () => {
   test('drops unsafe destinations instead of forwarding them', () => {
     expect(loginUrlFor('//evil.example.com')).toBe('/login')
     expect(loginUrlFor('https://evil.example.com/x')).toBe('/login')
+    expect(loginUrlFor('/\t/evil.example.com')).toBe('/login')
+    expect(loginUrlFor('/\n/evil.example.com')).toBe('/login')
   })
 })
