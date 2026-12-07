@@ -5,8 +5,7 @@
  * (src/lib/api-response.ts). That change must not move a single byte of any response:
  * each case below pins the exact status and body text a core error produced before the
  * change, one per kind: NotFound, a core Validation error, a Zod validation error (a route
- * with the opt-in Zod branch), Forbidden, and the 401 from a route that used to branch on
- * AuthError itself.
+ * with the opt-in Zod branch) and Forbidden.
  */
 import { describe, test, expect, beforeAll } from 'vitest'
 import { apiFetch, apiFetchB, resetTestData } from './helpers'
