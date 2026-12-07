@@ -434,18 +434,27 @@ async function dayBarFits(page: Page, widths: number[]) {
       start_time: string
     }[]
     expect(slots.length).toBeGreaterThanOrEqual(6)
+    // ONE AT A TIME, each id kept the moment it lands (2026-12-07). This was
+    // 21 creates per period at once under `Promise.all`. On CI one of them
+    // hung up its socket; the rejection skipped `ids.push`, so `finally`
+    // trashed nothing and the other 20 rows leaked into the next test. Worse,
+    // every create still ran `backdateCreated` — a write to the database from
+    // this worker — while the cleanup's DELETE of the period ran on the
+    // server: its transaction read first and wrote second, the worker's
+    // commit landed between, and SQLite refused the write (SQLITE_BUSY_SNAPSHOT,
+    // a 500 nobody checked). Sequential creates leave no request in flight
+    // while the worker writes, and a failure keeps every id made before it.
     for (const slot of slots) {
       const [h, m] = slot.start_time.split(':').map(Number)
-      const made = await Promise.all(
-        Array.from({ length: 21 }, (_, i) =>
-          create(page, {
+      for (let i = 0; i < 21; i++) {
+        ids.push(
+          await create(page, {
             title: uniqueTitle(`SA fit ${slot.start_time} ${i}`),
             is_reminder: true,
             rrule: `FREQ=DAILY;BYHOUR=${h};BYMINUTE=${m}`,
           }),
-        ),
-      )
-      ids.push(...made)
+        )
+      }
     }
     ids.push(await create(page, { title: uniqueTitle('SA fit daily'), horizon: 'days' }))
     const linkId = await create(page, { title: uniqueTitle(LINK_TITLE), horizon: 'days' })
@@ -551,8 +560,16 @@ async function dayBarFits(page: Page, widths: number[]) {
       }
     }
   } finally {
-    await trash(page, ids)
-    if (addedSlot !== null) await page.request.delete(`/api/time-slots/${addedSlot}`)
+    // Checked, softly: a cleanup that fails leaves rows or a period behind for
+    // the next test, and must say so without hiding why this test failed.
+    if (ids.length) {
+      const trashed = await page.request.post('/api/tasks/bulk/delete', { data: { ids } })
+      expect.soft(trashed.status(), 'trash the rows this test made').toBe(200)
+    }
+    if (addedSlot !== null) {
+      const removed = await page.request.delete(`/api/time-slots/${addedSlot}`)
+      expect.soft(removed.status(), 'delete the period this test added').toBe(200)
+    }
   }
 }
 
