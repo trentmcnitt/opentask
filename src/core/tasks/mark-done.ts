@@ -489,7 +489,7 @@ function putBackLatestOccurrence(task: Task, userId: number, userTimezone: strin
 
     // The snapshot carries the deleted completion row (as a `done` action's
     // carries the created one), so undoing this put-back re-inserts it with
-    // the same id and a redo deletes it again — see execute-undo / execute-redo.
+    // the same id and a redo deletes it again — see replayEntry (src/core/undo/replay.ts).
     const snapshot = createTaskSnapshot(
       {
         ...queueClear.before,

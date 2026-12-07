@@ -848,7 +848,7 @@ A quota's **record** — periods met and missed, the current and longest run of 
 
 **Which period a count belongs to** (2026-09-24). The rollover cron runs every few minutes, so for a few minutes after a boundary a quota still carries the old period's count. Readers deciding what today looks like use `effectiveProgress()` (`src/lib/track.ts`), which reads an expired period as 0; writes (`incrementProgress`, prompt actions) run that quota's rollover inline first (`rolloverQuotaNow`), so a +1 at 00:02 counts for the new day. `progress_events` records the delta actually applied (a −1 at zero records nothing).
 
-**Undo across a period boundary is a no-op.** Progress snapshots carry the period they were counted in (a `_period_start` witness; `createQuotaSnapshot`). Undo and redo skip a snapshot whose quota has since moved to a new period — they do not refuse, because a throw inside `undoEntry` would roll back the `undone` flag and wedge the undo stack. The entry is still marked undone.
+**Undo across a period boundary is a no-op.** Progress snapshots carry the period they were counted in (a `_period_start` witness; `createQuotaSnapshot`). Undo and redo skip a snapshot whose quota has since moved to a new period — they do not refuse, because a throw inside `replayEntry` (`src/core/undo/replay.ts`) would roll back the `undone` flag and wedge the undo stack. The entry is still marked undone.
 
 ## Quota reminders (prompts)
 
