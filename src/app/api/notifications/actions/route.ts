@@ -32,7 +32,14 @@
 
 import { sendDeadlineCapFeedback } from '@/core/notifications/deadline-cap-feedback'
 import { NextRequest } from 'next/server'
-import { success, unauthorized, badRequest, forbidden, handleError } from '@/lib/api-response'
+import {
+  success,
+  unauthorized,
+  badRequest,
+  forbidden,
+  handleError,
+  nullBody,
+} from '@/lib/api-response'
 import { validateBearerToken } from '@/core/auth/bearer'
 import { getAuthUser } from '@/core/auth'
 import { isCrossSiteCookieRequest } from '@/core/auth/same-origin'
@@ -111,6 +118,7 @@ function doneAction(user: AuthUser, taskId: number, day: string | null): Respons
 export const POST = withLogging(async function POST(request: NextRequest) {
   try {
     const body = await request.json()
+    if (body === null) return nullBody()
     const { action, task_id, token, day } = body
 
     const user = await actionUser(request, token)

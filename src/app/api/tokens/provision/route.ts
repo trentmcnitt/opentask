@@ -24,7 +24,7 @@
 
 import { NextRequest } from 'next/server'
 import { AuthError, createApiToken, extractBearerToken, getSessionAuthUser } from '@/core/auth'
-import { success, unauthorized, forbidden, handleError } from '@/lib/api-response'
+import { success, unauthorized, forbidden, handleError, nullBody } from '@/lib/api-response'
 import { getDb } from '@/core/db'
 import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
@@ -95,6 +95,8 @@ export const POST = withLogging(async function POST(request: NextRequest) {
     }
 
     const body = await request.json()
+
+    if (body === null) return nullBody()
     const hasLocalToken = body.has_local_token === true
     const localPreview =
       typeof body.local_token_preview === 'string' && body.local_token_preview.length > 0

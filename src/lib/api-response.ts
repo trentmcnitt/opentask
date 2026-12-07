@@ -41,6 +41,17 @@ export function badRequest(message: string, details?: Record<string, unknown>): 
 }
 
 /**
+ * The 400 for a JSON `null` body. `null` is valid JSON, so `request.json()` returns it
+ * without throwing, and a hand-validated route that then reads a field from it
+ * (`body.x`, `const { x } = body`) threw a TypeError: a 500. Such a route checks
+ * `if (body === null) return nullBody()` before reading anything. Zod-validated routes
+ * need nothing: their schema rejects null.
+ */
+export function nullBody(): NextResponse {
+  return badRequest('Request body must be a JSON object')
+}
+
+/**
  * 401 Unauthorized - authentication required
  */
 export function unauthorized(message: string = 'Authentication required'): NextResponse {

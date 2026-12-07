@@ -7,7 +7,14 @@
 
 import { NextRequest } from 'next/server'
 import { requireAuth, AuthError, createApiToken } from '@/core/auth'
-import { success, unauthorized, forbidden, badRequest, handleError } from '@/lib/api-response'
+import {
+  success,
+  unauthorized,
+  forbidden,
+  badRequest,
+  handleError,
+  nullBody,
+} from '@/lib/api-response'
 import { getDb } from '@/core/db'
 import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
@@ -38,6 +45,7 @@ export const POST = withLogging(async function POST(request: NextRequest) {
       return forbidden('API tokens cannot be created in demo mode')
     }
     const body = await request.json()
+    if (body === null) return nullBody()
 
     const name = typeof body.name === 'string' ? body.name.trim() : ''
     if (!name) {
