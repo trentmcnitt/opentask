@@ -43,7 +43,8 @@ const NOT_UNDOABLE: Record<string, string> = {
   user_id: 'a task never changes owner',
   created_at: 'set once at insert; applyFieldsToTask skips it',
   updated_at: 'stamped by applyFieldsToTask itself on every write',
-  rolled_over_at: 'the undo fence witness: written by the rollover, which logs no undo entry',
+  rolled_over_at:
+    'the undo fence witness: written by the rollover; "Roll over now" logs an undo entry but leaves it out',
   round_announced_day: 'push bookkeeping, never in an undo snapshot',
 }
 
@@ -235,6 +236,9 @@ describe('the task column lists match schema.sql', () => {
       // round trip would pass vacuously.
       expect(before, `rowToTask does not return ${col}`).toHaveProperty(col)
       const rawBefore = raw(col)
+      // A column the fixture leaves null round-trips through the plain branch
+      // whatever its kind, so every column must hold a value here.
+      expect(rawBefore, `${col} is null in the fixture`).not.toBeNull()
       expect(() => applyFieldsToTask(id, before, [col]), col).not.toThrow()
       const after = getTaskById(id)!
       expect(after[col as keyof Task], col).toEqual(before[col as keyof Task])
