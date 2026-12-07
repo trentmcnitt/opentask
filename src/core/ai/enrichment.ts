@@ -64,7 +64,6 @@ import {
   CHECK_IN_DAY_DEFAULT,
   coerceCheckInDay,
   deckDayProblem,
-  deckDayWords,
   deckSkip,
   hasPickedTarget,
   leadFor,
@@ -96,9 +95,7 @@ import { RELATIVE_CUE, relativeTargetTime, type RelativeTimeContext } from './re
 import { filterExplicitLabels } from './explicit-labels'
 import {
   postProcessQuotaEnrichment,
-  quotaCadenceWords,
   quotaPromptConfigFor,
-  quotaPromptWords,
   withoutQuotaFields,
   type QuotaEnrichmentPlan,
 } from './quota-enrichment'
@@ -114,16 +111,22 @@ import { DateTime } from 'luxon'
 import { emitSyncEvent, emitEnrichmentCompleteEvent } from '@/lib/sync-events'
 import { dismissNotificationsForTasks } from '@/core/notifications/dismiss'
 import { createdInJustAddedWindow } from '@/lib/just-added'
-import { formatDueTimeParts } from '@/lib/format-date'
-import { formatRRule } from '@/lib/format-rrule'
-import { relativeTargetWords } from '@/lib/editor-target-labels'
-import { getPriorityOption } from '@/lib/priority'
 import { validateLabelsExist, filterAutoCreatableLabels } from '@/core/labels'
 import { notifyEnrichmentFinished } from '@/core/notifications/enrichment-notify'
 import {
   notifyEnrichmentFailed,
   releaseEnrichmentFailedNotice,
 } from '@/core/notifications/enrichment-failed-notify'
+import { describeEnrichment } from './enrichment-description'
+import { allowProjectMove, filterProjectMatch } from './project-guard'
+
+// The toast's words live in ./enrichment-description.ts; re-exported for the
+// existing `@/core/ai/enrichment` importers.
+export { describeEnrichment }
+
+// The project guard lives in ./project-guard.ts; re-exported for the existing
+// `@/core/ai/enrichment` importers.
+export { allowProjectMove, filterProjectMatch }
 
 // --- Pipeline state ---
 //
@@ -384,6 +387,15 @@ function clearFailures(taskId: number): void {
 }
 
 /**
+ * The columns of a `PendingTaskRow`, read by both entry points: `claimTask`
+ * and `processEnrichmentQueue`. One list, because `racedByUser` compares the
+ * row as claimed with the row at write time — a column one path read and the
+ * other did not would make the race check differ by entry point.
+ */
+const PENDING_TASK_COLUMNS = `id, user_id, title, original_title, labels, priority, due_at, on_deck_day, rrule,
+  is_reminder, is_tracked, progress_target`
+
+/**
  * Claim a task for enrichment, or return null if it is not this caller's to do.
  *
  * The one gate both entry points go through. Synchronous from the Set check to
@@ -402,8 +414,7 @@ function claimTask(taskId: number, userId: number): PendingTaskRow | null {
 
   const row = getDb()
     .prepare(
-      `SELECT id, user_id, title, original_title, labels, priority, due_at, on_deck_day, rrule, is_reminder,
-              is_tracked, progress_target
+      `SELECT ${PENDING_TASK_COLUMNS}
        FROM tasks
        WHERE id = ? AND user_id = ?
          AND deleted_at IS NULL
@@ -440,8 +451,7 @@ export async function processEnrichmentQueue(): Promise<void> {
     // Uses json_each() to query the JSON labels array.
     const pendingTasks = db
       .prepare(
-        `SELECT id, user_id, title, original_title, labels, priority, due_at, on_deck_day, rrule, is_reminder,
-                is_tracked, progress_target
+        `SELECT ${PENDING_TASK_COLUMNS}
          FROM tasks
          WHERE EXISTS (SELECT 1 FROM json_each(labels) WHERE value = 'ai-to-process')
            AND deleted_at IS NULL
@@ -534,83 +544,6 @@ export async function processEnrichmentQueue(): Promise<void> {
   } finally {
     pipeline.processing = false
   }
-}
-
-/** How a horizon reads in the enrichment toast ("Within weeks"). */
-const HORIZON_TOAST_LABELS: Record<NonNullable<Task['horizon']>, string> = {
-  days: 'Within days',
-  weeks: 'Within weeks',
-  months: 'Within months',
-  eventually: 'Eventually',
-}
-
-/**
- * A relative target the AI set (2026-10-24): "the day before at 8:30 PM" — the
- * target then moves with the deadline.
- */
-function relativeToastPart(task: Task, fieldsChanged: string[]): string | null {
-  const relative = relativeOf(task)
-  if (task.rrule || !relative || !fieldsChanged.includes('target_days_before')) return null
-  return relativeTargetWords(relative.days_before, relative.time)
-}
-
-/**
- * Build a concise toast description from enrichment results.
- * Shows actual values (not field names): "Tomorrow 9:00 AM · Medium · Shopping"
- */
-function buildEnrichmentDescription(
-  task: Task,
-  fieldsChanged: string[],
-  userTimezone: string,
-  /** The user's day boundary: "Tomorrow 9:00 AM" / "On deck tomorrow" by OpenTask day. */
-  dayStart: string,
-  projectName?: string,
-): string | undefined {
-  const parts: string[] = []
-
-  // A reminder's due_at is bookkeeping for "which occurrence is next", never a
-  // deadline, so saying "in 5 days" about one would be describing debt it does
-  // not carry. Its schedule alone is the news.
-  if (!task.is_reminder && fieldsChanged.includes('due_at') && task.due_at) {
-    parts.push(formatDueTimeParts(task.due_at, userTimezone, dayStart).relative)
-  }
-
-  const relative = relativeToastPart(task, fieldsChanged)
-  if (relative) parts.push(relative)
-
-  // On deck (D3): a day with no time — "On deck tomorrow", "On deck Sat Oct 24".
-  if (fieldsChanged.includes('on_deck_day') && task.on_deck_day) {
-    parts.push(`On deck ${deckDayWords(task.on_deck_day, userTimezone, new Date(), dayStart)}`)
-  }
-
-  if (fieldsChanged.includes('deadline_at') && task.deadline_at) {
-    parts.push(`Deadline ${formatDueTimeParts(task.deadline_at, userTimezone, dayStart).relative}`)
-  }
-
-  if (fieldsChanged.includes('horizon') && task.horizon) {
-    parts.push(HORIZON_TOAST_LABELS[task.horizon])
-  }
-
-  if (fieldsChanged.includes('rrule') && task.rrule) {
-    parts.push(formatRRule(task.rrule, task.anchor_time))
-  }
-
-  if (fieldsChanged.includes('priority') && task.priority > 0) {
-    parts.push(getPriorityOption(task.priority).label)
-  }
-
-  if (fieldsChanged.includes('project_id') && projectName) {
-    parts.push(projectName)
-  }
-
-  if (fieldsChanged.includes('labels')) {
-    const displayLabels = task.labels.filter((l) => !l.startsWith('ai-'))
-    if (displayLabels.length > 0) {
-      parts.push(displayLabels.join(', '))
-    }
-  }
-
-  return parts.length > 0 ? parts.join(' · ') : undefined
 }
 
 /**
@@ -721,79 +654,6 @@ function emitEnrichmentComplete(taskId: number, userId: number, enrichedFields: 
     due_at: enrichedTask.due_at,
     priority: enrichedTask.priority,
   })
-}
-
-/**
- * The task as enriched, and the toast's words for what the AI changed
- * (`buildEnrichmentDescription`; a quota's in `quotaEnrichmentDescription`).
- * The sync event's payload, and `POST /api/tasks` with `wait` (2026-10-24),
- * whose `ai.description` is the same string. Null when the task is gone.
- */
-export function describeEnrichment(
-  taskId: number,
-  userId: number,
-  enrichedFields: string[],
-): { task: Task; description: string | undefined } | null {
-  const db = getDb()
-  const enrichedTask = getTaskById(taskId)
-  if (!enrichedTask) return null
-  if (isTracked(enrichedTask)) {
-    return {
-      task: enrichedTask,
-      description: quotaEnrichmentDescription(enrichedTask, enrichedFields, listTimeSlots(userId)),
-    }
-  }
-
-  const userRow = db.prepare('SELECT timezone FROM users WHERE id = ?').get(userId) as
-    | { timezone: string }
-    | undefined
-  const projectName = enrichedTask.project_id
-    ? (
-        db.prepare('SELECT name FROM projects WHERE id = ?').get(enrichedTask.project_id) as
-          | { name: string }
-          | undefined
-      )?.name
-    : undefined
-
-  return {
-    task: enrichedTask,
-    description: buildEnrichmentDescription(
-      enrichedTask,
-      enrichedFields,
-      userRow?.timezone ?? 'America/Chicago',
-      dayBoundaryForUser(userId),
-      projectName,
-    ),
-  }
-}
-
-/**
- * A quota's toast (2026-10-24): "3× a week · Reminds at Midday · fitness" —
- * the count and period when either changed, the reminder setting when it did,
- * then priority and labels as for a task.
- */
-function quotaEnrichmentDescription(
-  task: Task,
-  fieldsChanged: string[],
-  slots: TimeSlot[],
-): string | undefined {
-  const parts: string[] = []
-  if (fieldsChanged.includes('rrule') || fieldsChanged.includes('progress_target')) {
-    const cadence = quotaCadenceWords(task)
-    if (cadence) parts.push(cadence)
-  }
-  if (fieldsChanged.includes('quota_prompt_config')) {
-    const prompt = quotaPromptWords(task, slots)
-    if (prompt) parts.push(prompt)
-  }
-  if (fieldsChanged.includes('priority') && task.priority > 0) {
-    parts.push(getPriorityOption(task.priority).label)
-  }
-  if (fieldsChanged.includes('labels')) {
-    const displayLabels = task.labels.filter((l) => !l.startsWith('ai-'))
-    if (displayLabels.length > 0) parts.push(displayLabels.join(', '))
-  }
-  return parts.length > 0 ? parts.join(' · ') : undefined
 }
 
 /**
@@ -2689,84 +2549,32 @@ export function snapDueAtToByday(local: DateTime, rrule: string): DateTime {
 }
 
 /**
- * Post-parse guard: strip AI-inferred labels unless the user's input
- * contains explicit label-intent language. The prompt already tells the AI not
- * to infer labels, but this catches any prompt leakage.
+ * The labels an enrichment leaves on a task, for both paths (the task's
+ * `collectEnrichmentChanges`, the quota's `quotaEditFor`): the stored labels,
+ * plus the stated ones it may add, minus the `ai-to-process` trigger, which
+ * always leaves. `stated` has already been through the explicit-only guard
+ * (`filterExplicitLabels`: at the task call site, in `postProcessQuotaEnrichment`
+ * for a quota).
  *
- * - If the input has no label-intent keywords, all labels are stripped.
- * - If label-intent keywords are present, trust the AI's extraction.
+ * §7.2: this path used to write labels straight to SQL, bypassing the
+ * registry entirely. It now registers what it adds — but only domain
+ * labels. A label in the reserved `ai-` namespace is dropped unless it is
+ * already registered, because those carry behavior: a typo'd `ai-monitored`
+ * yields a task nobody watches that looks flagged.
+ *
+ * Auto-registering the rest is deliberate rather than a loophole. Anything
+ * reaching here has already survived filterExplicitLabels, so it is a label
+ * the *user* stated out loud, not one the AI inferred — rejecting it would
+ * silently discard something they explicitly asked for.
  */
-/**
- * Post-parse guard for project assignment — the project counterpart of
- * `filterExplicitLabels` below.
- *
- * The prompt sets a project in two cases (Trent, 2026-09-28): the user assigns
- * one ("add it to Work", "put it in shopping"), or the task text contains a
- * project's full name used as that name ("test task for job search" → Job
- * Search). Never from topic. Once name matches were allowed, the model began
- * filing tasks by topic again ("fix the leak in the kitchen" → Home, "pick up
- * bananas" → Shopping List, "apply to Acme" → Job Search) — its reasoning
- * often said null, but `project_name` was then emitted before `reasoning`, so
- * the field was already set (reasoning has come first since 2026-10-20).
- * Prompt wording did not get that to zero; this does.
- *
- * Division of labor. This guard is necessary, not sufficient: it keeps the
- * model's project only if at least one word of the project's name (3+
- * letters) appears in the input as a whole word. That admits every legitimate
- * case, including explicit partial names ("put it in shopping" → Shopping
- * List), and rejects every topic-only one, since topic inference is by
- * definition a match on words that are NOT the name. Whole-word matching also
- * rejects "homework" for Home or Work. What it deliberately leaves to the
- * model is whether a present word is used AS the name: "after work", "work
- * out", "on the way home" contain the word, and the prompt tells the model
- * those are not matches.
- *
- * Known cost: an explicit assignment by synonym ("put this in groceries" for a
- * project named Shopping List) is dropped.
- */
-export function filterProjectMatch(projectName: string | null, inputText: string): string | null {
-  if (!projectName) return null
-  return projectNameWordIn(projectName, inputText) ? projectName : null
-}
-
-/**
- * True when at least one word of `projectName` appears in `text` as a whole
- * word. Short words ("of", "to") would match almost anything, so only words of
- * 3+ letters count — unless the name has nothing longer ("HR").
- */
-function projectNameWordIn(projectName: string, text: string): boolean {
-  const all = projectName
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter(Boolean)
-  const long = all.filter((w) => w.length >= 3)
-  const words = long.length > 0 ? long : all
-  const lower = text.toLowerCase()
-  return words.some((w) => new RegExp(`(?<![\\p{L}\\p{N}])${w}(?![\\p{L}\\p{N}])`, 'u').test(lower))
-}
-
-/**
- * May enrichment move this task into the project the model chose?
- *
- * A name match never moves a task out of a project the user chose (Trent,
- * 2026-09-28). A task in the Inbox has no chosen project, so both triggers —
- * explicit instruction and name match — apply as usual. A task already in any
- * other project moves only on an EXPLICIT instruction.
- *
- * The two are told apart by the prompt's own contract: an explicit instruction
- * is removed from the title ("update my resume put it in job search" →
- * "Update my resume"), while a name match leaves the name in the title ("Test
- * task for job search" stays as is). So for a task outside the Inbox, the move
- * is kept only if NONE of the chosen project's name words (the same whole-word
- * test as filterProjectMatch) remain in the enriched title.
- */
-export function allowProjectMove(params: {
-  currentIsInbox: boolean
-  projectName: string
-  enrichedTitle: string
-}): boolean {
-  if (params.currentIsInbox) return true
-  return !projectNameWordIn(params.projectName, params.enrichedTitle)
+function mergeEnrichmentLabels(userId: number, current: string[], stated: string[]): string[] {
+  const existing = new Set(current)
+  const creatable = filterAutoCreatableLabels(
+    userId,
+    stated.filter((l) => !existing.has(l)),
+  )
+  validateLabelsExist(userId, creatable, [], true)
+  return [...current, ...creatable].filter((l) => l !== 'ai-to-process')
 }
 
 interface FieldChanges {
@@ -2838,25 +2646,7 @@ function collectEnrichmentChanges(
   // Always update labels to at least remove the trigger label.
   {
     const filteredLabels = filterExplicitLabels(enrichment.labels, inputText)
-    const existingLabels = new Set(task.labels)
-
-    // §7.2: this path used to write labels straight to SQL, bypassing the
-    // registry entirely. It now registers what it adds — but only domain
-    // labels. A label in the reserved `ai-` namespace is dropped unless it is
-    // already registered, because those carry behavior: a typo'd `ai-monitored`
-    // yields a task nobody watches that looks flagged.
-    //
-    // Auto-registering the rest is deliberate rather than a loophole. Anything
-    // reaching here has already survived filterExplicitLabels, so it is a label
-    // the *user* stated out loud, not one the AI inferred — rejecting it would
-    // silently discard something they explicitly asked for.
-    const creatable = filterAutoCreatableLabels(
-      user.id,
-      filteredLabels.filter((l) => !existingLabels.has(l)),
-    )
-    validateLabelsExist(user.id, creatable, [], true)
-
-    const merged = [...task.labels, ...creatable].filter((l) => l !== 'ai-to-process')
+    const merged = mergeEnrichmentLabels(user.id, task.labels, filteredLabels)
     const labelsJson = JSON.stringify(merged)
     const currentLabelsJson = JSON.stringify(task.labels)
     if (labelsJson !== currentLabelsJson) {
@@ -3670,13 +3460,7 @@ function quotaEditFor(task: Task, plan: QuotaEnrichmentPlan, userId: number): Fi
   if (plan.notes && plan.notes !== task.notes) input.notes = plan.notes
   if (plan.priority > 0 && plan.priority !== task.priority) input.priority = plan.priority
 
-  const existing = new Set(task.labels)
-  const creatable = filterAutoCreatableLabels(
-    userId,
-    plan.labels.filter((l) => !existing.has(l)),
-  )
-  validateLabelsExist(userId, creatable, [], true)
-  const labels = [...task.labels, ...creatable].filter((l) => l !== 'ai-to-process')
+  const labels = mergeEnrichmentLabels(userId, task.labels, plan.labels)
   if (JSON.stringify(labels) !== JSON.stringify(task.labels)) input.labels = labels
 
   if (plan.rrule && plan.rrule !== task.rrule) input.rrule = plan.rrule

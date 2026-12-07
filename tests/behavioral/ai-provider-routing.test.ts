@@ -258,6 +258,32 @@ describe('resolveFeatureProvider', () => {
   })
 })
 
+describe('OPENTASK_AI_PROVIDER: one parse for both readers', () => {
+  test('provider sdk names no API provider: the global key is auto-detected', async () => {
+    process.env.OPENTASK_AI_PROVIDER = 'sdk'
+    process.env.OPENAI_API_KEY = 'sk-openai-sdk'
+    const { resolveFeatureProvider } = await getModels()
+    expect(resolveFeatureProvider('enrichment')!.providerType).toBe('openai')
+  })
+
+  test('an unrecognized value is ignored: the global key is auto-detected', async () => {
+    process.env.OPENTASK_AI_PROVIDER = 'gemini'
+    process.env.OPENAI_API_KEY = 'sk-openai-other'
+    const { resolveFeatureProvider } = await getModels()
+    expect(resolveFeatureProvider('enrichment')!.providerType).toBe('openai')
+  })
+
+  test('the server default reads it too, the legacy api value as anthropic', async () => {
+    const { getServerDefaultProvider } = await import('@/core/ai/provider')
+    process.env.OPENTASK_AI_PROVIDER = 'api'
+    expect(getServerDefaultProvider()).toBe('anthropic')
+    process.env.OPENTASK_AI_PROVIDER = 'sdk'
+    expect(getServerDefaultProvider()).toBe('sdk')
+    process.env.OPENTASK_AI_PROVIDER = 'openai'
+    expect(getServerDefaultProvider()).toBe('openai')
+  })
+})
+
 describe('resolveFeatureAIConfig', () => {
   test('sdk mode uses SDK model, not API model', async () => {
     process.env.OPENTASK_AI_ENRICHMENT_SDK_MODEL = 'haiku'
