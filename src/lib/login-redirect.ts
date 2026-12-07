@@ -10,16 +10,34 @@
  */
 
 /**
+ * A fixed origin to resolve a callbackUrl against. Any origin works: the check below only
+ * asks whether the value stays on whatever origin it is resolved from, and it runs on the
+ * server (`loginUrlFor`) as well as in the browser, so it can't read `window.location`.
+ */
+const CHECK_ORIGIN = 'https://opentask.invalid'
+
+/**
  * Validate a callbackUrl coming from untrusted input (the query string).
  *
- * Only same-origin relative paths are allowed: must start with `/`, must not start with
- * `//` or `/\` (both are parsed as protocol-relative URLs by browsers, which would let an
- * attacker bounce a freshly-authenticated user to another origin). Anything else → `/`.
+ * Only same-origin relative paths are allowed: the value must start with `/` and must
+ * resolve, by the browser's own URL algorithm, to this origin. Prefix checks alone are not
+ * enough: browsers strip ASCII tab, newline and carriage return from a URL before parsing
+ * it, so `/<tab>/evil.example.com` (`callbackUrl=%2F%09%2F…`, which `searchParams.get()`
+ * decodes to a real tab) becomes the protocol-relative `//evil.example.com` and sends a
+ * freshly-authenticated user to another origin. `//…` and `/\…` are refused the same way.
+ * Parsing with `new URL()` (WHATWG, the algorithm `router.push` uses) catches every such
+ * spelling. An accepted value is returned exactly as given; anything else → `/`.
  */
 export function safeCallbackUrl(raw: string | null | undefined): string {
   if (typeof raw !== 'string' || raw.length === 0) return '/'
   if (!raw.startsWith('/')) return '/'
-  if (raw.startsWith('//') || raw.startsWith('/\\')) return '/'
+  let resolved: URL
+  try {
+    resolved = new URL(raw, CHECK_ORIGIN)
+  } catch {
+    return '/'
+  }
+  if (resolved.origin !== CHECK_ORIGIN) return '/'
   return raw
 }
 
