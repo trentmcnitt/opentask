@@ -143,8 +143,16 @@ describe('Time Slots', () => {
       { anchor_time: null, due_at: null },
       { anchor_time: '07:30', due_at: null },
     ]
-    const groups = groupBySlot(items, slots, TEST_TIMEZONE)
+    // Handed over out of order (the user's list is in start order already, so
+    // a grouping that kept its input order would pass on it).
+    const shuffled = [slots[3], slots[0], slots[4], slots[2], slots[1]]
+    expect(shuffled.map((s) => s.label).sort()).toEqual(slots.map((s) => s.label).sort())
+    const groups = groupBySlot(items, shuffled, TEST_TIMEZONE)
 
+    expect(groups.map((g) => g.slot?.start_time ?? null)).toEqual([
+      ...slots.map((s) => s.start_time).sort(),
+      null,
+    ])
     expect(groups[groups.length - 1].slot).toBeNull()
     expect(groups[groups.length - 1].items).toHaveLength(1)
 

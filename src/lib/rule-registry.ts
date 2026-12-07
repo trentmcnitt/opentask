@@ -867,7 +867,10 @@ export const RULE_REGISTRY = {
   'PERIOD-OPENS-AT': {
     home: 'src/lib/opentask-day.ts',
     symbol: 'periodOpensAt',
-    pins: ['tests/behavioral/tq-day-directions.test.ts#TQ-DD20'],
+    pins: [
+      'tests/behavioral/tq-day-directions.test.ts#TQ-DD30',
+      'tests/behavioral/tq-day-directions.test.ts#TQ-DD32',
+    ],
   },
   'TQ-EARLY-PICK': {
     home: 'src/lib/opentask-day.ts',

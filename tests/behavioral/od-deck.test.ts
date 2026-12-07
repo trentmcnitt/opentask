@@ -189,12 +189,15 @@ describe('OD-R: the rules', () => {
   afterEach(() => vi.useRealTimers())
   const tue10 = new Date(at('2026-10-20T10:00'))
 
-  test('OD-R01: the deck day is a calendar date, today or later — 1 AM is the coming day (A2)', () => {
+  // "Today" is the OpenTask day ("Day starts at" PR 2; OD-W02). With a
+  // midnight day start (the switch off) that is the calendar date, so 1 AM is
+  // the new day; with a 06:30 start, 1 AM is still the day before.
+  test('OD-R01: the deck day is today or later — today is the OpenTask day, 1 AM the new day only with a midnight start', () => {
     expect(deckDayProblem('2026-10-20', tz, tue10, CALENDAR_DAY_START)).toBeNull()
     expect(deckDayProblem('2026-10-19', tz, tue10, CALENDAR_DAY_START)).toMatch(/today or later/)
     expect(deckDayProblem('2026-13-01', tz, tue10, CALENDAR_DAY_START)).toMatch(/date/)
     expect(deckDayProblem('Oct 21', tz, tue10, CALENDAR_DAY_START)).toMatch(/date/)
-    // 01:00 Wed is still Tuesday's OpenTask day, but the deck is a CALENDAR date.
+    // With a midnight day start, 01:00 Wed is Wednesday.
     const wed1am = new Date(at('2026-10-21T01:00'))
     expect(deckDayProblem('2026-10-21', tz, wed1am, CALENDAR_DAY_START)).toBeNull()
     expect(deckDayProblem('2026-10-20', tz, wed1am, CALENDAR_DAY_START)).toMatch(/today or later/)
@@ -202,6 +205,12 @@ describe('OD-R: the rules', () => {
     // Yesterday's leftover still counts as today's until the rollover strips it.
     expect(deckIsToday({ on_deck_day: '2026-10-20' }, tz, wed1am, CALENDAR_DAY_START)).toBe(true)
     expect(deckIsToday({ on_deck_day: '2026-10-22' }, tz, wed1am, CALENDAR_DAY_START)).toBe(false)
+    // With a 06:30 start, 01:00 Wed is still Tuesday: Tuesday's deck is today's,
+    // Wednesday's is tomorrow's, and Monday's is refused.
+    expect(deckDayProblem('2026-10-20', tz, wed1am, '06:30')).toBeNull()
+    expect(deckDayProblem('2026-10-19', tz, wed1am, '06:30')).toMatch(/today or later/)
+    expect(deckIsToday({ on_deck_day: '2026-10-20' }, tz, wed1am, '06:30')).toBe(true)
+    expect(deckIsToday({ on_deck_day: '2026-10-21' }, tz, wed1am, '06:30')).toBe(false)
   })
 
   test('OD-R02: A1 — a deadline deck up to D−2, never into the safety net (2026-11-07), while it is ahead', () => {
@@ -1095,9 +1104,11 @@ describe('OD-W: review fixes (10-20)', () => {
     expect(() => make({ on_deck_day: '2026-10-19' })).toThrow(/today or later/)
     expect(() =>
       make({ on_deck_day: '2026-10-22', rrule: 'FREQ=DAILY', due_at: at('2026-10-21T09:00') }),
-    ).toThrow()
+    ).toThrow(new ValidationError('A task is on deck or has a target, not both'))
     expect(() => make({ on_deck_day: '2026-10-22', is_reminder: true })).toThrow(/one-off/)
-    expect(() => make({ on_deck_day: '2026-10-22', due_at: at('2026-10-23T09:00') })).toThrow()
+    expect(() => make({ on_deck_day: '2026-10-22', due_at: at('2026-10-23T09:00') })).toThrow(
+      new ValidationError('A task is on deck or has a target, not both'),
+    )
     expect(() =>
       validateTaskCreate({
         title: 'x',
@@ -1154,8 +1165,9 @@ describe('OD-D2: the Quick panel’s deck writes (D2 review, 10-20)', () => {
       target_auto: false,
       due_at: null,
     })
-    expect(task(t.id).last_considered_at).not.toBeNull()
-    expect(task(t.id).segment_targeted_at).not.toBeNull()
+    // A7: the deck write stamps both, at the write's own time.
+    expect(task(t.id).last_considered_at).toBe(new Date().toISOString())
+    expect(task(t.id).segment_targeted_at).toBe(new Date().toISOString())
     expect(undoCount()).toBe(before + 1)
     executeUndo(TEST_USER_ID)
     expect(task(t.id)).toMatchObject({ on_deck_day: null, deadline_at: null })

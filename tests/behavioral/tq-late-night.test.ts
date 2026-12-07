@@ -129,6 +129,18 @@ const EVERY_TIME_TASK: EveryTimeTask = {
   on_deck_day: null,
 }
 
+/**
+ * TQ-LN04's answers by night (both instants): each rule's first occurrence,
+ * from computeFirstOccurrence's doc. Day 0 is the OpenTask day; every 22 days
+ * at 21:00 has passed → 22 days on; every 2 weeks on the day's own weekday at
+ * 9 has passed → two weeks on; a rule naming its days starts on the first
+ * matching day on or after day 0 (the next Tuesday 01:00, the next 15th).
+ */
+const LN04_FIRSTS: Record<string, string[]> = {
+  '2026-10-25': ['2026-11-16T21:00', '2026-11-08T09:00', '2026-10-27T01:00', '2026-11-15T09:00'],
+  '2026-10-31': ['2026-11-22T21:00', '2026-11-14T09:00', '2026-11-03T01:00', '2026-11-15T09:00'],
+}
+
 describe.each(NIGHTS)('TQ-LN: $name', (night) => {
   test('TQ-LN00: the premise — both instants are one OpenTask day', () => {
     expect(openTaskDayOf(night.late, TZ, DAY_START)).toBe(night.day)
@@ -216,9 +228,12 @@ describe.each(NIGHTS)('TQ-LN: $name', (night) => {
       'FREQ=WEEKLY;INTERVAL=2;BYDAY=TU;BYHOUR=1;BYMINUTE=0',
       'FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=15;BYHOUR=9;BYMINUTE=0',
     ]
-    for (const rule of rules) {
-      same(night, (now) => computeFirstOccurrence(rule, null, TZ, now, DAY_START).toISOString())
-    }
+    rules.forEach((rule, i) => {
+      const first = same(night, (now) =>
+        computeFirstOccurrence(rule, null, TZ, now, DAY_START).toISOString(),
+      )
+      expect(first, rule).toBe(iso(LN04_FIRSTS[night.day][i]))
+    })
     // Every 2 weeks on the OpenTask day's weekday: today's 9 AM has passed,
     // so the first is two weeks on (the long first gap Sunday night always had).
     const first = computeFirstOccurrence(rules[1], null, TZ, night.late, DAY_START)

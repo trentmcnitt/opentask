@@ -382,17 +382,23 @@ describe('TQ-F: the undo fence, the events, the activity rows', () => {
 
   test('TQ-R12: the activity rows carry source "rollover"', () => {
     const t = makeAt('2026-10-19T08:00', { due_at: at('2026-10-19T09:00') })
+    const undoRows = () =>
+      (
+        getDb()
+          .prepare('SELECT COUNT(*) AS n FROM undo_log WHERE user_id = ?')
+          .get(TEST_USER_ID) as {
+          n: number
+        }
+      ).n
+    const before = undoRows()
     roll('2026-10-20T06:30')
     const row = getDb()
       .prepare('SELECT action, source, metadata FROM activity_log WHERE task_id = ? AND source = ?')
       .get(t.id, 'rollover') as { action: string; source: string; metadata: string }
     expect(row.action).toBe('edit')
     expect(JSON.parse(row.metadata).rollover).toBe('stripped')
-    // No undo entry.
-    const undo = getDb()
-      .prepare("SELECT COUNT(*) AS n FROM undo_log WHERE snapshot LIKE '%rolled_over_at%'")
-      .get() as { n: number }
-    expect(undo.n).toBe(0)
+    // The cron's rollover writes no undo entry (run-now's does; tq-run-now).
+    expect(undoRows()).toBe(before)
   })
 })
 

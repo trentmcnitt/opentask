@@ -294,8 +294,12 @@ describe('TQ-DE: "Day starts at" 23:00 — the nag, the rollover and the task si
 
   test('TQ-DE10: the deadlines page — seen at 22:30 stays seen until 23:00', () => {
     const t = makeAt('2026-01-15T09:00', { deadline_at: at('2026-01-25T20:00') })
-    const lead = task(t.id).lead_from!
-    expect(lead).toMatch(/^2026-01-2\d$/)
+    // The deadline's OpenTask day is the 25th (an 11 PM start names a day by
+    // its next date; 20:00 on the 25th is inside it). Made 10 days before, it
+    // is under the 16-day wait: its lead day is 3 days before, the 22nd, as
+    // its twin TQ-D10 (3:00 AM start) pins.
+    const lead = '2026-01-22'
+    expect(task(t.id).lead_from).toBe(lead)
     const row = (local: string) =>
       getTaskSegments(TEST_USER_ID, tz, clock(local), {
         queuePanels: true,

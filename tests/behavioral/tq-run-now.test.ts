@@ -236,8 +236,10 @@ describe('TQ-N: roll over now — what it moves', () => {
     const r = roll('2026-10-21T06:30')
     expect(r.ran).toBe(1)
     expect(stampOf()).toBe('2026-10-21')
-    // The 23:00 occurrence it rolled to was missed: the real rollover handles it.
-    expect(task(f.pulled.id).due_at).not.toBe(at('2026-10-20T23:00'))
+    // The 23:00 occurrence it rolled to was missed: the real rollover rolls
+    // the daily on to its next occurrence before the following rollover
+    // (Wed 23:00, before Thu 06:30).
+    expect(task(f.pulled.id).due_at).toBe(at('2026-10-21T23:00'))
   })
 
   test('TQ-N04: dry run writes nothing and answers what a real run does', () => {
