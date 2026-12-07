@@ -11,7 +11,8 @@
  * in `finally`; the task is created here and trashed.
  */
 import { DateTime } from 'luxon'
-import { test, expect, showAllNow, uniqueTitle } from './fixtures'
+import { nextSlotStart } from '@/lib/time-slot-assign'
+import { test, expect, showAllNow, uniqueTitle, mostRecent, pinClocks } from './fixtures'
 import type { Page } from '@playwright/test'
 
 const TZ = process.env.E2E_TZ || 'America/Chicago'
@@ -50,8 +51,12 @@ test('ten periods: the phone sheet stays on screen, periods are one wrapping row
     const all = await slots(page)
     expect(all.length).toBeGreaterThanOrEqual(10)
 
+    // Both clocks on 10:30, the browser's fixed (E2E-8b): a period button's
+    // "next start" is then one exact instant, the app's own `nextSlotStart`.
+    const pin = mostRecent(10, 30, TZ)
+    await pinClocks(page, pin, { browser: 'fixed' })
     const title = uniqueTitle('T1 menu')
-    const due = DateTime.now().plus({ days: 2 }).set({ hour: 10, minute: 0 })
+    const due = pin.plus({ days: 2 }).set({ hour: 10, minute: 0 })
     const made = await page.request.post('/api/tasks', {
       data: { title, due_at: due.toUTC().toISO() },
     })
@@ -91,9 +96,9 @@ test('ten periods: the phone sheet stays on screen, periods are one wrapping row
     await expect
       .poll(async () => {
         const task = (await (await page.request.get(`/api/tasks/${taskId}`)).json()).data
-        return DateTime.fromISO(task.due_at).setZone(TZ).toFormat('HH:mm')
+        return Date.parse(task.due_at)
       })
-      .toBe(start)
+      .toBe(Date.parse(nextSlotStart(start, TZ, pin.toJSDate())))
   } finally {
     if (taskId !== null) {
       await page.request.post('/api/tasks/bulk/delete', { data: { ids: [taskId] } })
