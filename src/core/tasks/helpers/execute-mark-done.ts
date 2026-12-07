@@ -246,7 +246,9 @@ function executeSeriesEndMarkDone(
       title: task.title,
       done: false,
       done_at: null,
-      archived_at: null,
+      // The task's own value, not null: a skipped one-off (archived, done 0)
+      // can be marked done, and its undo must leave it archived (SK-011).
+      archived_at: task.archived_at,
       completion_count: task.completion_count,
       first_completed_at: task.first_completed_at,
       last_completed_at: task.last_completed_at,
@@ -335,7 +337,9 @@ function executeOneOffMarkDone(
       title: task.title,
       done: false,
       done_at: null,
-      archived_at: null,
+      // The task's own value, not null: a skipped one-off (archived, done 0)
+      // can be marked done, and its undo must leave it archived (SK-011).
+      archived_at: task.archived_at,
       completion_count: task.completion_count,
       first_completed_at: task.first_completed_at,
       last_completed_at: task.last_completed_at,
