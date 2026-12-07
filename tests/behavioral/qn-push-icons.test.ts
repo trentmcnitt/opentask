@@ -60,7 +60,10 @@ describe('QN-I01 the label lines', () => {
   })
 })
 
-describe('QN-I02 the five kinds wear their icon', () => {
+// Four of the five: the task push's icon (`icon: 'task'`) is set inside
+// sendApnsNotification, which has no pure builder to read here, so it is not
+// asserted (cleanup TEST-4 review, 2026-12-07).
+describe('QN-I02 four of the five kinds wear their icon: period, reminder, quota, deadline', () => {
   test('period: icon, mutable-content, the label line from its own counts', () => {
     const j = json(
       buildSlotReminderNotification(TOKEN, TOPIC, {

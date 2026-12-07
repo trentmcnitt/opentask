@@ -11,12 +11,22 @@
  *
  * Changing a rule on purpose: change the code and its block together, and the
  * registry entry (home, symbol, pins) when they moved.
+ *
+ * Tightened 2026-12-06 (cleanup audit TEST-4): a whole-line comment no longer
+ * satisfies a check — a block's symbol must be on a code line (RL-G04; six
+ * blocks whose symbol is their own words are listed, with why, in
+ * COMMENT_SYMBOLS), a pin's own title must be a plain test/it/describe on a
+ * code line (RL-G07: not a commented-out line, not .skip/.todo/.fails/.only)
+ * — and a rule with no pin says why (RL-G09). Known gaps, not closed here: a
+ * pin inside an enclosing `describe.skip(` / `describe.todo(` still passes,
+ * and so does one inside a `/* … *\/` block whose inner lines don't start
+ * with `*` (only whole lines starting with a comment marker are skipped).
  */
 
 import { describe, expect, test } from 'vitest'
 import fs from 'fs'
 import path from 'path'
-import { RULE_REGISTRY } from '@/lib/rule-registry'
+import { RULE_REGISTRY, type RuleEntry } from '@/lib/rule-registry'
 
 const ROOT = path.resolve(__dirname, '../..')
 const REGISTRY_FILE = 'src/lib/rule-registry.ts'
@@ -30,8 +40,37 @@ const POINTER = /\(restates RULE ([A-Z][A-Z0-9-]*), home: ([^)\s]+)\)/g
 /** A cite in the docs: `(RULE X)`, or `RULE X` inside a longer parenthesis. */
 const DOC_CITE = /\bRULE ([A-Z][A-Z0-9-]*[A-Z0-9])/g
 
-const registry: Record<string, { home: string; symbol: string; pins: readonly string[] }> =
-  RULE_REGISTRY
+const registry: Record<string, RuleEntry> = RULE_REGISTRY
+
+/**
+ * A comment line, which the checks below skip (2026-12-06, TEST-4): a RULE
+ * block that names its own symbol, or a commented-out test that names a pin,
+ * would otherwise pass forever. Whole lines only, by their first characters:
+ * `//`, `/*` and a doc block's `*` lines, and `--` in SQL — not the inside of
+ * a `/* … *\/` block whose lines start otherwise.
+ */
+function isCommentLine(file: string, line: string): boolean {
+  const t = line.trim()
+  if (file.endsWith('.sql')) return t.startsWith('--')
+  return t.startsWith('//') || t.startsWith('/*') || t.startsWith('*')
+}
+
+/**
+ * RULE blocks whose `symbol` is the block's own words, not code: a file-level
+ * rule (its symbol a heading at the top of the file) or a rule that lives in
+ * many write paths and is homed in a shared comment. RL-G04 finds their symbol
+ * on any line; every other block's must be on a code line. Exact: RL-G04 fails
+ * an entry here whose symbol is on a code line after all (it no longer needs
+ * the exception) — and a new block can't join without a reason here.
+ */
+const COMMENT_SYMBOLS: Record<string, string> = {
+  'NO-QUIET-HOURS': 'file-level: the nag ladder module, its heading',
+  'DAY-BOUNDARY-SWITCH': 'file-level: the day boundary module, its heading',
+  'SEG-NEVER-NOTIFIED': 'file-level: the task segments module, its heading',
+  'DAY-GUARD': 'file-level: names the guard test that enforces it',
+  'NEW-ENDS': 'written in every horizon-change path; homed in the shared New comment',
+  'NEW-COUNT': 'written wherever the considered stamp is; homed in the shared New comment',
+}
 
 /**
  * Every file a RULE block may live in: src/ (TypeScript, SQL) and, since
@@ -102,15 +141,27 @@ describe('RL-G: every task-state rule has one commented home (src/lib/rule-regis
     expect(orphans).toEqual([])
   })
 
-  test(`RL-G04: each home's symbol appears within ${SYMBOL_WINDOW} lines after its block`, () => {
+  test(`RL-G04: each home's symbol appears on a code line within ${SYMBOL_WINDOW} lines after its block`, () => {
     const wrong = homes
       .filter((h) => h.id in registry)
-      .filter((h) => {
-        const after = lines.get(h.file)!.slice(h.line + 1, h.line + 1 + SYMBOL_WINDOW)
-        return !after.join('\n').includes(registry[h.id].symbol)
+      .flatMap((h) => {
+        const file = lines.get(h.file)!
+        const after = file.slice(h.line + 1, h.line + 1 + SYMBOL_WINDOW)
+        const { symbol } = registry[h.id]
+        const onCode = after.some((l) => !isCommentLine(h.file, l) && l.includes(symbol))
+        if (h.id in COMMENT_SYMBOLS) {
+          if (onCode) return [`${h.id} at ${where(h)}: "${symbol}" is on a code line now`]
+          if (!after.some((l) => l.includes(symbol)))
+            return [`${h.id} at ${where(h)}: no "${symbol}"`]
+          return []
+        }
+        return onCode ? [] : [`${h.id} at ${where(h)}: no "${symbol}" on a code line`]
       })
-      .map((h) => `${h.id} at ${where(h)}: no "${registry[h.id].symbol}"`)
     expect(wrong).toEqual([])
+  })
+
+  test('RL-G04b: every comment-symbol exception names a registered rule', () => {
+    expect(Object.keys(COMMENT_SYMBOLS).filter((id) => !(id in registry))).toEqual([])
   })
 
   test(`RL-G05: each block has its Why and Ruling lines within ${FIELD_WINDOW} lines`, () => {
@@ -134,8 +185,12 @@ describe('RL-G: every task-state rule has one commented home (src/lib/rule-regis
   })
 
   // A Swift pin (ios/Tests/Logic/*.swift) names a `// MARK:` line that names
-  // the id: XCTest method names can't start with "TNC-1".
-  test('RL-G07: every pin names a file that holds a test or describe titled with its id', () => {
+  // the id: XCTest method names can't start with "TNC-1". A TypeScript pin
+  // names a plain `test(`, `it(` or `describe(` on a code line: not a
+  // commented-out line, and not `.skip`, `.todo`, `.fails` or `.only` on the
+  // pin itself (a pin that doesn't run, or runs alone, pins nothing). An
+  // enclosing `describe.skip(` is not seen (see the header's known gaps).
+  test('RL-G07: every pin names a file that holds a plain test or describe, on a code line, titled with its id', () => {
     const wrong: string[] = []
     for (const [id, { pins }] of Object.entries(registry)) {
       for (const pin of pins) {
@@ -146,12 +201,27 @@ describe('RL-G: every task-state rule has one commented home (src/lib/rule-regis
           continue
         }
         const escaped = testId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-        const title = file.endsWith('.swift')
-          ? new RegExp(`//\\s*MARK:[^\\n]*\\b${escaped}(?![\\w-])`)
-          : new RegExp(`(?:test|it|describe)(?:\\.\\w+)?\\(\\s*['"\`]${escaped}(?![\\w-])`)
-        if (!title.test(fs.readFileSync(abs, 'utf8'))) wrong.push(`${id}: ${pin} (no such title)`)
+        const text = fs.readFileSync(abs, 'utf8')
+        const found = file.endsWith('.swift')
+          ? new RegExp(`//\\s*MARK:[^\\n]*\\b${escaped}(?![\\w-])`).test(text)
+          : new RegExp(`(?<![\\w.$])(?:test|it|describe)\\(\\s*['"\`]${escaped}(?![\\w-])`).test(
+              text
+                .split('\n')
+                .map((l) => (isCommentLine(file, l) ? '' : l))
+                .join('\n'),
+            )
+        if (!found) wrong.push(`${id}: ${pin} (no such running title)`)
       }
     }
+    expect(wrong).toEqual([])
+  })
+
+  test('RL-G09: every rule is pinned, or says why not (`unpinned`)', () => {
+    const wrong = Object.entries(registry).flatMap(([id, { pins, unpinned }]) => {
+      if (pins.length > 0 && unpinned !== undefined) return [`${id}: pinned AND unpinned`]
+      if (pins.length === 0 && !unpinned?.trim()) return [`${id}: no pin and no unpinned reason`]
+      return []
+    })
     expect(wrong).toEqual([])
   })
 

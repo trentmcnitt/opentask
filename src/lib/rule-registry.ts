@@ -11,9 +11,12 @@
  * Plain data, read only by the drift guard
  * (tests/behavioral/rl-rule-homes.test.ts), which fails when a block goes
  * missing, moves to another file, loses its Why or Ruling line, drifts more
- * than 40 lines from its symbol, appears twice, or appears without an entry
- * here; when a pointer names the wrong home; when a pinned test is gone; or
- * when the docs cite an id that is not here. To change a rule: change the code
+ * than 40 lines from its symbol (on a code line, not the block's own words),
+ * appears twice, or appears without an entry here; when a pointer names the
+ * wrong home; when a pinned test is gone, or its own title line is commented
+ * out or marked .skip/.todo/.fails/.only (an enclosing skipped describe is
+ * not seen); when a rule has no pin and no `unpinned` reason; or when the
+ * docs cite an id that is not here. To change a rule: change the code
  * and its block together, then this entry and the pins if they moved.
  *
  * - `home`: the file the block is in.
@@ -25,6 +28,9 @@
  *   file under ios/ or macos/) is pinned as `ios/Tests/Logic/<file>.swift#<id>`:
  *   a `// MARK:` line in that file that names the id (XCTest names can't start
  *   with one); the tests under it are what pin it.
+ * - `unpinned`: a rule with no pin says why, in place of `pins: []` alone
+ *   (RL-G09) — so a rule left unpinned is a decision on the page, not an
+ *   oversight.
  *
  * Two questions are PARKED, never decided here: whether a deck may coexist
  * with a target (I-01, parked at 51%), and write-time exclusivity vs read-time
@@ -35,6 +41,8 @@ export interface RuleEntry {
   home: string
   symbol: string
   pins: readonly string[]
+  /** Why a rule has no pin (`pins: []`): said, never silent (RL-G09). */
+  unpinned?: string
 }
 
 export const RULE_REGISTRY = {
@@ -1172,6 +1180,8 @@ export const RULE_REGISTRY = {
     home: 'src/components/TaskList.tsx',
     symbol: 'isNotYetRow',
     pins: [],
+    unpinned:
+      "UI only (TaskList's row style): no behavioral pin; E2E tests/e2e/dashboard-modes.spec.ts ('Today · not-yet rows dim')",
   },
   'PAGER-CLOCK-TAKEOVER': {
     home: 'src/lib/panel-pager.ts',
@@ -1204,6 +1214,7 @@ export const RULE_REGISTRY = {
     home: 'src/components/DashboardClient.tsx',
     symbol: 'modeSections',
     pins: [],
+    unpinned: 'UI only (DashboardClient): no behavioral pin; E2E tests/e2e/search-kinds.spec.ts',
   },
   'SEARCH-KINDS': {
     home: 'src/lib/search-kinds.ts',
@@ -1214,6 +1225,7 @@ export const RULE_REGISTRY = {
     home: 'src/hooks/useTabRetap.ts',
     symbol: 'clearActiveSearch',
     pins: [],
+    unpinned: 'UI only (a hook): no behavioral pin; E2E tests/e2e/nav-retap-search.spec.ts',
   },
   'JN-MEMBERS': {
     home: 'src/lib/just-added.ts',
@@ -1224,6 +1236,7 @@ export const RULE_REGISTRY = {
     home: 'src/components/SurfaceJustAdded.tsx',
     symbol: 'SurfaceJustAdded',
     pins: [],
+    unpinned: 'UI only (a component): no behavioral pin; E2E tests/e2e/just-now-tabs.spec.ts',
   },
   'QP-ONE-CHECK': {
     home: 'src/lib/quota-prompts.ts',
@@ -1248,26 +1261,34 @@ export const RULE_REGISTRY = {
     home: 'src/lib/panel-lift.ts',
     symbol: 'liftFromParams',
     pins: [],
+    unpinned:
+      "UI only (the dashboard's lift): no behavioral pin; E2E tests/e2e/notification-taps.spec.ts",
   },
   'NOTIF-KIND-ICON': {
     home: 'src/core/notifications/format.ts',
     symbol: 'PushIcon',
-    pins: [],
+    pins: ['tests/behavioral/qn-push-icons.test.ts#QN-I02'],
   },
   'DL-NET-NO-CONSIDER': {
     home: 'src/hooks/useTaskSegments.ts',
     symbol: 'toConsider',
     pins: [],
+    unpinned:
+      "UI only (a hook): no behavioral pin; E2E tests/e2e/deadlines-page.spec.ts ('the safety net: … no consider')",
   },
   'REM-DELETE-QUOTA': {
     home: 'src/hooks/useReminderSelection.ts',
     symbol: 'deleteSelection',
     pins: [],
+    unpinned:
+      'UI only (a hook and its dialog): no behavioral pin; E2E tests/e2e/quota-prompts.spec.ts',
   },
   'PAGE-CANCEL': {
     home: 'src/app/tasks/[id]/page.tsx',
     symbol: 'handleCancel',
     pins: [],
+    unpinned:
+      "UI only (the task page): no behavioral pin; E2E tests/e2e/task-detail.spec.ts ('Task detail: Cancel leaves')",
   },
   'TGT-MENU-PERIODS': {
     home: 'src/lib/target-menu.ts',
@@ -1281,6 +1302,8 @@ export const RULE_REGISTRY = {
     home: 'src/components/lean-row/LeanRow.tsx',
     symbol: 'MetaTail',
     pins: [],
+    unpinned:
+      'UI only (the lean row): no behavioral pin; E2E tests/e2e/dashboard-modes.spec.ts and tests/e2e/priority-display-rows.spec.ts',
   },
   'START-1': {
     home: 'src/lib/task-segments.ts',
