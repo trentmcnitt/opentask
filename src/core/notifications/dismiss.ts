@@ -14,7 +14,8 @@
  * - dismissNotificationsForTasks (dismiss + badge): markDone, bulkDone,
  *   updateTask when `due_at` or `done` changed (so snoozeTask too), bulkEdit
  *   for the tasks whose date moved, bulkSnooze for the tasks it moved,
- *   deleteTask, bulkDelete, skipOccurrence; and updateTask / bulkEdit for a
+ *   deleteTask, bulkDelete, skipOccurrence, markUndone's repeat put-back (its
+ *   due_at moves back); and updateTask / bulkEdit for a
  *   reminder whose named push the edit ended — priority below Medium,
  *   converted, moved to Anytime or off today (`namedPushEndCheck`,
  *   reminder-nags.ts).
@@ -25,7 +26,7 @@
  *   or retimed, the day start).
  * - syncBadgeCount alone (the overdue count may change, but no delivered
  *   banner is known to be stale): createTask when the task is born overdue,
- *   restoreTask, and undo/redo (`afterUndoRedo`).
+ *   restoreTask, markUndone reopening a one-off, and undo/redo (`afterUndoRedo`).
  *
  * The one route-level caller left is APNs device registration, which is not a
  * task mutation.
