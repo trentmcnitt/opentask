@@ -15,7 +15,8 @@
  *   updateTask when `due_at` or `done` changed (so snoozeTask too), bulkEdit
  *   for the tasks whose date moved, bulkSnooze for the tasks it moved,
  *   deleteTask, bulkDelete, skipOccurrence, markUndone's repeat put-back (its
- *   due_at moves back); and updateTask / bulkEdit for a
+ *   due_at moves back), AI enrichment when it moves an existing target outside
+ *   the Just added window (`applyEnrichment`); and updateTask / bulkEdit for a
  *   reminder whose named push the edit ended — priority below Medium,
  *   converted, moved to Anytime or off today (`namedPushEndCheck`,
  *   reminder-nags.ts).
