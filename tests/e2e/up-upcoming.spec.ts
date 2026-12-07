@@ -18,7 +18,16 @@
 import path from 'path'
 import Database from 'better-sqlite3'
 import { DateTime } from 'luxon'
-import { test, expect, backdateCreated, uniqueTitle, setPreferencesForTest } from './fixtures'
+import {
+  test,
+  expect,
+  backdateCreated,
+  uniqueTitle,
+  setPreferencesForTest,
+  mostRecent,
+  pinClocks,
+  testNow,
+} from './fixtures'
 import type { Page } from '@playwright/test'
 
 const TZ = process.env.E2E_TZ || 'America/Chicago'
@@ -248,10 +257,16 @@ test.describe('Check-in day', () => {
   test('the setting moves Weeks to its weekday, under its one-word title', async ({
     authenticatedPage: page,
   }) => {
-    const today = DateTime.now().setZone(TZ)
+    // Both clocks on a weekday's 13:00 that is not a Saturday (E2E-8b): the
+    // default check-in day IS Saturday (6), and picking it on a Saturday
+    // changed nothing for the test to see.
+    const lastMidday = mostRecent(13, 0, TZ)
+    await pinClocks(page, lastMidday.weekday === 6 ? lastMidday.minus({ days: 1 }) : lastMidday)
+    const today = DateTime.fromJSDate(testNow()).setZone(TZ)
     const weeks = await create(page, { title: uniqueTitle('UP weeks'), horizon: 'weeks' })
-    // Made yesterday: shown on today's check-in day, not on tomorrow's.
-    backdateCreated([weeks], { inSegments: true })
+    // Made before the pinned day (the pin is up to two days behind real now):
+    // shown on today's check-in day, not on tomorrow's.
+    backdateCreated([weeks], { inSegments: true, daysAgo: 3 })
     // Saturday, the default; put back when the test ends, however it ends.
     await setPreferencesForTest(page, { check_in_day: 6 })
     try {

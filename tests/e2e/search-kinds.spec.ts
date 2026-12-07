@@ -6,7 +6,7 @@
  * matches, which opens the dashboard's search. Re-tapping the tab clears it
  * all (nav-retap-search.spec).
  */
-import { test, expect, uniqueTitle } from './fixtures'
+import { test, expect, uniqueTitle, mostRecent, pinClocks, testNow } from './fixtures'
 import type { Page } from '@playwright/test'
 
 test.beforeEach(async ({ request, page }) => {
@@ -65,7 +65,7 @@ async function seed(page: Page, w: string) {
   const dated = await post(page, {
     title: uniqueTitle(`Sign the ${w} form`),
     enrich: false,
-    due_at: new Date(Date.now() - 3_600_000).toISOString(),
+    due_at: new Date(testNow().getTime() - 3_600_000).toISOString(),
   })
   const queued = await post(page, {
     title: uniqueTitle(`Find the ${w} book`),
@@ -98,6 +98,12 @@ for (const [name, viewport] of [
       authenticatedPage: page,
     }) => {
       const w = word()
+      // Both clocks on 13:00 (E2E-8b): the first period's reminder and the
+      // quota's prompt wait today, so the tap's path is the lift. (Probed at
+      // 00:30, 02:30, 05:00, 07:30, 10:30, 13:00 and 23:30: they wait at every
+      // hour for this user; the path where nothing waits — handled elsewhere —
+      // is the stale-card test below.)
+      await pinClocks(page, mostRecent(13, 0))
       const made = await seed(page, w)
       try {
         await page.goto('/')
@@ -146,16 +152,12 @@ for (const [name, viewport] of [
         // The quota's tap: its prompt waits today, so the search ends and
         // the Reminders card shows it, lifted; with none waiting (handled, or
         // prompts off) it would open its details.
-        const promptWaits = await waitsToday(page, made.quota)
+        expect(await waitsToday(page, made.quota)).toBe(true)
         await pointer(page, made.quota).click()
-        if (promptWaits) {
-          await expect(chips(page)).toHaveCount(0)
-          await expect(
-            page.locator('[data-reminders-panel]').getByText(new RegExp(`Read with ${w}`)),
-          ).toBeVisible()
-        } else {
-          await page.waitForURL(`/tasks/${made.quota}`)
-        }
+        await expect(chips(page)).toHaveCount(0)
+        await expect(
+          page.locator('[data-reminders-panel]').getByText(new RegExp(`Read with ${w}`)),
+        ).toBeVisible()
       } finally {
         await cleanup(
           page,
@@ -172,10 +174,13 @@ test.describe('Dashboard search · one kind, and the lift', () => {
   test('only reminders match: All and Reminders chips, no Tasks group; a reminder waiting today is lifted in the card', async ({
     authenticatedPage: page,
   }) => {
+    // Both clocks on 13:00 (E2E-8b): the first period's reminder and the
+    // quota's prompt wait today, so the tap's path is the lift. (Probed at
+    // 00:30, 02:30, 05:00, 07:30, 10:30, 13:00 and 23:30: they wait at every
+    // hour for this user; the path where nothing waits — handled elsewhere —
+    // is the stale-card test below.)
+    await pinClocks(page, mostRecent(13, 0))
     const w = word()
-    // Whether it waits today depends on the hour (its period may not have
-    // opened, or the day may have turned): the test asks the server which,
-    // and checks the tap's matching path.
     const slot = await firstSlot(page)
     const [h, m] = slot.start_time.split(':').map(Number)
     const reminder = await post(page, {
@@ -189,19 +194,15 @@ test.describe('Dashboard search · one kind, and the lift', () => {
       await expect(chips(page).getByRole('radio')).toHaveText([/^All\s*1$/, /^Reminders\s*1$/])
       await expect(page.locator('[data-search-kind-heading="task"]')).toHaveCount(0)
 
-      const waits = await waitsToday(page, reminder)
+      expect(await waitsToday(page, reminder)).toBe(true)
       await pointer(page, reminder).click()
-      if (waits) {
-        // The search ends and the Reminders card shows the row, lifted.
-        await expect(page.getByRole('textbox', { name: 'Search tasks' })).toHaveValue('')
-        await expect(page.locator('[data-search-kind-chips]')).toHaveCount(0)
-        await expect(
-          page.locator('[data-reminders-panel]').getByText(new RegExp(`${w} vitamins`)),
-        ).toBeVisible()
-        expect(new URL(page.url()).pathname).toBe('/')
-      } else {
-        await page.waitForURL(`/tasks/${reminder}`)
-      }
+      // The search ends and the Reminders card shows the row, lifted.
+      await expect(page.getByRole('textbox', { name: 'Search tasks' })).toHaveValue('')
+      await expect(page.locator('[data-search-kind-chips]')).toHaveCount(0)
+      await expect(
+        page.locator('[data-reminders-panel]').getByText(new RegExp(`${w} vitamins`)),
+      ).toBeVisible()
+      expect(new URL(page.url()).pathname).toBe('/')
     } finally {
       await cleanup(page, [reminder])
     }
@@ -363,6 +364,12 @@ test.describe('The tabs: in place, plus what else matches', () => {
   test('Reminders: its own results, and "N also match" opens the dashboard search', async ({
     authenticatedPage: page,
   }) => {
+    // Both clocks on 13:00 (E2E-8b): the first period's reminder and the
+    // quota's prompt wait today, so the tap's path is the lift. (Probed at
+    // 00:30, 02:30, 05:00, 07:30, 10:30, 13:00 and 23:30: they wait at every
+    // hour for this user; the path where nothing waits — handled elsewhere —
+    // is the stale-card test below.)
+    await pinClocks(page, mostRecent(13, 0))
     const w = word()
     const made = await seed(page, w)
     try {
@@ -371,13 +378,9 @@ test.describe('The tabs: in place, plus what else matches', () => {
       await page.getByRole('textbox', { name: 'Search reminders' }).fill(w)
       const line = page.locator('[data-also-match]')
       // The two tasks. The quota is counted only when its prompt row is not
-      // already among this tab's results.
-      const promptShown = await waitsToday(page, made.quota)
-      await expect(line).toContainText(
-        promptShown
-          ? `2 tasks also match “${w}” · show them`
-          : `2 tasks and 1 quota also match “${w}” · show them`,
-      )
+      // already among this tab's results — and it is: its prompt waits today.
+      expect(await waitsToday(page, made.quota)).toBe(true)
+      await expect(line).toContainText(`2 tasks also match “${w}” · show them`)
       await line.click()
       await page.waitForURL((u) => u.pathname === '/')
       // The dashboard arrives searching, every kind listed; the param is gone.

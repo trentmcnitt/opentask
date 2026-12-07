@@ -28,6 +28,9 @@ import {
   pickAllOrder,
   pickMode,
   uniqueTitle,
+  mostRecent,
+  pinClocks,
+  testNow,
 } from './fixtures'
 import type { Locator, Page } from '@playwright/test'
 
@@ -101,7 +104,7 @@ async function laterToday(page: Page): Promise<Date> {
   const dayEnd = DateTime.fromISO(`${await openTaskDay(page, 1)}T${await serverDayStart(page)}`, {
     zone: TZ,
   })
-  return new Date(Math.min(Date.now() + 40 * 60 * 1000, dayEnd.toMillis() - 2 * 60 * 1000))
+  return new Date(Math.min(testNow().getTime() + 40 * 60 * 1000, dayEnd.toMillis() - 2 * 60 * 1000))
 }
 
 test.describe('Dashboard modes · where the sections sit', () => {
@@ -176,7 +179,11 @@ test.describe('Dashboard modes · Today', () => {
   test('one section by time: over target, later today, the deadline net — with their tints; decks in compact rows', async ({
     authenticatedPage: page,
   }) => {
-    const now = Date.now()
+    // Both clocks on mid-day (E2E-8b): "later today" is 40 minutes out but
+    // before the day's end, and in the last minutes before the 3 AM day start
+    // there was no "later" left (failed on CI at 02:58).
+    await pinClocks(page, mostRecent(13, 0))
+    const now = testNow().getTime()
     const deadlineTomorrow = DateTime.fromISO(`${await openTaskDay(page, 1)}T17:00`, { zone: TZ })
     const ids = {
       net: await create(page, {
@@ -608,7 +615,12 @@ test.describe('Today · not-yet rows dim', () => {
   test('later today at 60%; over target, Late, the deadline net and On deck full; brightens when its target passes', async ({
     authenticatedPage: page,
   }) => {
-    const now = Date.now()
+    // Both clocks on mid-day (E2E-8b): "later today" is 40 minutes out but
+    // before the day's end, and in the last minutes before the 3 AM day start
+    // there was no "later" left (failed on CI at 02:58).
+    // The browser's clock is this test's own (it installs it at `now` below).
+    await pinClocks(page, mostRecent(13, 0), { browser: 'none' })
+    const now = testNow().getTime()
     const soonAt = await laterToday(page)
     const ids = {
       soon: await create(page, { title: uniqueTitle('NY soon'), due_at: soonAt.toISOString() }),

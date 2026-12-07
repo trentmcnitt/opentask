@@ -17,7 +17,17 @@
  * needs it) and off after it.
  */
 import { DateTime } from 'luxon'
-import { test, expect, holdUntil, openTaskDay, serverDayStart, uniqueTitle } from './fixtures'
+import {
+  test,
+  expect,
+  holdUntil,
+  openTaskDay,
+  serverDayStart,
+  uniqueTitle,
+  mostRecent,
+  pinClocks,
+  testNow,
+} from './fixtures'
 import type { Locator, Page } from '@playwright/test'
 
 const HOUR = 60 * 60 * 1000
@@ -105,7 +115,7 @@ async function laterToday(page: Page): Promise<Date> {
   const dayEnd = DateTime.fromISO(`${await openTaskDay(page, 1)}T${await serverDayStart(page)}`, {
     zone: tz,
   })
-  return new Date(Math.min(Date.now() + 40 * 60 * 1000, dayEnd.toMillis() - 2 * 60 * 1000))
+  return new Date(Math.min(testNow().getTime() + 40 * 60 * 1000, dayEnd.toMillis() - 2 * 60 * 1000))
 }
 
 const deferMenu = (page: Page) => page.getByRole('menu', { name: 'Defer options' })
@@ -141,7 +151,11 @@ test.describe('Lean row · look', () => {
         authenticatedPage: page,
       }) => {
         await page.addInitScript(LEAN)
-        const now = Date.now()
+        // Both clocks on mid-day (E2E-8b): "later today" is 40 minutes out but
+        // before the day's end, and in the last minutes before the 3 AM day start
+        // there was no "later" left (failed on CI at 02:58).
+        await pinClocks(page, mostRecent(13, 0))
+        const now = testNow().getTime()
         const soonAt = await laterToday(page)
         const ids = [
           await create(page, {
@@ -426,6 +440,10 @@ test.describe('Lean row · was', () => {
     authenticatedPage: page,
   }) => {
     await page.addInitScript(LEAN)
+    // Both clocks on mid-day (E2E-8b): "later today" is 40 minutes out but
+    // before the day's end, and in the last minutes before the 3 AM day start
+    // there was no "later" left (failed on CI at 02:58).
+    await pinClocks(page, mostRecent(13, 0))
     const first = await laterToday(page)
     // Earlier the same OpenTask day (laterToday is at most 40 minutes out).
     const moved = new Date(first.getTime() - 20 * 60 * 1000)

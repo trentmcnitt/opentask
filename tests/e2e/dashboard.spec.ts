@@ -10,6 +10,9 @@ import {
   waitForPreferenceSave,
   waitForPrefsLoaded,
   withPreferences,
+  mostRecent,
+  pinClocks,
+  testNow,
 } from './fixtures'
 import type { Page } from '@playwright/test'
 import { DateTime } from 'luxon'
@@ -736,11 +739,11 @@ test.describe('Dashboard filter facets', () => {
     // Each is pinned inside today instead: halfway to midnight (at most 10
     // minutes out), and no earlier than midnight. In the last two minutes of
     // the day there is no "later today" left that outlasts the test itself,
-    // so it skips rather than assert on a day that ends mid-run.
-    const now = DateTime.now().setZone(TEST_TZ)
+    // so both clocks are pinned to 13:00 (E2E-8b; it skipped there before).
+    await pinClocks(page, mostRecent(13, 0, TEST_TZ))
+    const now = DateTime.fromJSDate(testNow()).setZone(TEST_TZ)
     const tomorrowStart = now.startOf('day').plus({ days: 1 })
     const leftToday = tomorrowStart.diff(now)
-    test.skip(leftToday.as('minutes') < 2, 'under two minutes of today left')
     const dueLaterToday = DateTime.min(
       now.plus({ minutes: 10 }),
       now.plus({ milliseconds: leftToday.as('milliseconds') / 2 }),

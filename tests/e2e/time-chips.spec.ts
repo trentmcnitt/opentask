@@ -10,7 +10,16 @@
  * in `finally`.
  */
 import { DateTime } from 'luxon'
-import { test, expect, uniqueTitle, chipContrast, openTaskDay } from './fixtures'
+import {
+  test,
+  expect,
+  uniqueTitle,
+  chipContrast,
+  openTaskDay,
+  mostRecent,
+  pinClocks,
+  testNow,
+} from './fixtures'
 import type { Page } from '@playwright/test'
 
 const TZ = process.env.E2E_TZ || 'America/Chicago'
@@ -24,6 +33,9 @@ async function create(page: Page, data: Record<string, unknown>): Promise<number
 test('time chips: one shape, a colour per kind, a flag on deadlines, readable', async ({
   authenticatedPage: page,
 }) => {
+  // Both clocks on 13:00 (E2E-8b): "later today" is a minute before the day
+  // ends, and near midnight that was now — or tomorrow by the time it drew.
+  await pinClocks(page, mostRecent(13, 0, TZ))
   const project = (
     await (await page.request.post('/api/projects', { data: { name: uniqueTitle('TC') } })).json()
   ).data.id as number
@@ -38,7 +50,12 @@ test('time chips: one shape, a colour per kind, a flag on deadlines, readable', 
     const ahead = await mk('TC ahead', { deadline_at: local(await openTaskDay(page, 4), 17) })
     // Later today (the test user has the task queue off: calendar days).
     const due = await mk('TC due today', {
-      deadline_at: DateTime.now().setZone(TZ).endOf('day').minus({ minutes: 1 }).toUTC().toISO(),
+      deadline_at: DateTime.fromJSDate(testNow())
+        .setZone(TZ)
+        .endOf('day')
+        .minus({ minutes: 1 })
+        .toUTC()
+        .toISO(),
     })
     const passed = await mk('TC passed', { deadline_at: local(await openTaskDay(page, -2), 17) })
     ids.push(target, over, ahead, due, passed)

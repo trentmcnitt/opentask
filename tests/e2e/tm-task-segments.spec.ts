@@ -21,6 +21,7 @@ import {
   hideStraySegmentTasks,
   showAllNow,
   uniqueTitle,
+  testNow,
 } from './fixtures'
 import type { Page } from '@playwright/test'
 
@@ -187,7 +188,8 @@ async function inNaturalSlot(page: Page): Promise<{ id: number; due: string }> {
   const slots = ((await res.json()).data.time_slots as { id: number; start_time: string }[])
     .slice()
     .sort((a, b) => a.start_time.localeCompare(b.start_time))
-  const now = DateTime.now().setZone(TEST_TZ)
+  // The server's clock (`testNow`): the pinned instant when a test pins one.
+  const now = DateTime.fromJSDate(testNow()).setZone(TEST_TZ)
   const start = (s: { start_time: string }) => {
     const [h, m] = s.start_time.split(':').map(Number)
     return h * 60 + m

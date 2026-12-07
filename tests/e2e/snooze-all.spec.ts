@@ -9,9 +9,11 @@
  * other specs rely on included, so each tap is taken back with the toast's
  * Undo before the test moves on.
  */
-import { test, expect } from './fixtures'
+import { test, expect, mostRecent, pinClocks, serverDayStart, testNow } from './fixtures'
 import type { Page } from '@playwright/test'
 import { DateTime } from 'luxon'
+import { computeSnoozeTime } from '@/lib/snooze'
+import { nextPeriodStart } from '@/lib/time-slot-assign'
 
 const TEST_TZ = process.env.E2E_TZ || 'America/Chicago'
 
@@ -22,19 +24,8 @@ async function setBulkDefault(page: Page, value: 'next_period' | 'default_option
   expect(res.ok()).toBeTruthy()
 }
 
-/** The soonest upcoming slot start, as the server resolves "next". */
-async function nextPeriodMillis(page: Page): Promise<number> {
-  const slots = (await (await page.request.get('/api/time-slots')).json()).data.time_slots as {
-    start_time: string
-  }[]
-  const now = DateTime.now().setZone(TEST_TZ)
-  return Math.min(
-    ...slots.map((s) => {
-      const [h, m] = s.start_time.split(':').map(Number)
-      const today = now.set({ hour: h, minute: m, second: 0, millisecond: 0 })
-      return (today > now ? today : today.plus({ days: 1 })).toMillis()
-    }),
-  )
+async function slotsOf(page: Page): Promise<{ start_time: string }[]> {
+  return (await (await page.request.get('/api/time-slots')).json()).data.time_slots
 }
 
 async function dueMillis(page: Page, id: number): Promise<number> {
@@ -59,46 +50,69 @@ async function tapClock(page: Page) {
 test.describe('Snooze-all clock', () => {
   test.use({ viewport: { width: 1280, height: 900 } })
 
-  test('a tap goes to the next period; the setting flips it to the default snooze', async ({
-    authenticatedPage: page,
-  }) => {
-    const res = await page.request.post('/api/tasks', {
-      data: {
-        title: 'Snooze-all clock probe',
-        priority: 1,
-        due_at: DateTime.now().minus({ hours: 2 }).toUTC().toISO(),
-      },
+  // Two pins (E2E-8b): 10:30, with periods still to come today, and 21:30,
+  // after the last one has begun (the next period is tomorrow's first). The
+  // browser's Date is FIXED at the pin, so the times the tap sends are the
+  // app's own `nextPeriodStart` / `computeSnoozeTime` at the pin, exactly —
+  // no hand mirror, and no two-hour window for the flipped default.
+  for (const [hour, minute] of [
+    [10, 30],
+    [21, 30],
+  ] as const) {
+    test(`a tap goes to the next period; the setting flips it to the default snooze (pinned ${hour}:${minute})`, async ({
+      authenticatedPage: page,
+    }) => {
+      const pin = mostRecent(hour, minute, TEST_TZ)
+      await pinClocks(page, pin, { browser: 'fixed' })
+      const slots = await slotsOf(page)
+      const prefs = (await (await page.request.get('/api/user/preferences')).json()).data
+      const res = await page.request.post('/api/tasks', {
+        data: {
+          title: 'Snooze-all clock probe',
+          priority: 1,
+          due_at: pin.minus({ hours: 2 }).toUTC().toISO(),
+        },
+      })
+      expect(res.ok()).toBeTruthy()
+      const id = (await res.json()).data.id as number
+
+      try {
+        // Default: the next period.
+        await setBulkDefault(page, 'next_period')
+        await page.goto('/')
+        let toast = await tapClock(page)
+        await expect(toast).toBeVisible()
+        expect(await dueMillis(page, id)).toBe(
+          Date.parse(nextPeriodStart(slots, TEST_TZ, pin.toJSDate())!),
+        )
+        await toast.getByRole('button', { name: 'Undo' }).click()
+        await expect.poll(() => dueMillis(page, id)).toBeLessThan(testNow().getTime())
+
+        // Flipped: the user's default snooze option, as the app computes it.
+        await setBulkDefault(page, 'default_option')
+        await page.reload()
+        toast = await tapClock(page)
+        await expect(toast).toBeVisible()
+        expect(await dueMillis(page, id)).toBe(
+          Date.parse(
+            computeSnoozeTime(
+              prefs.default_snooze_option,
+              TEST_TZ,
+              prefs.morning_time,
+              await serverDayStart(page),
+              slots,
+              pin.toJSDate(),
+            ),
+          ),
+        )
+        await toast.getByRole('button', { name: 'Undo' }).click()
+        await expect.poll(() => dueMillis(page, id)).toBeLessThan(testNow().getTime())
+      } finally {
+        await setBulkDefault(page, 'next_period')
+        await page.request.delete(`/api/tasks/${id}`)
+      }
     })
-    expect(res.ok()).toBeTruthy()
-    const id = (await res.json()).data.id as number
-
-    try {
-      // Default: the next period.
-      await setBulkDefault(page, 'next_period')
-      await page.goto('/')
-      let toast = await tapClock(page)
-      await expect(toast).toBeVisible()
-      expect(await dueMillis(page, id)).toBe(await nextPeriodMillis(page))
-      await toast.getByRole('button', { name: 'Undo' }).click()
-      await expect.poll(() => dueMillis(page, id)).toBeLessThan(Date.now())
-
-      // Flipped: the user's default snooze option (+1 hour for the test user,
-      // snapped to the hour) — so within the next two hours, and not the
-      // next period unless the two happen to coincide.
-      await setBulkDefault(page, 'default_option')
-      await page.reload()
-      toast = await tapClock(page)
-      await expect(toast).toBeVisible()
-      const due = await dueMillis(page, id)
-      expect(due).toBeGreaterThan(Date.now())
-      expect(due - Date.now()).toBeLessThanOrEqual(2 * 60 * 60 * 1000)
-      await toast.getByRole('button', { name: 'Undo' }).click()
-      await expect.poll(() => dueMillis(page, id)).toBeLessThan(Date.now())
-    } finally {
-      await setBulkDefault(page, 'next_period')
-      await page.request.delete(`/api/tasks/${id}`)
-    }
-  })
+  }
 
   // The snooze FAB is on desktop too (Trent, 2026-09-28). Opening its menu
   // snoozes nothing, so the shared user's tasks are left alone.
