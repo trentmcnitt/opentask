@@ -155,6 +155,36 @@ describe('Track period rollover', () => {
     })
   })
 
+  test('TR-016: a yearly quota closes at the year end, by the local clock', () => {
+    // Anchored in June: the period is the calendar year, not a year from the anchor.
+    const june = new Date('2026-06-15T15:00:00Z')
+    vi.setSystemTime(june)
+    const books = quota('Read books', 2, 'FREQ=YEARLY')
+    rolloverTrackedPeriods(june)
+    expect(getTaskById(books.id)!.progress_period_start).toBe('2026-01-01T06:00:00.000Z')
+    incrementProgress({ userId: TEST_USER_ID, taskId: books.id, delta: 1 })
+
+    // Dec 31, 23:30 Chicago (05:30 UTC Jan 1): still this year locally.
+    expect(rolloverTrackedPeriods(new Date('2027-01-01T05:30:00Z')).rolled).toBe(0)
+    expect(getTaskById(books.id)!.progress_current).toBe(1)
+
+    // Jan 1, 00:30 Chicago: the year closed, short of its target.
+    expect(rolloverTrackedPeriods(new Date('2027-01-01T06:30:00Z')).rolled).toBe(1)
+    expect(getTaskById(books.id)).toMatchObject({
+      progress_current: 0,
+      progress_period_start: '2027-01-01T06:00:00.000Z',
+    })
+    expect(periods(books.id)).toEqual([
+      {
+        period_start: '2026-01-01T06:00:00.000Z',
+        period_end: '2027-01-01T06:00:00.000Z',
+        logged: 1,
+        target: 2,
+        met: 0,
+      },
+    ])
+  })
+
   test('TR-015: an untracked task and a quota with no period are left alone', () => {
     const plain = createTask({
       userId: TEST_USER_ID,

@@ -12,7 +12,7 @@ import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest'
 import { getDb } from '@/core/db'
 import { createTask, getTaskById, rolloverTrackedPeriods, updateTask } from '@/core/tasks'
 import { incrementProgress } from '@/core/tasks/progress'
-import { executeUndo, executeRedo } from '@/core/undo'
+import { executeUndo, executeRedo, createQuotaSnapshot, logAction } from '@/core/undo'
 import { setupTestDb, teardownTestDb, TEST_TIMEZONE, TEST_USER_ID } from '../helpers/setup'
 
 const THU = new Date('2026-01-15T16:00:00Z')
@@ -99,5 +99,38 @@ describe('Quota undo across a period boundary', () => {
     expect(getTaskById(q.id)!.progress_current).toBe(0)
     expect(executeRedo(TEST_USER_ID)).not.toBeNull()
     expect(getTaskById(q.id)!.progress_current).toBe(0)
+  })
+
+  test('UR-Q04: a +1 logged before the quota had an anchor still undoes once the cron anchors it', () => {
+    // A quota made before 2026-10-16 had no period anchor (progress_period_start null) until
+    // the cron's first sight, so a +1 logged then carries a NULL witness. Today every writer
+    // anchors first (rolloverQuotaNow), so such an entry only exists from back then: it is
+    // written here as that code wrote it. The cron then anchors the quota to the period the
+    // count was already in, which is not a new period: undo and redo apply as always.
+    const q = createTask({
+      userId: TEST_USER_ID,
+      userTimezone: TEST_TIMEZONE,
+      input: { title: 'Fruit', rrule: 'FREQ=WEEKLY', progress_target: 3, is_tracked: true },
+    })
+    getDb()
+      .prepare('UPDATE tasks SET progress_period_start = NULL, progress_current = 1 WHERE id = ?')
+      .run(q.id)
+    const fields = ['progress_current']
+    logAction(TEST_USER_ID, 'progress', 'Logged +1 on "Fruit" (1/3)', fields, [
+      createQuotaSnapshot(
+        { ...q, progress_current: 0, progress_period_start: null },
+        { ...q, progress_current: 1 },
+        fields,
+      ),
+    ])
+
+    rolloverTrackedPeriods(THU)
+    expect(getTaskById(q.id)!.progress_period_start).not.toBeNull()
+    expect(getTaskById(q.id)!.progress_current).toBe(1)
+
+    executeUndo(TEST_USER_ID)
+    expect(getTaskById(q.id)!.progress_current).toBe(0)
+    executeRedo(TEST_USER_ID)
+    expect(getTaskById(q.id)!.progress_current).toBe(1)
   })
 })

@@ -8,7 +8,7 @@
  */
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest'
 import { getDb } from '@/core/db'
-import { createTask, getTaskById, bulkDone, updateTask } from '@/core/tasks'
+import { createTask, getTaskById, bulkDone, updateTask, rolloverTrackedPeriods } from '@/core/tasks'
 import { incrementProgress } from '@/core/tasks/progress'
 import { getQuotaPromptsBySlot, type QuotaPrompt } from '@/core/tasks/quota-prompts'
 import { actOnPrompts } from '@/core/tasks/quota-prompt-actions'
@@ -538,17 +538,27 @@ describe('Quota prompts — batches and refusals', () => {
     expect(getTaskById(reminder.id)!.completion_count).toBe(0)
   })
 
-  test("QP-037: undo of a did-it after the period rolled over leaves today's count alone", () => {
-    const q = quota('Daily Stretch', 'FREQ=DAILY', 2)
+  test("QP-037: undo and redo of a did-it after the period rolled over leave the new day's count alone", () => {
+    const q = quota('Daily Stretch', 'FREQ=DAILY', 3)
+    rolloverTrackedPeriods(THU) // anchored to Thursday
+    // Thursday: +1 from the chip, then the did-it, so the did-it's "before" count is 1, not
+    // the 0 a fresh period also has (with a 0 before, undo restoring it is invisible).
+    incrementProgress({ userId: TEST_USER_ID, taskId: q.id })
     act(promptKey(q.id, 1, TODAY), true)
+    expect(getTaskById(q.id)!.progress_current).toBe(2)
+
+    // Friday: the rollover only, nothing logged yet.
     const fri = new Date('2026-01-16T16:00:00Z')
     vi.setSystemTime(fri)
-    incrementProgress({ userId: TEST_USER_ID, taskId: q.id }) // Friday's own +1 (rolls Thursday)
-    executeUndo(TEST_USER_ID) // Friday's +1
-    executeUndo(TEST_USER_ID) // Thursday's did-it: a no-op now
+    rolloverTrackedPeriods(fri)
     expect(getTaskById(q.id)!.progress_current).toBe(0)
-    // Friday's first undo put Thursday's record back — a stale date, which
-    // reads as an empty day: Friday's prompts are all waiting again.
+
+    // The did-it belongs to Thursday's closed period: undo and redo are no-ops on Friday.
+    expect(executeUndo(TEST_USER_ID)).not.toBeNull()
+    expect(getTaskById(q.id)!.progress_current).toBe(0)
+    expect(executeRedo(TEST_USER_ID)).not.toBeNull()
+    expect(getTaskById(q.id)!.progress_current).toBe(0)
+    // Friday's prompts are all waiting.
     expect(prompts(fri).every((p) => !p.considered && !p.done && p.current === 0)).toBe(true)
   })
 })
