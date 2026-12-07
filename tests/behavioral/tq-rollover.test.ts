@@ -267,6 +267,63 @@ describe('TQ-R: the rollover', () => {
   })
 })
 
+/**
+ * TQ-DST: the rollover on the two DST nights (America/Chicago). The day's
+ * boundary itself is pinned to the millisecond in tq-day-directions
+ * (TQ-DD11, TQ-DD13); these run the job across it. Times are UTC instants,
+ * since a wall time on these nights is missing or twice.
+ */
+describe('TQ-DST: the rollover on a DST night', () => {
+  afterEach(cleanup)
+  afterAll(() => teardownTestDb())
+
+  function setupNight(dayStart: string, yesterday: string) {
+    setupTestDb()
+    seedPeriods(['06:30', '12:00', '20:30'], '08:30', dayStart)
+    vi.stubEnv('OPENTASK_TASK_QUEUE', '1')
+    stamp(yesterday)
+  }
+  function rollAt(utc: string) {
+    vi.setSystemTime(new Date(utc))
+    return runTaskRollover({ now: new Date(utc), userId: TEST_USER_ID })
+  }
+
+  test('TQ-DST01: spring forward, a 02:30 start — not at 01:59 CST, once at 03:00 CDT (the next valid minute)', () => {
+    setupNight('02:30', '2027-03-13')
+    const t = makeAt('2027-03-13T09:00', { due_at: at('2027-03-13T16:00') })
+    expect(rollAt('2027-03-14T07:59:00.000Z').ran).toBe(0) // 01:59 CST
+    expect(stampOf()).toBe('2027-03-13')
+    expect(task(t.id).due_at).toBe(at('2027-03-13T16:00'))
+
+    expect(rollAt('2027-03-14T08:00:00.000Z')).toMatchObject({ ran: 1, stripped: 1 }) // 03:00 CDT
+    expect(stampOf()).toBe('2027-03-14')
+    expect(task(t.id)).toMatchObject({
+      due_at: null,
+      queued_from_due_at: at('2027-03-13T16:00'),
+    })
+    expect(task(t.id).queued_at).toBe('2027-03-14T08:00:00.000Z')
+    expect(rollAt('2027-03-14T08:30:00.000Z').ran).toBe(0) // 03:30 CDT
+  })
+
+  test('TQ-DST02: fall back, a 01:30 start — once at the first 01:30 (CDT), not again at the second (CST)', () => {
+    setupNight('01:30', '2026-10-31')
+    const t = makeAt('2026-10-31T09:00', { due_at: at('2026-10-31T16:00') })
+    expect(rollAt('2026-11-01T06:29:00.000Z').ran).toBe(0) // 01:29 CDT
+    expect(task(t.id).due_at).toBe(at('2026-10-31T16:00'))
+
+    expect(rollAt('2026-11-01T06:30:00.000Z')).toMatchObject({ ran: 1, stripped: 1 }) // 01:30 CDT
+    expect(stampOf()).toBe('2026-11-01')
+    expect(task(t.id).queued_at).toBe('2026-11-01T06:30:00.000Z')
+
+    // A target left over from Saturday, put back after the run: the second
+    // 01:30 is the same OpenTask day, so the job does not run again.
+    const late = makeAt('2026-10-31T09:00', { due_at: at('2026-10-31T17:00') })
+    expect(rollAt('2026-11-01T07:30:00.000Z')).toMatchObject({ ran: 0, stripped: 0 }) // 01:30 CST
+    expect(stampOf()).toBe('2026-11-01')
+    expect(task(late.id).due_at).toBe(at('2026-10-31T17:00'))
+  })
+})
+
 describe('TQ-F: the undo fence, the events, the activity rows', () => {
   beforeEach(setupTuesday)
   afterEach(cleanup)
