@@ -50,13 +50,65 @@ const OPEN_MENU = ':is([role="menu"], [role="dialog"], [role="listbox"])[data-st
 const row = (page: Page, id: number) =>
   page.locator(`[data-tasks-panel] [data-segment-task="${id}"]`)
 
-/** A fresh toast: consider `id` from its circle ("Considered …  Undo"). */
+/**
+ * Open the dashboard on a `?tasks=` link and wait until the link has landed.
+ *
+ * The link's effect (`DashboardTasksPanel`) runs once the card's data is in.
+ * It strips `tasks` from the URL and, in the same effect pass, starts a
+ * SMOOTH `scrollIntoView` of the card. A tap aimed at a row while that scroll
+ * runs moves under the pointer: the press lands on the circle, the release on
+ * the list below it, and no consider is sent. That was the CI failure (WebKit,
+ * 2026-12-07: the page scrolled 0 → 107 at the press, 145 at the release, no
+ * consider POST).
+ *
+ * So wait for the param to go (the scroll has started by then), then for the
+ * scroll to end: the same `scrollY` for three animation frames running. A
+ * smooth scroll moves on every frame until it arrives.
+ */
+async function openTasksLink(page: Page, url: string, rendered: Locator) {
+  await page.goto(url)
+  await expect(rendered).toBeVisible()
+  await expect(page).not.toHaveURL(/[?&]tasks=/)
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        let last = window.scrollY
+        let same = 0
+        const tick = () => {
+          if (window.scrollY === last) {
+            same += 1
+            if (same === 3) return resolve()
+          } else {
+            last = window.scrollY
+            same = 0
+          }
+          requestAnimationFrame(tick)
+        }
+        requestAnimationFrame(tick)
+      }),
+  )
+}
+
+/**
+ * A fresh toast: consider `id` from its circle ("Considered …  Undo"), and
+ * wait for the consider itself to answer — a lost tap fails here, by name.
+ *
+ * Then hold every toast up: Sonner pauses its timers while the toaster is
+ * hovered (`expanded`), and a synthetic hover — the real pointer never
+ * enters it, so no later move leaves it — keeps them paused for the rest of
+ * the test. Without it the 5-second toast could expire on a loaded runner
+ * before the next menu was measured, and "above a toast" checked nothing.
+ */
 async function freshToast(page: Page, id: number): Promise<Locator> {
   const circle = row(page, id).locator('button[aria-label^="Mark \\""]').first()
-  const box = (await circle.boundingBox())!
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  const considered = page.waitForResponse(
+    (r) => r.request().method() === 'POST' && r.url().endsWith('/api/task-segments/consider'),
+  )
+  await circle.click()
+  expect((await considered).ok()).toBeTruthy()
   const toast = page.locator('[data-sonner-toast]').first()
   await expect(toast).toBeVisible()
+  await toast.dispatchEvent('mouseover')
   return toast
 }
 
@@ -135,8 +187,7 @@ test('the select bar’s Horizon menu, ⋯ More and the rows’ hold menus open 
     for (let i = 0; i < 5; i++) {
       ids.push(await create(page, { title: uniqueTitle(`MT toast row ${i}`), horizon: 'days' }))
     }
-    await page.goto('/?tasks=days')
-    await expect(row(page, ids[4])).toBeVisible()
+    await openTasksLink(page, '/?tasks=days', row(page, ids[4]))
 
     // A row's On deck hold menu (OptionMenu — a sheet at phone width).
     await freshToast(page, ids[0])
@@ -164,12 +215,8 @@ test('the select bar’s Horizon menu, ⋯ More and the rows’ hold menus open 
     await row(page, ids[4]).click()
     const bar = page.locator('[data-selection-sheet]')
     await expect(bar).toBeVisible()
-    // A fresh toast in select mode: put the deck back from its own toast's
-    // Undo is not needed — the earlier toasts are still up (five seconds);
-    // if they have gone, a pick of the deck row's deck puts up a new one.
-    if ((await page.locator('[data-sonner-toast]').count()) === 0) {
-      await freshToast(page, ids[2])
-    }
+    // The earlier toasts are still up: `freshToast` holds them.
+    await expect(page.locator('[data-sonner-toast]').first()).toBeVisible()
     await bar
       .getByRole('button', { name: /Days|Weeks|Months|Eventually|Mixed/ })
       .first()
@@ -191,8 +238,7 @@ test('a dashboard row’s target menu (a DropdownMenu) opens above a toast', asy
     const at = new Date(Date.now() - 3_600_000).toISOString()
     ids.push(await create(page, { title: uniqueTitle('MT targeted'), target_at: at }))
     await page.addInitScript(() => window.localStorage.setItem('opentask_dashboard_mode', 'all'))
-    await page.goto('/?tasks=days')
-    await expect(row(page, ids[0])).toBeVisible()
+    await openTasksLink(page, '/?tasks=days', row(page, ids[0]))
     const chip = page.locator(`#task-row-${ids[1]} [data-target-time]`)
     await chip.evaluate((el) => el.scrollIntoView({ block: 'end', behavior: 'instant' }))
     await freshToast(page, ids[0])
