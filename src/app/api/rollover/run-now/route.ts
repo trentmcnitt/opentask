@@ -10,10 +10,8 @@
 
 import { NextRequest } from 'next/server'
 import { requireAuth } from '@/core/auth'
-import { AppError } from '@/core/errors'
-import { success, handleError } from '@/lib/api-response'
+import { success, routeError } from '@/lib/api-response'
 import { runRolloverNow } from '@/core/tasks/rollover-now'
-import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
 
 export const POST = withLogging(async function POST(request: NextRequest) {
@@ -23,7 +21,6 @@ export const POST = withLogging(async function POST(request: NextRequest) {
     const dryRun = flag === '1' || flag === 'true'
     return success(runRolloverNow({ userId: user.id, dryRun }))
   } catch (err) {
-    if (!(err instanceof AppError)) log.error('api', 'POST /api/rollover/run-now error:', err)
-    return handleError(err)
+    return routeError(err, 'POST /api/rollover/run-now')
   }
 })

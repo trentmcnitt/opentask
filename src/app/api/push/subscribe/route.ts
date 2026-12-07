@@ -1,8 +1,7 @@
 import { NextRequest } from 'next/server'
-import { requireAuth, AuthError } from '@/core/auth'
-import { success, unauthorized, badRequest, handleError, nullBody } from '@/lib/api-response'
+import { requireAuth } from '@/core/auth'
+import { success, badRequest, nullBody, routeError } from '@/lib/api-response'
 import { getDb } from '@/core/db'
-import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
 
 export const POST = withLogging(async function POST(request: NextRequest) {
@@ -30,9 +29,7 @@ export const POST = withLogging(async function POST(request: NextRequest) {
 
     return success({ subscribed: true })
   } catch (err) {
-    if (err instanceof AuthError) return unauthorized(err.message)
-    log.error('api', 'POST /api/push/subscribe error:', err)
-    return handleError(err)
+    return routeError(err, 'POST /api/push/subscribe')
   }
 })
 
@@ -55,8 +52,6 @@ export const DELETE = withLogging(async function DELETE(request: NextRequest) {
 
     return success({ unsubscribed: true })
   } catch (err) {
-    if (err instanceof AuthError) return unauthorized(err.message)
-    log.error('api', 'DELETE /api/push/subscribe error:', err)
-    return handleError(err)
+    return routeError(err, 'DELETE /api/push/subscribe')
   }
 })

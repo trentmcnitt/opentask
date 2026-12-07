@@ -14,13 +14,10 @@
 
 import { NextRequest } from 'next/server'
 import { requireAuth } from '@/core/auth'
-import { AppError } from '@/core/errors'
-import { success, badRequest, handleError, handleZodError, parseRouteId } from '@/lib/api-response'
+import { success, badRequest, parseRouteId, routeError } from '@/lib/api-response'
 import { updateTimeSlot, deleteTimeSlot } from '@/core/time-slots/edit'
 import { validateTimeSlotUpdate } from '@/core/validation'
-import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
-import { ZodError } from 'zod'
 import type { RouteContext } from '@/types/api'
 
 export const PATCH = withLogging(async function PATCH(request: NextRequest, context: RouteContext) {
@@ -38,9 +35,7 @@ export const PATCH = withLogging(async function PATCH(request: NextRequest, cont
     })
     return success(result)
   } catch (err) {
-    if (err instanceof ZodError) return handleZodError(err)
-    if (!(err instanceof AppError)) log.error('api', 'PATCH /api/time-slots/:id error:', err)
-    return handleError(err)
+    return routeError(err, 'PATCH /api/time-slots/:id', { zod: true })
   }
 })
 
@@ -56,7 +51,6 @@ export const DELETE = withLogging(async function DELETE(
     const result = deleteTimeSlot({ userId: user.id, userTimezone: user.timezone, slotId })
     return success(result)
   } catch (err) {
-    if (!(err instanceof AppError)) log.error('api', 'DELETE /api/time-slots/:id error:', err)
-    return handleError(err)
+    return routeError(err, 'DELETE /api/time-slots/:id')
   }
 })

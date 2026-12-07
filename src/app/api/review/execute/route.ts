@@ -15,13 +15,12 @@
  */
 
 import { NextRequest } from 'next/server'
-import { getAuthUser, AuthError } from '@/core/auth'
-import { success, unauthorized, handleError, handleZodError, conflict } from '@/lib/api-response'
+import { getAuthUser } from '@/core/auth'
+import { success, unauthorized, conflict, routeError } from '@/lib/api-response'
 import { getReviewSession, resolveSeqNumbers, deleteReviewSession } from '@/core/review/session'
 import { bulkDone, bulkSnooze } from '@/core/tasks'
-import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
-import { z, ZodError } from 'zod'
+import { z } from 'zod'
 import { dateTimeString } from '@/core/validation/task'
 
 // A snooze without `until` is refused here, before any action runs. Checked
@@ -103,9 +102,6 @@ export const POST = withLogging(async function POST(request: NextRequest) {
       total_affected: results.reduce((sum, r) => sum + r.count, 0),
     })
   } catch (err) {
-    if (err instanceof AuthError) return unauthorized(err.message)
-    if (err instanceof ZodError) return handleZodError(err)
-    log.error('api', 'POST /api/review/execute error:', err)
-    return handleError(err)
+    return routeError(err, 'POST /api/review/execute', { zod: true })
   }
 })

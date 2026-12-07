@@ -6,17 +6,15 @@
 
 import { NextRequest } from 'next/server'
 import { requireAuth } from '@/core/auth'
-import { AppError } from '@/core/errors'
 import {
   success,
   forbidden,
   badRequest,
   notFound,
-  handleError,
   parseRouteId,
+  routeError,
 } from '@/lib/api-response'
 import { getDb } from '@/core/db'
-import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
 import type { RouteContext } from '@/types/api'
 
@@ -44,7 +42,6 @@ export const DELETE = withLogging(async function DELETE(
 
     return success({ deleted: true })
   } catch (err) {
-    if (!(err instanceof AppError)) log.error('api', 'DELETE /api/tokens/:id error:', err)
-    return handleError(err)
+    return routeError(err, 'DELETE /api/tokens/:id')
   }
 })

@@ -9,12 +9,11 @@
  */
 
 import { NextRequest } from 'next/server'
-import { getAuthUser, AuthError } from '@/core/auth'
-import { success, unauthorized, badRequest, handleError, handleZodError } from '@/lib/api-response'
+import { getAuthUser } from '@/core/auth'
+import { success, unauthorized, badRequest, routeError } from '@/lib/api-response'
 import { executeBatchRedo } from '@/core/undo'
-import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
-import { z, ZodError } from 'zod'
+import { z } from 'zod'
 
 const batchRedoSchema = z
   .object({
@@ -50,9 +49,6 @@ export const POST = withLogging(async function POST(request: NextRequest) {
       redoable_count: result.remaining_redoable,
     })
   } catch (err) {
-    if (err instanceof AuthError) return unauthorized(err.message)
-    if (err instanceof ZodError) return handleZodError(err)
-    log.error('api', 'POST /api/redo/batch error:', err)
-    return handleError(err)
+    return routeError(err, 'POST /api/redo/batch', { zod: true })
   }
 })

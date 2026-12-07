@@ -11,12 +11,9 @@
  */
 
 import { NextRequest } from 'next/server'
-import { ZodError } from 'zod'
 import { requireAuth } from '@/core/auth'
-import { AppError } from '@/core/errors'
 import { recommendProjects, validateRecommendProjectsInput } from '@/core/ai/process'
-import { success, handleError, handleZodError, serviceUnavailable } from '@/lib/api-response'
-import { log } from '@/lib/logger'
+import { success, serviceUnavailable, routeError } from '@/lib/api-response'
 import { withLogging } from '@/lib/with-logging'
 
 export const POST = withLogging(async function POST(request: NextRequest) {
@@ -30,10 +27,6 @@ export const POST = withLogging(async function POST(request: NextRequest) {
     }
     return success({ recommendations: result.status === 'ok' ? result.items : [] })
   } catch (err) {
-    if (err instanceof ZodError) return handleZodError(err)
-    if (!(err instanceof AppError)) {
-      log.error('api', 'POST /api/process/recommend-projects error:', err)
-    }
-    return handleError(err)
+    return routeError(err, 'POST /api/process/recommend-projects', { zod: true })
   }
 })

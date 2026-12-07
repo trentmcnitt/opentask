@@ -12,8 +12,8 @@
  */
 
 import { NextRequest } from 'next/server'
-import { getAuthUser, AuthError } from '@/core/auth'
-import { success, unauthorized, handleError } from '@/lib/api-response'
+import { getAuthUser } from '@/core/auth'
+import { success, unauthorized, routeError } from '@/lib/api-response'
 import {
   getLatestUndoId,
   getNewestUndoableId,
@@ -21,7 +21,6 @@ import {
   countUndoable,
   countRedoable,
 } from '@/core/undo'
-import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
 
 export const GET = withLogging(async function GET(request: NextRequest) {
@@ -39,10 +38,6 @@ export const GET = withLogging(async function GET(request: NextRequest) {
       next_redoable_id: getNextRedoableId(user.id),
     })
   } catch (err) {
-    if (err instanceof AuthError) {
-      return unauthorized(err.message)
-    }
-    log.error('api', 'GET /api/undo/status error:', err)
-    return handleError(err)
+    return routeError(err, 'GET /api/undo/status')
   }
 })

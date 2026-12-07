@@ -20,10 +20,9 @@
  */
 
 import { NextRequest } from 'next/server'
-import { getAuthUser, AuthError } from '@/core/auth'
-import { success, unauthorized, badRequest, conflict, handleError } from '@/lib/api-response'
+import { getAuthUser } from '@/core/auth'
+import { success, unauthorized, badRequest, conflict, routeError } from '@/lib/api-response'
 import { undoLatest, countUndoable, countRedoable } from '@/core/undo'
-import { log } from '@/lib/logger'
 import { parseUndoBody } from '@/lib/undo-body'
 import { withLogging } from '@/lib/with-logging'
 
@@ -65,10 +64,6 @@ export const POST = withLogging(async function POST(request: NextRequest) {
       redoable_count: countRedoable(user.id, sessionStartId),
     })
   } catch (err) {
-    if (err instanceof AuthError) {
-      return unauthorized(err.message)
-    }
-    log.error('api', 'POST /api/undo error:', err)
-    return handleError(err)
+    return routeError(err, 'POST /api/undo')
   }
 })

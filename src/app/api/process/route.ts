@@ -17,10 +17,8 @@
 
 import { NextRequest } from 'next/server'
 import { requireAuth } from '@/core/auth'
-import { AppError } from '@/core/errors'
-import { success, handleError } from '@/lib/api-response'
+import { success, routeError } from '@/lib/api-response'
 import { formatTaskResponse } from '@/lib/format-task'
-import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
 import { getProcessData } from '@/core/tasks/process'
 import type { Task } from '@/types'
@@ -47,7 +45,6 @@ export const GET = withLogging(async function GET(request: NextRequest) {
       stale_targets_with_deadline: data.stale_targets_with_deadline.map(aged(user.timezone)),
     })
   } catch (err) {
-    if (!(err instanceof AppError)) log.error('api', 'GET /api/process error:', err)
-    return handleError(err)
+    return routeError(err, 'GET /api/process')
   }
 })

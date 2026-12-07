@@ -10,16 +10,15 @@
  */
 
 import { NextRequest } from 'next/server'
-import { getAuthUser, AuthError } from '@/core/auth'
+import { getAuthUser } from '@/core/auth'
 import {
   success,
   unauthorized,
   forbidden,
   badRequest,
-  handleError,
   nullBody,
+  routeError,
 } from '@/lib/api-response'
-import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
 import {
   formatPreferencesResponse,
@@ -35,9 +34,7 @@ export const GET = withLogging(async function GET(request: NextRequest) {
 
     return success(formatPreferencesResponse(getPreferences(user.id), user.id))
   } catch (err) {
-    if (err instanceof AuthError) return unauthorized(err.message)
-    log.error('api', 'GET /api/user/preferences error:', err)
-    return handleError(err)
+    return routeError(err, 'GET /api/user/preferences')
   }
 })
 
@@ -60,8 +57,6 @@ export const PATCH = withLogging(async function PATCH(request: NextRequest) {
     // Also closes weekly quota periods a new `week_start` ends (see updatePreferences).
     return success(formatPreferencesResponse(updatePreferences(user.id, result), user.id))
   } catch (err) {
-    if (err instanceof AuthError) return unauthorized(err.message)
-    log.error('api', 'PATCH /api/user/preferences error:', err)
-    return handleError(err)
+    return routeError(err, 'PATCH /api/user/preferences')
   }
 })

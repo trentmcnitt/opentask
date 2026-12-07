@@ -6,17 +6,9 @@
  */
 
 import { NextRequest } from 'next/server'
-import { requireAuth, AuthError, createApiToken } from '@/core/auth'
-import {
-  success,
-  unauthorized,
-  forbidden,
-  badRequest,
-  handleError,
-  nullBody,
-} from '@/lib/api-response'
+import { requireAuth, createApiToken } from '@/core/auth'
+import { success, forbidden, badRequest, nullBody, routeError } from '@/lib/api-response'
 import { getDb } from '@/core/db'
-import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
 
 export const GET = withLogging(async function GET(request: NextRequest) {
@@ -32,9 +24,7 @@ export const GET = withLogging(async function GET(request: NextRequest) {
       .all(user.id)
     return success({ tokens })
   } catch (err) {
-    if (err instanceof AuthError) return unauthorized(err.message)
-    log.error('api', 'GET /api/tokens error:', err)
-    return handleError(err)
+    return routeError(err, 'GET /api/tokens')
   }
 })
 
@@ -60,8 +50,6 @@ export const POST = withLogging(async function POST(request: NextRequest) {
     // Return the raw token once — it cannot be retrieved after this
     return success({ id, name, token: raw }, 201)
   } catch (err) {
-    if (err instanceof AuthError) return unauthorized(err.message)
-    log.error('api', 'POST /api/tokens error:', err)
-    return handleError(err)
+    return routeError(err, 'POST /api/tokens')
   }
 })

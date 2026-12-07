@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server'
-import { requireAuth, AuthError } from '@/core/auth'
-import { success, unauthorized, handleError, serviceUnavailable } from '@/lib/api-response'
+import { requireAuth } from '@/core/auth'
+import { success, serviceUnavailable, routeError } from '@/lib/api-response'
 import {
   isAIEnabled,
   getEnrichmentSlotStats,
@@ -11,7 +11,6 @@ import {
   getEnrichmentPipelineStatus,
 } from '@/core/ai'
 import { getDb } from '@/core/db'
-import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
 
 export const GET = withLogging(async function GET(request: NextRequest) {
@@ -69,8 +68,6 @@ export const GET = withLogging(async function GET(request: NextRequest) {
       recent_activity: recentActivity,
     })
   } catch (err) {
-    if (err instanceof AuthError) return unauthorized(err.message)
-    log.error('api', 'GET /api/ai/status error:', err)
-    return handleError(err)
+    return routeError(err, 'GET /api/ai/status')
   }
 })

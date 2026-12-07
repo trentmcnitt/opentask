@@ -9,14 +9,13 @@
  */
 
 import { NextRequest } from 'next/server'
-import { requireAuth, AuthError } from '@/core/auth'
-import { success, unauthorized, handleError } from '@/lib/api-response'
+import { requireAuth } from '@/core/auth'
+import { success, routeError } from '@/lib/api-response'
 import { getRemindersBySlot, getRemindersNotToday, hasAnyReminders } from '@/core/tasks/reminders'
 import { getQuotaPromptsBySlot, promptWaiting } from '@/core/tasks/quota-prompts'
 import { getTaskSegments, type SegmentKind, type SegmentTask } from '@/core/tasks/task-segments'
 import { isHorizonKind } from '@/lib/task-segments'
 import { formatTaskResponse } from '@/lib/format-task'
-import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
 import { AGED_OUT_ENABLED } from '@/lib/aged-out'
 
@@ -131,9 +130,7 @@ export const GET = withLogging(async function GET(request: NextRequest) {
       has_any: hasAnyReminders(user.id),
     })
   } catch (err) {
-    if (err instanceof AuthError) return unauthorized(err.message)
-    log.error('api', 'GET /api/reminders error:', err)
-    return handleError(err)
+    return routeError(err, 'GET /api/reminders')
   }
 })
 

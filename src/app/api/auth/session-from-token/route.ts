@@ -17,7 +17,7 @@
  */
 
 import { NextRequest } from 'next/server'
-import { AuthError, extractBearerToken, validateBearerToken } from '@/core/auth'
+import { extractBearerToken, validateBearerToken } from '@/core/auth'
 import {
   SESSION_MAX_AGE_SECONDS,
   getAuthSecret,
@@ -25,7 +25,7 @@ import {
   mintSessionToken,
   sessionCookieName,
 } from '@/core/auth/session-cookie'
-import { success, unauthorized, internalError, handleError } from '@/lib/api-response'
+import { success, unauthorized, internalError, routeError } from '@/lib/api-response'
 import { log } from '@/lib/logger'
 import { withLogging } from '@/lib/with-logging'
 
@@ -65,8 +65,6 @@ export const POST = withLogging(async function POST(request: NextRequest) {
     log.info('auth', `Minted web session from Bearer token for user ${user.id}`)
     return response
   } catch (err) {
-    if (err instanceof AuthError) return unauthorized(err.message)
-    log.error('api', 'POST /api/auth/session-from-token error:', err)
-    return handleError(err)
+    return routeError(err, 'POST /api/auth/session-from-token')
   }
 })
