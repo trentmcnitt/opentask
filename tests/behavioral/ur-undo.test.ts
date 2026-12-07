@@ -1,7 +1,12 @@
 /**
  * Behavioral tests for Undo/Redo (UR-001 through UR-012)
  *
- * These tests verify the surgical undo/redo functionality.
+ * These tests verify the surgical undo/redo functionality. UR-001..009 test
+ * the undo ENGINE: each writes its rows by hand and logs a hand-made entry
+ * (`logAction`), without running the mutation its name used to suggest (the
+ * names were "Undo Mark Done" and so on until 2026-12-07). Round trips through
+ * the real mutations are in ur-roundtrips.test.ts and the feature tests
+ * (`docs/SPEC.md`'s UR-001..008 scenarios keep their ids).
  */
 
 import { describe, test, expect, beforeEach, afterEach } from 'vitest'
@@ -78,7 +83,7 @@ function getTask(taskId: number) {
   }
 }
 
-describe('UR-001: Undo Mark Done (Recurring)', () => {
+describe('UR-001: undo engine: a hand-logged recurring mark-done', () => {
   beforeEach(() => {
     setupTestDb()
   })
@@ -132,7 +137,7 @@ describe('UR-001: Undo Mark Done (Recurring)', () => {
   })
 })
 
-describe('UR-002: Undo Mark Done (One-Off)', () => {
+describe('UR-002: undo engine: a hand-logged one-off mark-done', () => {
   beforeEach(() => {
     setupTestDb()
   })
@@ -184,7 +189,7 @@ describe('UR-002: Undo Mark Done (One-Off)', () => {
   })
 })
 
-describe('UR-003: Undo Snooze', () => {
+describe('UR-003: undo engine: a hand-logged snooze', () => {
   beforeEach(() => {
     setupTestDb()
   })
@@ -231,7 +236,7 @@ describe('UR-003: Undo Snooze', () => {
   })
 })
 
-describe('UR-004: Undo Is Surgical', () => {
+describe('UR-004: undo engine: undo is surgical', () => {
   beforeEach(() => {
     setupTestDb()
   })
@@ -280,7 +285,7 @@ describe('UR-004: Undo Is Surgical', () => {
   })
 })
 
-describe('UR-005: Undo Bulk Done', () => {
+describe('UR-005: undo engine: a hand-logged bulk done', () => {
   beforeEach(() => {
     setupTestDb()
   })
@@ -335,7 +340,7 @@ describe('UR-005: Undo Bulk Done', () => {
   })
 })
 
-describe('UR-006: Redo After Undo', () => {
+describe('UR-006: undo engine: redo after undo', () => {
   beforeEach(() => {
     setupTestDb()
   })
@@ -380,7 +385,7 @@ describe('UR-006: Redo After Undo', () => {
   })
 })
 
-describe('UR-007: New Action Clears Redo Stack', () => {
+describe('UR-007: undo engine: a new entry clears the redo stack', () => {
   beforeEach(() => {
     setupTestDb()
   })
@@ -428,7 +433,7 @@ describe('UR-007: New Action Clears Redo Stack', () => {
   })
 })
 
-describe('UR-008: Per-User Isolation', () => {
+describe('UR-008: undo engine: per-user isolation', () => {
   beforeEach(() => {
     setupTestDb()
 
@@ -501,7 +506,7 @@ describe('UR-008: Per-User Isolation', () => {
   })
 })
 
-describe('UR-009: Undo Task Creation (soft delete)', () => {
+describe('UR-009: undo engine: a hand-logged create (soft delete)', () => {
   beforeEach(() => {
     setupTestDb()
   })
