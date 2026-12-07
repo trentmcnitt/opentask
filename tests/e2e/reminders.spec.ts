@@ -24,6 +24,9 @@ import {
   uniqueTitle,
   waitForGetsSettled,
   waitForTaskCreate,
+  mostRecent,
+  pinClocks,
+  testNow,
 } from './fixtures'
 import type { Locator, Page } from '@playwright/test'
 import { DateTime } from 'luxon'
@@ -40,7 +43,7 @@ const TEST_TZ = process.env.E2E_TZ || 'America/Chicago'
 
 /** Today at HH:MM in the user's timezone, as a UTC ISO string. */
 function todayAt(hour: number, minute = 0): string {
-  return DateTime.now()
+  return DateTime.fromJSDate(testNow())
     .setZone(TEST_TZ)
     .set({ hour, minute, second: 0, millisecond: 0 })
     .toUTC()
@@ -75,7 +78,8 @@ function todayAt(hour: number, minute = 0): string {
  * pulled out here — see `TEST_TZ`'s own docs for why they have to agree.
  */
 function inStartedSlot(minutesAgo = 5): string {
-  const now = DateTime.now().setZone(TEST_TZ)
+  // The server's clock (`testNow`): the pinned instant when a test pins one.
+  const now = DateTime.fromJSDate(testNow()).setZone(TEST_TZ)
   const passed = now.minus({ minutes: minutesAgo })
   const safe = passed.hasSame(now, 'day') ? passed : now.startOf('day').plus({ minutes: 1 })
   return safe.toUTC().toISO() as string
@@ -855,6 +859,10 @@ test.describe('Reminders surface', () => {
   test('every slot starts open, later ones included, and the page opens at the top', async ({
     authenticatedPage: page,
   }) => {
+    // Both clocks on 13:00 (E2E-8b): the day's first periods have started and
+    // its last has not, so there is a later, dimmed one to check (from 20:30
+    // on there was none, and the check was skipped).
+    await pinClocks(page, mostRecent(13, 0, TEST_TZ))
     const tAnEarlyUnfinishedThought = uniqueTitle('An early unfinished thought')
     const tAThoughtForMuch = uniqueTitle('A thought for much later')
     // One thought in the first slot of the day and one in the last, so the
@@ -882,9 +890,7 @@ test.describe('Reminders surface', () => {
 
       // A later slot is dimmed rather than closed, and its items still act.
       const later = page.locator('[data-slot-group][data-slot-started="false"]').first()
-      if (await later.count()) {
-        await expect(later).toHaveClass(/opacity-70/)
-      }
+      await expect(later).toHaveClass(/opacity-70/)
 
       // Folding one still works and sticks — the default is a default, not a lock.
       const first = slots.getByRole('button', { expanded: true }).first()

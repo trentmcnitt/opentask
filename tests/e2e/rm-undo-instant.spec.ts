@@ -15,14 +15,15 @@
  * - and the refresh, when it lands, keeps it there.
  */
 import { DateTime } from 'luxon'
-import { test, expect, backdateCreated, uniqueTitle } from './fixtures'
+import { test, expect, backdateCreated, uniqueTitle, testNow } from './fixtures'
 import type { Page, Route } from '@playwright/test'
 
 const TEST_TZ = process.env.E2E_TZ || 'America/Chicago'
 
 /** A moment a few minutes ago, today: a reminder there is in a slot that has started. */
 function inStartedSlot(): string {
-  const now = DateTime.now().setZone(TEST_TZ)
+  // The server's clock (`testNow`): the pinned instant when a test pins one.
+  const now = DateTime.fromJSDate(testNow()).setZone(TEST_TZ)
   const passed = now.minus({ minutes: 5 })
   const safe = passed.hasSame(now, 'day') ? passed : now.startOf('day').plus({ minutes: 1 })
   return safe.toUTC().toISO() as string

@@ -14,7 +14,7 @@
  * The E2E database is shared by every spec, so each test puts back what it
  * changed.
  */
-import { DateTime } from 'luxon'
+import { computeSnoozeTime } from '@/lib/snooze'
 import {
   test,
   expect,
@@ -22,82 +22,87 @@ import {
   setPreferencesForTest,
   waitForPreferenceSave,
   waitForPrefsLoaded,
+  mostRecent,
+  pinClocks,
+  serverDayStart,
+  testNow,
 } from './fixtures'
 
 test.use({ viewport: { width: 1280, height: 900 } })
 
 /**
- * Where "Next period" sends a tap, as `computeSnoozeTime('next_period', …)`
- * (src/lib/snooze.ts) decides: the next period if it starts later TODAY, else
- * the top of the next hour (spec amendment 17) — never tomorrow's first.
+ * Two pins (E2E-8b): one with a period still to start today (10:30 → the next
+ * one), one with none left (22:30 → the top of the next hour, spec amendment
+ * 17). The browser's Date is FIXED at the pin, so the tap's time is the app's
+ * own `computeSnoozeTime('next_period', …, pin)` exactly — no hand mirror, no
+ * "either side of the tap".
  */
-function nextPeriodStart(starts: string[], timezone: string): string {
-  const local = DateTime.now().setZone(timezone)
-  const later = starts
-    .map((hhmm) => {
-      const [hour, minute] = hhmm.split(':').map(Number)
-      return local.set({ hour, minute, second: 0, millisecond: 0 })
+for (const [hour, minute] of [
+  [10, 30],
+  [22, 30],
+] as const) {
+  test(`Default snooze "Next period": saved, read back, and used by a row tap (pinned ${hour}:${minute})`, async ({
+    authenticatedPage: page,
+  }) => {
+    const pin = mostRecent(hour, minute)
+    await pinClocks(page, pin, { browser: 'fixed' })
+    const prefs = (await (await page.request.get('/api/user/preferences')).json()).data
+    // Put back when the test ends, however it ends.
+    await setPreferencesForTest(page, { default_snooze_option: prefs.default_snooze_option })
+    const slots = (await (await page.request.get('/api/time-slots')).json()).data.time_slots as {
+      start_time: string
+    }[]
+    expect(slots.length).toBeGreaterThan(0)
+    // The seeded user's zone (tests/e2e/globalSetup.ts).
+    const timezone = process.env.E2E_TZ || 'America/Chicago'
+
+    const title = uniqueTitle('Next period tap')
+    const created = await page.request.post('/api/tasks', {
+      data: {
+        title,
+        priority: 1,
+        due_at: new Date(testNow().getTime() - 2 * 60 * 60 * 1000).toISOString(),
+      },
     })
-    .filter((t) => t > local)
-    .sort((a, b) => a.toMillis() - b.toMillis())[0]
-  return (later ?? local.startOf('hour').plus({ hours: 1 })).toUTC().toISO()!
-}
+    expect(created.ok()).toBe(true)
+    const id = (await created.json()).data.id as number
 
-test('Default snooze "Next period": saved, read back, and used by a row tap', async ({
-  authenticatedPage: page,
-}) => {
-  const prefs = (await (await page.request.get('/api/user/preferences')).json()).data
-  // Put back when the test ends, however it ends.
-  await setPreferencesForTest(page, { default_snooze_option: prefs.default_snooze_option })
-  const slots = (await (await page.request.get('/api/time-slots')).json()).data.time_slots as {
-    start_time: string
-  }[]
-  expect(slots.length).toBeGreaterThan(0)
-  // The seeded user's zone (tests/e2e/globalSetup.ts).
-  const timezone = process.env.E2E_TZ || 'America/Chicago'
+    try {
+      await page.goto('/settings')
+      const select = page.getByRole('combobox', { name: 'Default defer' })
+      await expect(select).toHaveValue(prefs.default_snooze_option)
+      await expect(select.locator('option', { hasText: 'Next period' })).toHaveCount(1)
 
-  const title = uniqueTitle('Next period tap')
-  const created = await page.request.post('/api/tasks', {
-    data: { title, priority: 1, due_at: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString() },
+      const saved = waitForPreferenceSave(page, 'default_snooze_option')
+      await select.selectOption('next_period')
+      expect((await saved).ok()).toBe(true)
+      await page.reload()
+      await expect(select).toHaveValue('next_period')
+
+      // The row's snooze tap on an overdue task: one tap, no menu, to the next period.
+      const row = page.locator(`#task-row-${id}`)
+      await waitForPrefsLoaded(page, () => page.goto('/'), row)
+      await row.hover()
+      const sent = page.waitForRequest(
+        (r) => r.method() === 'POST' && r.url().endsWith(`/api/tasks/${id}/snooze`),
+      )
+      await row.getByRole('button', { name: `Defer "${title}"` }).click()
+      const until = (JSON.parse((await sent).postData() ?? '{}') as { until: string }).until
+      expect(new Date(until).toISOString()).toBe(
+        computeSnoozeTime(
+          'next_period',
+          timezone,
+          prefs.morning_time,
+          await serverDayStart(page),
+          slots,
+          pin.toJSDate(),
+        ),
+      )
+    } finally {
+      await page.request.delete(`/api/tasks/${id}`)
+    }
   })
-  expect(created.ok()).toBe(true)
-  const id = (await created.json()).data.id as number
-
-  try {
-    await page.goto('/settings')
-    const select = page.getByRole('combobox', { name: 'Default defer' })
-    await expect(select).toHaveValue(prefs.default_snooze_option)
-    await expect(select.locator('option', { hasText: 'Next period' })).toHaveCount(1)
-
-    const saved = waitForPreferenceSave(page, 'default_snooze_option')
-    await select.selectOption('next_period')
-    expect((await saved).ok()).toBe(true)
-    await page.reload()
-    await expect(select).toHaveValue('next_period')
-
-    // The row's snooze tap on an overdue task: one tap, no menu, to the next period.
-    const row = page.locator(`#task-row-${id}`)
-    await waitForPrefsLoaded(page, () => page.goto('/'), row)
-    await row.hover()
-    const before = nextPeriodStart(
-      slots.map((s) => s.start_time),
-      timezone,
-    )
-    const sent = page.waitForRequest(
-      (r) => r.method() === 'POST' && r.url().endsWith(`/api/tasks/${id}/snooze`),
-    )
-    await row.getByRole('button', { name: `Defer "${title}"` }).click()
-    const until = (JSON.parse((await sent).postData() ?? '{}') as { until: string }).until
-    const after = nextPeriodStart(
-      slots.map((s) => s.start_time),
-      timezone,
-    )
-    // Computed either side of the tap, so a period starting mid-test can't flake it.
-    expect([before, after]).toContain(new Date(until).toISOString())
-  } finally {
-    await page.request.delete(`/api/tasks/${id}`)
-  }
-})
+}
 
 test('Project description: add with a live count, read back, clear', async ({
   authenticatedPage: page,

@@ -54,7 +54,7 @@ async function create(page: Page, data: Record<string, unknown>): Promise<number
  * period that has started — when `now` is past the day's first period (a
  * pinned 10:30 is; see the file docblock).
  */
-function inStartedSlot(at: DateTime = DateTime.now()): string {
+function inStartedSlot(at: DateTime): string {
   const now = at.setZone(TEST_TZ)
   const passed = now.minus({ minutes: 5 })
   const safe = passed.hasSame(now, 'day') ? passed : now.startOf('day').plus({ minutes: 1 })
@@ -154,16 +154,20 @@ const tasks = (page: Page) => page.locator('[data-task-list-landing]')
  * two columns — a quota. The modes need the lean row and the task queue.
  */
 async function dashboardRows(p: Page, quota = false): Promise<number[]> {
+  // Both clocks on mid-Morning first, like the Reminders walk above (E2E-8b):
+  // before the day's first period there is no started one for the reminder.
+  const pin = mostRecent(10, 30, TEST_TZ)
+  await pinClocks(p, pin, { browser: 'fixed' })
   const reminder = await create(p, {
     title: uniqueTitle('RW dash reminder'),
     is_reminder: true,
-    due_at: inStartedSlot(),
+    due_at: inStartedSlot(pin),
   })
   const days = await create(p, { title: uniqueTitle('RW dash days'), horizon: 'days' })
   backdateCreated([days], { inSegments: true })
   const late = await create(p, {
     title: uniqueTitle('RW dash over target'),
-    target_at: DateTime.now().minus({ hours: 2 }).toUTC().toISO(),
+    target_at: pin.minus({ hours: 2 }).toUTC().toISO(),
   })
   const ids = [reminder, days, late]
   if (quota) {
@@ -179,6 +183,7 @@ async function dashboardRows(p: Page, quota = false): Promise<number[]> {
 }
 
 async function cleanDashboard(p: Page, ids: number[]) {
+  await unpinClocks(p.request)
   await p.request.post('/api/test/task-queue', { data: { enabled: false } })
   await p.unrouteAll({ behavior: 'ignoreErrors' })
   await p.request.post('/api/tasks/bulk/delete', { data: { ids } })

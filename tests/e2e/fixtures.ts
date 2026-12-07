@@ -720,7 +720,7 @@ export async function openTaskDay(
   n = 0,
   timezone = process.env.E2E_TZ || 'America/Chicago',
 ): Promise<string> {
-  return addDays(openTaskDayOf(new Date(), timezone, await serverDayStart(page)), n)
+  return addDays(openTaskDayOf(testNow(), timezone, await serverDayStart(page)), n)
 }
 
 /**
@@ -984,7 +984,22 @@ export async function setServerClock(
   const res = await request.post('/api/test/clock', { data: { now } })
   expect(res.ok(), await res.text()).toBeTruthy()
   if (now !== null) serverClockPinned = true
-  return (await res.json()).data.now as string
+  const served = (await res.json()).data.now as string
+  pinOffsetMs = now === null ? 0 : Date.parse(served) - Date.now()
+  return served
+}
+
+/** How far the server's clock is from the real one (`setServerClock`); 0 unpinned. */
+let pinOffsetMs = 0
+
+/**
+ * Now on the server's clock: the real now, or — with the clock pinned — the
+ * pinned instant run on since. A spec on a pinned clock makes its times from
+ * this, never from `Date.now()` (a real 02:30 is not the pinned 13:00), and
+ * `openTaskDay` reads its day from it.
+ */
+export function testNow(): Date {
+  return new Date(Date.now() + pinOffsetMs)
 }
 
 /**
