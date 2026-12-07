@@ -5,7 +5,7 @@
  * sessionStartId mode, atomicity, and remaining counts.
  */
 
-import { describe, test, expect, beforeAll, beforeEach } from 'vitest'
+import { describe, test, expect, beforeAll, beforeEach, vi } from 'vitest'
 import { setupTestDb, TEST_USER_ID, TEST_TIMEZONE } from '../helpers/setup'
 import { getDb } from '@/core/db'
 import { createTask } from '@/core/tasks/create'
@@ -13,6 +13,10 @@ import { updateTask } from '@/core/tasks/update'
 import { executeBatchUndo, executeBatchRedo } from '@/core/undo/batch'
 import { getTaskById } from '@/core/tasks/create'
 import { getLatestUndoId } from '@/core/undo'
+import { dispatchWebhookEvent } from '@/core/webhooks/dispatch'
+
+// Captured, not sent: the batch redo test reads the event each task got.
+vi.mock('@/core/webhooks/dispatch', () => ({ dispatchWebhookEvent: vi.fn() }))
 
 describe('Batch undo/redo', () => {
   beforeAll(() => {
@@ -222,5 +226,44 @@ describe('Batch undo/redo', () => {
       executeBatchUndo(TEST_USER_ID, { count: 1 })
       expect(getTaskById(id1)!.priority).toBe(0)
     })
+  })
+})
+
+describe('Batch redo webhooks', () => {
+  beforeAll(() => {
+    setupTestDb()
+  })
+
+  test('dispatches each task as a redo, not an undo', () => {
+    const [id1, id2] = ['Webhook redo 1', 'Webhook redo 2'].map(
+      (title) =>
+        createTask({
+          userId: TEST_USER_ID,
+          userTimezone: TEST_TIMEZONE,
+          input: { title, project_id: 1 },
+        }).id,
+    )
+    for (const [taskId, priority] of [
+      [id1, 2],
+      [id2, 3],
+    ]) {
+      updateTask({ userId: TEST_USER_ID, userTimezone: TEST_TIMEZONE, taskId, input: { priority } })
+    }
+    executeBatchUndo(TEST_USER_ID, { count: 2 })
+    const dispatched = vi.mocked(dispatchWebhookEvent)
+    dispatched.mockClear()
+
+    executeBatchRedo(TEST_USER_ID, { count: 2 })
+
+    const events = dispatched.mock.calls.map(([userId, event, data]) => ({
+      userId,
+      event,
+      trigger: (data as { trigger?: string }).trigger,
+      id: (data as { task: { id: number } }).task.id,
+    }))
+    expect(events.sort((a, b) => a.id - b.id)).toEqual([
+      { userId: TEST_USER_ID, event: 'task.updated', trigger: 'redo', id: id1 },
+      { userId: TEST_USER_ID, event: 'task.updated', trigger: 'redo', id: id2 },
+    ])
   })
 })

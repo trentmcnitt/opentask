@@ -444,6 +444,72 @@ describe('deleting a period something links to', () => {
   })
 })
 
+describe('deleting a period: the redo, read raw', () => {
+  beforeEach(() => {
+    vi.setSystemTime(new Date('2026-01-15T16:00:00Z'))
+    setupTestDb()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    teardownTestDb()
+  })
+
+  test('TAT-036: redo writes back the AFTER side of the delete, read raw from the users row', () => {
+    // Read the stored columns, not getAnchorTimes / getDayStart: those resolve a
+    // link to a period that no longer exists as custom, so a redo that wrote the
+    // BEFORE side (links to the deleted period) would read the same through them.
+    const raw = () => {
+      const row = getDb()
+        .prepare(
+          'SELECT morning_slot_id, pad_presets, quota_prompt_slot_id FROM users WHERE id = ?',
+        )
+        .get(TEST_USER_ID) as {
+        morning_slot_id: number | null
+        pad_presets: string | null
+        quota_prompt_slot_id: number | null
+      }
+      return {
+        morning_slot_id: row.morning_slot_id,
+        pad_slot_ids: parsePadPresets(row.pad_presets).map((p) => p.slot_id),
+        quota_prompt_slot_id: row.quota_prompt_slot_id,
+      }
+    }
+    // A period of its own, 10:00: nearest remaining is Morning (09:00, 1 h).
+    const brunch = createTimeSlot(TEST_USER_ID, 'Brunch', '10:00')
+    setRow({
+      morning_slot_id: brunch.id,
+      morning_time: brunch.start_time,
+      pad_presets: serializePadPresets([
+        { time: '09:00', slot_id: null },
+        { time: brunch.start_time, slot_id: brunch.id },
+        { time: '16:00', slot_id: null },
+        { time: '20:30', slot_id: null },
+      ]),
+    })
+    updatePreferences(TEST_USER_ID, { quota_prompt_slot_id: brunch.id })
+    const linked = {
+      morning_slot_id: brunch.id,
+      pad_slot_ids: [null, brunch.id, null, null],
+      quota_prompt_slot_id: brunch.id,
+    }
+    expect(raw()).toEqual(linked)
+
+    deleteTimeSlot({ userId: TEST_USER_ID, userTimezone: TEST_TIMEZONE, slotId: brunch.id })
+    const afterDelete = raw()
+    expect(afterDelete).toEqual({
+      morning_slot_id: null,
+      pad_slot_ids: [null, null, null, null],
+      quota_prompt_slot_id: slotByLabel('Morning').id,
+    })
+
+    executeUndo(TEST_USER_ID)
+    expect(raw()).toEqual(linked)
+
+    executeRedo(TEST_USER_ID)
+    expect(raw()).toEqual(afterDelete)
+  })
+})
+
 describe('a new account starts linked (2026-10-24)', () => {
   const defaults = [
     slot(11, 'Early morning', '07:00'),
