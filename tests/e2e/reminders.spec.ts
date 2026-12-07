@@ -1536,7 +1536,8 @@ test.describe('Reminder details', () => {
         page.getByRole('region', { name: 'Reminders' }).getByRole('heading').first(),
       )
       const input = page.getByRole('textbox', { name: 'Add a reminder' })
-      await input.fill(uniqueTitle('A thought typed in place'))
+      const title = uniqueTitle('A thought typed in place')
+      await input.fill(title)
       // Armed before the Enter, and the id taken first, so `finally` can always trash the row.
       const posted = waitForTaskCreate(page)
       await input.press('Enter')
@@ -1551,7 +1552,7 @@ test.describe('Reminder details', () => {
       const [hour, minute] = chosen.start_time.split(':').map(Number)
       expect(task.rrule).toBe(`FREQ=DAILY;BYHOUR=${hour};BYMINUTE=${minute}`)
       // One reminder made, not two.
-      expect(await openRemindersTitled(page, 'A thought typed in place')).toEqual([id])
+      expect(await openRemindersTitled(page, title)).toEqual([id])
     } finally {
       if (id) await deleteTasks(page, [id])
     }
@@ -1571,9 +1572,8 @@ test.describe('Reminder details', () => {
       await page.getByRole('button', { name: 'Add Reminder' }).click()
       const dialog = page.getByRole('dialog', { name: 'New reminder' })
       await expect(dialog).toBeVisible()
-      await dialog
-        .getByRole('textbox', { name: 'Reminder text' })
-        .fill(uniqueTitle('A one-off thought'))
+      const title = uniqueTitle('A one-off thought')
+      await dialog.getByRole('textbox', { name: 'Reminder text' }).fill(title)
       await dialog.locator('[data-cadence="once"]').click()
       // Armed before the click, and the id taken first, so `finally` can always trash the row.
       const posted = waitForTaskCreate(page)
@@ -1584,7 +1584,7 @@ test.describe('Reminder details', () => {
       const task = (await (await page.request.get(`/api/tasks/${id}`)).json()).data
       expect(task.rrule).toBeNull()
       // One reminder made, not two.
-      expect(await openRemindersTitled(page, 'A one-off thought')).toEqual([id])
+      expect(await openRemindersTitled(page, title)).toEqual([id])
       await expect(
         page.locator('[data-slot-group]').getByText('Anytime', { exact: true }),
       ).toBeVisible()

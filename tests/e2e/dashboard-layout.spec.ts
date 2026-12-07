@@ -23,7 +23,7 @@
  * `xl` that Track is the taller column) because without those they would pass
  * on a page that simply had no leftover to distribute.
  */
-import { test, expect, uniqueTitle } from './fixtures'
+import { test, expect } from './fixtures'
 import type { Page } from '@playwright/test'
 
 /** `xl:max-w-[86.5rem]`, in px — see `mainClass` for the arithmetic. */
@@ -167,8 +167,7 @@ test.describe('Tasks page layout — wide', () => {
   }) => {
     const ids: number[] = []
     try {
-      for (const q of QUOTAS)
-        ids.push(await createQuota(page, { ...q, title: uniqueTitle(q.title), create_label: true }))
+      for (const q of QUOTAS) ids.push(await createQuota(page, { ...q, create_label: true }))
       await page.goto('/')
 
       const panel = page.locator('[data-track-panel]')
@@ -218,8 +217,7 @@ test.describe('Tasks page layout — wide', () => {
   test('stops growing on an ultrawide window', async ({ authenticatedPage: page }) => {
     const ids: number[] = []
     try {
-      for (const q of QUOTAS)
-        ids.push(await createQuota(page, { ...q, title: uniqueTitle(q.title), create_label: true }))
+      for (const q of QUOTAS) ids.push(await createQuota(page, { ...q, create_label: true }))
       await page.setViewportSize({ width: 2400, height: 900 })
       await page.goto('/')
       await expect(page.locator('[data-track-panel]')).toBeVisible()
@@ -241,8 +239,7 @@ test.describe('Tasks page layout — wide', () => {
   }) => {
     const ids: number[] = []
     try {
-      for (const q of TALL_QUOTAS)
-        ids.push(await createQuota(page, { ...q, title: uniqueTitle(q.title), create_label: true }))
+      for (const q of TALL_QUOTAS) ids.push(await createQuota(page, { ...q, create_label: true }))
       // Enough period sections and label clusters that Track is taller than
       // the task column, which is the state that exposes the `row-span-2` half
       // of the bug.
@@ -273,8 +270,7 @@ test.describe('Tasks page layout — wide', () => {
   test('stays one centred column below the breakpoint', async ({ authenticatedPage: page }) => {
     const ids: number[] = []
     try {
-      for (const q of QUOTAS)
-        ids.push(await createQuota(page, { ...q, title: uniqueTitle(q.title), create_label: true }))
+      for (const q of QUOTAS) ids.push(await createQuota(page, { ...q, create_label: true }))
       await page.setViewportSize({ width: 1100, height: 900 })
       await page.goto('/')
       await expect(page.locator('[data-track-panel]')).toBeVisible()
@@ -303,8 +299,7 @@ test.describe('Tasks page layout — phone', () => {
   }) => {
     const ids: number[] = []
     try {
-      for (const q of QUOTAS)
-        ids.push(await createQuota(page, { ...q, title: uniqueTitle(q.title), create_label: true }))
+      for (const q of QUOTAS) ids.push(await createQuota(page, { ...q, create_label: true }))
       // Pin the filters open as a desktop user would, to prove the phone
       // ignores the stored pin rather than merely inheriting a shut default.
       await withPreferences(page, { filters_expanded: true }, async () => {
@@ -382,8 +377,7 @@ test.describe('Tasks page layout — phone', () => {
   }) => {
     const ids: number[] = []
     try {
-      for (const q of QUOTAS)
-        ids.push(await createQuota(page, { ...q, title: uniqueTitle(q.title), create_label: true }))
+      for (const q of QUOTAS) ids.push(await createQuota(page, { ...q, create_label: true }))
       await page.goto('/')
       await expect(page.locator('[data-track-panel]')).toBeVisible()
 
@@ -412,8 +406,7 @@ test.describe('Tasks page layout — phone', () => {
   test('has no chips/rows switch on a phone', async ({ authenticatedPage: page }) => {
     const ids: number[] = []
     try {
-      for (const q of QUOTAS)
-        ids.push(await createQuota(page, { ...q, title: uniqueTitle(q.title), create_label: true }))
+      for (const q of QUOTAS) ids.push(await createQuota(page, { ...q, create_label: true }))
       await page.goto('/')
       await expect(page.locator('#track-card')).toBeVisible()
       await expect(page.locator(`[data-track-chip="${ids[0]}"]`)).toHaveCount(1)
@@ -427,11 +420,10 @@ test.describe('Tasks page layout — phone', () => {
   })
 
   test('a met group reads "all met" instead of a count', async ({ authenticatedPage: page }) => {
-    const tLayoutProbeMet = uniqueTitle('Layout probe met')
     const ids: number[] = []
     try {
       const id = await createQuota(page, {
-        title: tLayoutProbeMet,
+        title: 'Layout probe met',
         progress_target: 1,
         is_tracked: true,
         rrule: 'FREQ=MONTHLY',
