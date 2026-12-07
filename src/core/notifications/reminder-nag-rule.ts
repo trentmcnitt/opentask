@@ -22,7 +22,7 @@
  *
  * When a delivered named-push banner goes stale after an edit (priority
  * lowered, converted to a task, moved to Anytime or off today), the task
- * mutations dismiss it: `namedPushEndCheck` in reminder-nags.ts.
+ * mutations dismiss it: `namedPushEndCheck` in named-push-state.ts.
  */
 
 /**

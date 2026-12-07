@@ -78,32 +78,31 @@ import { HIGH_PRIORITY_THRESHOLD, URGENT_PRIORITY } from '@/lib/priority'
 import {
   dayStateFor,
   promptCountText,
-  promptDate,
   promptEnabled,
   promptKey,
   promptPlacements,
   promptSpokenCount,
-  promptWaiting,
-  type QuotaPrompt,
 } from '@/lib/quota-prompts'
 import { isTracked, quotaLabelOf } from '@/lib/track'
 import { listTimeSlots } from '@/core/time-slots'
-import { getQuotaPromptsBySlot, quotaPromptsEnabledGlobally } from '@/core/tasks/quota-prompts'
+import { quotaPromptsEnabledGlobally } from '@/core/tasks/quota-prompts'
 import { parseJsonColumn } from '@/core/tasks/read'
-import { dayBoundaryForUser } from '@/core/tasks/rollover-time'
 import { APP_URL, quotaPushLabel } from '@/core/notifications/format'
-import { dismissPromptNotifications } from '@/core/notifications/dismiss'
 import { promptCollapseId, sendApnsPromptNag } from '@/core/notifications/apns'
 import { sendPushNotification } from '@/core/notifications/web-push'
 import { mergeSettled, type DeliveryResult } from '@/core/notifications/delivery-result'
 import { notifiableUsers } from '@/core/notifications/notifiable-users'
 import { nagIntervalMinutes, userNagTiers, type NagTiers } from '@/core/notifications/nag-ladder'
 import { claimNagSend, dueAfter } from '@/core/notifications/nag-sends'
+import { NAMED_REMINDER_MIN_PRIORITY } from '@/core/notifications/reminder-nag-rule'
+import { CONSIDERED_ACTION } from '@/core/notifications/reminder-nags'
 import {
-  NAMED_REMINDER_MIN_PRIORITY,
-  promptGetsNamedPush,
-} from '@/core/notifications/reminder-nag-rule'
-import { CONSIDERED_ACTION, openedPeriods } from '@/core/notifications/reminder-nags'
+  PROMPT_NAG_KEY_PREFIX,
+  movedFloor,
+  openedPeriods,
+  stampsFor,
+  standingNamedPrompts,
+} from '@/core/notifications/named-push-state'
 import {
   type Channels,
   type Delivery,
@@ -113,9 +112,6 @@ import {
 } from '@/core/notifications/tick'
 import type { QuotaDayState, QuotaPromptConfig } from '@/types'
 import { sendOnChannels } from '@/core/notifications/channels'
-
-/** The `nag_sends` key prefix: `prompt-<prompt_key>`. */
-export const PROMPT_NAG_KEY_PREFIX = 'prompt-'
 
 export function promptNagKey(key: string): string {
   return `${PROMPT_NAG_KEY_PREFIX}${key}`
@@ -218,23 +214,6 @@ function promptSettings(userId: number): { enabled: boolean; defaultSlotId: numb
   }
 }
 
-/** Today's `prompt-…` stamps for a user, by prompt key. */
-function stampsFor(userId: number, date: string): Map<string, string> {
-  const rows = getDb()
-    .prepare(
-      `SELECT key, last_sent_at FROM nag_sends
-       WHERE user_id = ? AND key LIKE '${PROMPT_NAG_KEY_PREFIX}q:%' AND key LIKE '%:' || ?`,
-    )
-    .all(userId, date) as { key: string; last_sent_at: string }[]
-  return new Map(rows.map((r) => [r.key.slice(PROMPT_NAG_KEY_PREFIX.length), r.last_sent_at]))
-}
-
-/**
- * THE CHEAP GATE: could any of these quotas' prompts be due at `now`? From
- * the rows alone — the placement rule (`promptPlacements`), today's
- * considered keys, the stamps — never the count, so a superset of the real
- * test in `pendingPromptNags`.
- */
 /** A standing prompt's pacing floor: its move's time, if it moved today into its open period. */
 function promptFloor(
   opened: Date | undefined,
@@ -247,14 +226,12 @@ function promptFloor(
   return movedFloor(opened, day.moved_at?.[key])
 }
 
-/** The pacing floor of a prompt moved at `movedAt` into a period opened at `opened` (RULE RM-MOVE-NAG, reminder-nags.ts). */
-function movedFloor(opened: Date, movedAt: string | undefined): Date | undefined {
-  if (!movedAt) return undefined
-  const at = new Date(movedAt)
-  if (Number.isNaN(at.getTime())) return undefined
-  return at > opened ? at : opened
-}
-
+/**
+ * THE CHEAP GATE: could any of these quotas' prompts be due at `now`? From
+ * the rows alone — the placement rule (`promptPlacements`), today's
+ * considered keys, the stamps — never the count, so a superset of the real
+ * test in `pendingPromptNags`.
+ */
 function mayBeDue(
   candidates: NamedPromptCandidate[],
   ctx: {
@@ -293,36 +270,6 @@ function mayBeDue(
     }
   }
   return false
-}
-
-/**
- * A user's waiting prompts that are pushed by name, in opened real periods.
- *
- * One per quota per period: a daily quota's numbers are separate rows since
- * 2026-11-04, and two of them in one period (the last period's clamp, or a
- * move) would otherwise push the same name twice. The lowest number waiting
- * there speaks for them; its Did it ticks that row, and the next one's push
- * follows on its own schedule.
- */
-function standingNamedPrompts(
-  userId: number,
-  timezone: string,
-  now: Date,
-  opened: Map<number, Date>,
-): QuotaPrompt[] {
-  const out: QuotaPrompt[] = []
-  for (const [slotId, prompts] of getQuotaPromptsBySlot(userId, timezone, now)) {
-    // Anytime (no slot) never opens; a period still ahead has not opened.
-    if (slotId === null || !opened.has(slotId)) continue
-    const first = new Map<number, QuotaPrompt>()
-    for (const p of prompts) {
-      if (!promptWaiting(p) || !promptGetsNamedPush(p)) continue
-      const seen = first.get(p.task_id)
-      if (!seen || (p.number ?? 0) < (seen.number ?? 0)) first.set(p.task_id, p)
-    }
-    out.push(...first.values())
-  }
-  return out
 }
 
 /**
@@ -476,95 +423,6 @@ export const PROMPT_NAG_SOURCE: TickSource = {
   name: 'Prompt push checker',
   minuteKey: 'tick-prompt-nags',
   plan: planPromptNagSends,
-}
-
-/** Fields whose change can take a quota's prompt out of its named push. */
-const PROMPT_PUSH_FIELDS = new Set([
-  'priority',
-  'is_tracked',
-  'progress_target',
-  'progress_current',
-  'rrule',
-  'quota_prompt_config',
-  'quota_day_state',
-  'done',
-  'archived_at',
-  'is_reminder',
-])
-
-/**
- * For a mutation ABOUT to be applied: a check to run after it, answering the
- * prompt keys whose named push it ended — a prompt pushed today (a `prompt-…`
- * stamp of today) that stood before (waiting, Medium+, in an opened period)
- * and no longer does — so their delivered banners are stale. `quotaIds`
- * limits it to those quotas; `'all'` is every quota of the user (a
- * user-level change: the prompt switch, the default period, a period
- * deleted or retimed, the day start). Reads nothing more than one stamp
- * query unless a prompt in scope was pushed today.
- */
-export function promptPushEndCheck(
-  userId: number,
-  quotaIds: readonly number[] | 'all',
-): () => string[] {
-  const none = () => []
-  if (quotaIds !== 'all' && quotaIds.length === 0) return none
-  const user = getDb().prepare('SELECT timezone FROM users WHERE id = ?').get(userId) as
-    | { timezone: string }
-    | undefined
-  if (!user) return none
-  const now = new Date()
-  const date = promptDate(user.timezone, dayBoundaryForUser(userId), now)
-  const ids = quotaIds === 'all' ? null : new Set(quotaIds)
-  const sent = [...stampsFor(userId, date).keys()].filter(
-    (key) => ids === null || ids.has(promptTaskId(key)),
-  )
-  if (sent.length === 0) return none
-  const standing = (at: Date) => standingPromptKeys(userId, user.timezone, at)
-  const before = standing(now)
-  const stood = sent.filter((key) => before.has(key))
-  if (stood.length === 0) return none
-  return () => {
-    const after = standing(new Date())
-    return stood.filter((key) => !after.has(key))
-  }
-}
-
-/**
- * The prompt keys whose named push STANDS at `now`: waiting, Medium+, in a
- * period that has opened, the lowest number of its quota there. Shared with
- * the banner reconcile (stale.ts): a delivered prompt banner whose key is not
- * in here is stale — another day's key never is.
- */
-export function standingPromptKeys(userId: number, timezone: string, now: Date): Set<string> {
-  const { opened } = openedPeriods(userId, timezone, now)
-  return new Set(standingNamedPrompts(userId, timezone, now, opened).map((p) => p.prompt_key))
-}
-
-/**
- * After the mutation commits: dismiss the prompts `ended` names (a
- * `promptPushEndCheck` result) — nothing at all when it names none, so a
- * mutation that ended no named prompt push sends no dismiss push.
- */
-export function dismissEndedPromptPushes(userId: number, ended: () => string[]): void {
-  const keys = ended()
-  if (keys.length > 0) dismissPromptNotifications(userId, keys)
-}
-
-/** The quota id in a prompt key (`q:<taskId>:<k>:<date>`). */
-export function promptTaskId(key: string): number {
-  return Number(key.split(':')[1])
-}
-
-/**
- * `promptPushEndCheck` for an edit of one task (updateTask, bulkEdit): only a
- * quota, and only an edit that touches a field that can end a prompt's push.
- */
-export function promptPushEndCheckForEdit(
-  task: { id: number; user_id: number; is_tracked: boolean; progress_target: number },
-  fieldsChanged: readonly string[],
-): () => string[] {
-  if (!isTracked(task) || !fieldsChanged.some((f) => PROMPT_PUSH_FIELDS.has(f))) return () => []
-  return promptPushEndCheck(task.user_id, [task.id])
 }
 
 /**

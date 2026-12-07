@@ -43,7 +43,7 @@ import {
 import { validateBearerToken } from '@/core/auth/bearer'
 import { getAuthUser } from '@/core/auth'
 import { isCrossSiteCookieRequest } from '@/core/auth/same-origin'
-import { reminderWaitingOn } from '@/core/notifications/reminder-nags'
+import { reminderWaitingOn } from '@/core/notifications/named-push-state'
 import { markDone, snoozeTask, deleteTask } from '@/core/tasks'
 import { dayBoundaryForUser } from '@/core/tasks/rollover-time'
 import { log } from '@/lib/logger'

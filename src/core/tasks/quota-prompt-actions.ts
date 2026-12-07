@@ -46,7 +46,7 @@ import { createQuotaSnapshot, logAction } from '@/core/undo'
 import { ValidationError } from '@/core/errors'
 import { dispatchWebhookEvent } from '@/core/webhooks/dispatch'
 import { emitSyncEvent } from '@/lib/sync-events'
-import { dismissEndedPromptPushes, promptPushEndCheck } from '@/core/notifications/prompt-nags'
+import { dismissEndedPromptPushes, promptPushEndCheck } from '@/core/notifications/named-push-state'
 import { ownerTimezone } from './progress'
 import { formatTaskResponse } from '@/lib/format-task'
 import {

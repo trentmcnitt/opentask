@@ -30,12 +30,12 @@ import { logActivityBatch } from '@/core/activity'
 import { emitSyncEvent } from '@/lib/sync-events'
 import { dispatchWebhookEvent } from '@/core/webhooks/dispatch'
 import { dismissNotificationsForTasks } from '@/core/notifications/dismiss'
-import { namedPushEndCheck } from '@/core/notifications/reminder-nags'
 import {
   dismissEndedPromptPushes,
+  namedPushEndCheck,
   promptPushEndCheck,
   promptPushEndCheckForEdit,
-} from '@/core/notifications/prompt-nags'
+} from '@/core/notifications/named-push-state'
 import { formatTaskResponse } from '@/lib/format-task'
 import type { ActivityEntry } from '@/core/activity'
 import { incrementDailyStat } from '@/core/stats'

@@ -13,11 +13,11 @@ import { logActivity } from '@/core/activity'
 import { emitSyncEvent } from '@/lib/sync-events'
 import { dispatchWebhookEvent } from '@/core/webhooks/dispatch'
 import { dismissNotificationsForTasks } from '@/core/notifications/dismiss'
-import { namedPushEndCheck } from '@/core/notifications/reminder-nags'
 import {
   dismissEndedPromptPushes,
+  namedPushEndCheck,
   promptPushEndCheckForEdit,
-} from '@/core/notifications/prompt-nags'
+} from '@/core/notifications/named-push-state'
 import { formatTaskResponse } from '@/lib/format-task'
 import { incrementDailyStat } from '@/core/stats'
 import { dayBoundaryForUser } from './rollover-time'
@@ -210,7 +210,7 @@ export function updateTask(options: UpdateTaskOptions): UpdateTaskResult {
   // task's delivered notification stale: dismiss it everywhere and resync the
   // badge. So does an edit that ends a reminder's named push (priority below
   // Medium, converted to a task, moved to Anytime or off today:
-  // `namedPushStands`, reminder-nags.ts). Any other field leaves the
+  // `namedPushStands`, named-push-state.ts). Any other field leaves the
   // notification as true as it was. A quota's named prompt pushes the edit
   // ended go by prompt key (`promptPushEndCheckForEdit`): only those banners.
   if (

@@ -53,7 +53,7 @@ import { promptDate, withLogged } from '@/lib/quota-prompts'
 import { isTracked } from '@/lib/track'
 import type { Task } from '@/types'
 import { emitSyncEvent } from '@/lib/sync-events'
-import { dismissEndedPromptPushes, promptPushEndCheck } from '@/core/notifications/prompt-nags'
+import { dismissEndedPromptPushes, promptPushEndCheck } from '@/core/notifications/named-push-state'
 import { DEFAULT_PROGRESS_SOURCE, type ClientProgressSource } from '@/lib/progress-source'
 
 export interface IncrementProgressOptions {
