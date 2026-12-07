@@ -679,7 +679,6 @@ describe('TM-G01: every SQL writer of occurrence_at / deadline_at / lead_from de
    */
   const EXEMPT: Record<string, string> = {
     // Migrations and backfills: the shape before the column, by construction.
-    'src/core/db/index.ts': 'migrations',
     'src/core/db/migrate-deadline-targets.ts': 'migrations',
     // That migration's step 1 (the occurrence seed), moved out so the raw-SQL
     // seeds share it (2026-10-26): the same UPDATE, not a new writer.

@@ -95,7 +95,7 @@ async function inOwnProject(
 
 /**
  * The snooze menu once its time slots are in. "Early morning" is one of the
- * default slots every user is given (`backfillTimeSlots`, src/core/db/index.ts),
+ * default slots every user is given (`backfillTimeSlots`, src/core/db/data-steps.ts),
  * so an item naming it means the list has reached its final shape. `.first()`:
  * before that period starts it is named TWICE, on purpose — the "Next period ·
  * Early morning …" row and its own period button (every period is listed, the
