@@ -125,14 +125,15 @@ describe('Bulk operations integration', () => {
       body: { ids: [1, 5, 99999] },
     })
 
-    // Should fail (task 99999 doesn't exist or isn't accessible)
-    if (bulkRes.status !== 200) {
-      // If the API rejects the batch, verify nothing changed
-      const after1 = (await (await apiFetch('/api/tasks/1')).json()).data
-      const after5 = (await (await apiFetch('/api/tasks/5')).json()).data
-      expect(after1.done).toBe(before1.done)
-      expect(after5.done).toBe(before5.done)
-    }
+    // The batch is refused whole (task 99999 doesn't exist): a 400, and
+    // neither real task was completed.
+    expect(bulkRes.status).toBe(400)
+    const after1 = (await (await apiFetch('/api/tasks/1')).json()).data
+    const after5 = (await (await apiFetch('/api/tasks/5')).json()).data
+    expect(after1.done).toBe(false)
+    expect(after5.done).toBe(false)
+    expect(after1.done).toBe(before1.done)
+    expect(after5.done).toBe(before5.done)
   })
 
   test('POST bulk/done then POST undo restores all tasks', async () => {

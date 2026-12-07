@@ -1,4 +1,5 @@
 import { describe, test, expect, beforeAll } from 'vitest'
+import { parse } from 'yaml'
 import { apiAnon, resetTestData } from './helpers'
 
 describe('OpenAPI spec', () => {
@@ -33,10 +34,19 @@ describe('OpenAPI spec', () => {
   test('YAML parses without errors', async () => {
     const res = await apiAnon('/api/openapi')
     const text = await res.text()
-    // Basic YAML structure validation: should start with openapi key and have paths section
-    expect(text).toMatch(/^openapi:\s/)
-    expect(text).toContain('paths:')
-    expect(text).toContain('components:')
+    // A real parse: a syntax error anywhere in the spec throws here.
+    const spec = parse(text) as {
+      openapi: string
+      info: { title: string }
+      paths: Record<string, unknown>
+      components: Record<string, unknown>
+    }
+    expect(spec.openapi).toBe('3.1.0')
+    expect(spec.info.title).toContain('OpenTask API')
+    expect(Object.keys(spec.paths)).toEqual(
+      expect.arrayContaining(['/api/tasks', '/api/projects', '/api/undo', '/api/redo']),
+    )
+    expect(Object.keys(spec.components)).toContain('schemas')
   })
 
   test('does not require auth', async () => {

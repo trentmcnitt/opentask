@@ -44,19 +44,16 @@ describe('Export API integration', () => {
       expect(body.data).toHaveProperty('exported_at')
     })
 
-    test('user isolation — User B does not see User A data', async () => {
+    test('user isolation — each export holds exactly its own user’s tasks', async () => {
       const resA = await apiFetch('/api/export?format=json')
-      const dataA = await resA.json()
-      const taskTitlesA = dataA.data.tasks.map((t: { title: string }) => t.title)
+      const idsA = (await resA.json()).data.tasks.map((t: { id: number }) => t.id)
 
       const resB = await apiFetchB('/api/export?format=json')
-      const dataB = await resB.json()
-      const taskTitlesB = dataB.data.tasks.map((t: { title: string }) => t.title)
+      const idsB = (await resB.json()).data.tasks.map((t: { id: number }) => t.id)
 
-      // User A's seeded tasks should not appear in User B's export
-      expect(taskTitlesB).not.toContain('Buy groceries')
-      // User B's seeded task should not appear in User A's export
-      expect(taskTitlesA).not.toContain('User B task')
+      // The seed (scripts/seed-test.ts): A owns tasks 1, 2 and 4–8; B owns 3.
+      expect([...idsA].sort((a: number, b: number) => a - b)).toEqual([1, 2, 4, 5, 6, 7, 8])
+      expect(idsB).toEqual([3])
     })
   })
 

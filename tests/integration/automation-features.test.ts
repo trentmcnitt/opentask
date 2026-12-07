@@ -361,8 +361,11 @@ describe('undo reverts new fields', () => {
   })
 })
 
-describe('structured creation bypasses enrichment', () => {
-  test('task with all fields set does not get ai-to-process label', async () => {
+// No assertion here on the `ai-to-process` label: this server runs without
+// OPENTASK_AI_ENABLED, so it could never appear and the check passed whatever
+// enrichment did. The behavioral suite covers the label.
+describe('structured creation keeps its fields', () => {
+  test('a task created with every field set keeps them as given', async () => {
     const res = await apiFetch('/api/tasks', {
       method: 'POST',
       body: {
@@ -377,7 +380,6 @@ describe('structured creation bypasses enrichment', () => {
     expect(res.status).toBe(201)
     const { data } = await res.json()
 
-    expect(data.labels).not.toContain('ai-to-process')
     expect(data.original_title).toBe('Fully structured task')
     expect(data.auto_snooze_minutes).toBe(60)
     expect(data.priority).toBe(3)

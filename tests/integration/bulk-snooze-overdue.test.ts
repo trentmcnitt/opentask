@@ -45,11 +45,17 @@ describe('Bulk snooze-overdue integration', () => {
   })
 
   test('POST with empty body uses user defaults', async () => {
+    // One overdue task, so the default target has something to move.
+    await makeOverdue()
     const res = await apiFetch('/api/tasks/bulk/snooze-overdue', {
       method: 'POST',
       body: {},
     })
     expect(res.status).toBe(200)
+    const data = (await res.json()).data
+    expect(data.tasks_affected).toBe(1)
+    const task = (await (await apiFetch('/api/tasks/1')).json()).data
+    expect(Date.parse(task.due_at)).toBe(Date.parse(data.until))
   })
 
   test('POST requires positive delta_minutes', async () => {
@@ -85,49 +91,6 @@ describe('Bulk snooze-overdue integration', () => {
     expect(data.skipped_reminders).toBe(0)
     expect(data.message).toBe('No deferrable tasks')
     expect(typeof data.until).toBe('string')
-  })
-
-  test('POST returns correct response shape', async () => {
-    const res = await apiFetch('/api/tasks/bulk/snooze-overdue', {
-      method: 'POST',
-      body: { delta_minutes: 60 },
-    })
-    expect(res.status).toBe(200)
-    const data = (await res.json()).data
-
-    // Should have the standard bulk snooze response fields
-    expect(typeof data.tasks_affected).toBe('number')
-    expect(typeof data.tasks_skipped).toBe('number')
-    expect(typeof data.skipped_urgent).toBe('number')
-  })
-
-  test('POST snoozes overdue tasks and creates undo entry', async () => {
-    // Make a task overdue by setting due_at to the past
-    const pastTime = new Date(Date.now() - 60 * 60 * 1000).toISOString()
-    await apiFetch('/api/tasks/1', {
-      method: 'PATCH',
-      body: { due_at: pastTime, priority: 0 },
-    })
-
-    // Snooze overdue
-    const res = await apiFetch('/api/tasks/bulk/snooze-overdue', {
-      method: 'POST',
-      body: { delta_minutes: 60 },
-    })
-    expect(res.status).toBe(200)
-    const data = (await res.json()).data
-    expect(data.tasks_affected).toBeGreaterThanOrEqual(1)
-    expect(data.message).toMatch(/^Deferred \d+ /)
-    expect(new Date(data.until).getTime()).toBeGreaterThan(Date.now())
-
-    // Verify the task got snoozed (due_at should now be in the future)
-    const taskRes = await apiFetch('/api/tasks/1')
-    const task = (await taskRes.json()).data
-    expect(new Date(task.due_at).getTime()).toBeGreaterThan(Date.now() - 5000)
-
-    // Verify undo works
-    const undoRes = await apiFetch('/api/undo', { method: 'POST' })
-    expect(undoRes.status).toBe(200)
   })
 
   test('POST with a slot snoozes to that slot’s next start, in the user’s timezone', async () => {
@@ -203,6 +166,59 @@ describe('Bulk snooze-overdue integration', () => {
       body: { slot: '07:00', until: new Date(Date.now() + 3600_000).toISOString() },
     })
     expect(both.status).toBe(400)
+  })
+})
+
+/** What one sweep moves, to where, and its undo: one overdue Low task (task 1). */
+describe('Bulk snooze-overdue: the move and its undo', () => {
+  beforeEach(async () => {
+    await resetTestData()
+  })
+
+  test('POST returns correct response shape', async () => {
+    await makeOverdue()
+    const res = await apiFetch('/api/tasks/bulk/snooze-overdue', {
+      method: 'POST',
+      body: { delta_minutes: 60 },
+    })
+    expect(res.status).toBe(200)
+    const data = (await res.json()).data
+
+    // The standard bulk snooze response fields, for one overdue Low task.
+    expect(data.tasks_affected).toBe(1)
+    expect(data.tasks_skipped).toBe(0)
+    expect(data.skipped_urgent).toBe(0)
+  })
+
+  test('POST snoozes overdue tasks and creates undo entry', async () => {
+    // Make a task overdue by setting due_at to the past
+    const pastTime = new Date(Date.now() - 60 * 60 * 1000).toISOString()
+    await apiFetch('/api/tasks/1', {
+      method: 'PATCH',
+      body: { due_at: pastTime, priority: 0 },
+    })
+
+    // Snooze overdue
+    const res = await apiFetch('/api/tasks/bulk/snooze-overdue', {
+      method: 'POST',
+      body: { delta_minutes: 60 },
+    })
+    expect(res.status).toBe(200)
+    const data = (await res.json()).data
+    expect(data.tasks_affected).toBe(1)
+    expect(data.message).toMatch(/^Deferred 1 /)
+    expect(new Date(data.until).getTime()).toBeGreaterThan(Date.now())
+
+    // The task moved to exactly the sweep's target.
+    const taskRes = await apiFetch('/api/tasks/1')
+    const task = (await taskRes.json()).data
+    expect(Date.parse(task.due_at)).toBe(Date.parse(data.until))
+
+    // Undo puts it back where it was.
+    const undoRes = await apiFetch('/api/undo', { method: 'POST' })
+    expect(undoRes.status).toBe(200)
+    const undone = (await (await apiFetch('/api/tasks/1')).json()).data
+    expect(Date.parse(undone.due_at)).toBe(Date.parse(pastTime))
   })
 })
 

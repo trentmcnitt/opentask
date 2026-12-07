@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeEach } from 'vitest'
-import { apiFetch, resetTestData } from './helpers'
+import { apiFetch, apiFetchB, resetTestData } from './helpers'
 import { DateTime } from 'luxon'
 
 describe('Completions and trash integration', () => {
@@ -76,6 +76,8 @@ describe('Completions and trash integration', () => {
   test('DELETE task then GET /trash; DELETE /trash empties it', async () => {
     // Delete a task
     await apiFetch('/api/tasks/7', { method: 'DELETE' })
+    // User B trashes their own task: A's Empty Trash must not touch it.
+    expect((await apiFetchB('/api/tasks/3', { method: 'DELETE' })).status).toBe(200)
 
     // Verify in trash
     const trashRes = await apiFetch('/api/trash')
@@ -88,10 +90,21 @@ describe('Completions and trash integration', () => {
     // Empty trash
     const emptyRes = await apiFetch('/api/trash', { method: 'DELETE' })
     expect(emptyRes.status).toBe(200)
+    expect((await emptyRes.json()).data).toEqual({ deleted_count: 1 })
 
     // Verify empty
     const afterRes = await apiFetch('/api/trash')
     const afterData = (await afterRes.json()).data
     expect(afterData.tasks.length).toBe(0)
+
+    // Gone for good, not put back: the list's emptiness alone would also
+    // pass if Empty Trash restored the task.
+    expect((await apiFetch('/api/tasks/7')).status).toBe(404)
+    const active = (await (await apiFetch('/api/tasks?limit=500')).json()).data.tasks
+    expect(active.map((t: { id: number }) => t.id)).not.toContain(7)
+
+    // User B's trash is untouched.
+    const trashB = (await (await apiFetchB('/api/trash')).json()).data
+    expect(trashB.tasks.map((t: { id: number }) => t.id)).toEqual([3])
   })
 })
