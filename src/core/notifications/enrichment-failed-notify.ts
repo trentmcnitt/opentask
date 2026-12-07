@@ -65,9 +65,11 @@ import { getTaskById } from '@/core/tasks'
 import { log } from '@/lib/logger'
 import { isTracked } from '@/lib/track'
 import { enrichedTaskUrl } from '@/core/notifications/enrichment-notify'
-import { sendPushNotification, isWebPushConfigured } from '@/core/notifications/web-push'
-import { sendApnsEnrichmentFailedNotification, isApnsConfigured } from '@/core/notifications/apns'
+import { sendPushNotification } from '@/core/notifications/web-push'
+import { sendApnsEnrichmentFailedNotification } from '@/core/notifications/apns'
 import type { Task } from '@/types'
+import { configuredChannels, sendOnChannels } from '@/core/notifications/channels'
+import { isNotifiableUser } from '@/core/notifications/notifiable-users'
 
 /** Longest body, in characters (code points); see the header for why. */
 export const FAILED_BODY_MAX_CHARS = 200
@@ -138,7 +140,7 @@ export function claimFailureNotification(params: {
   user: NotifyUserRow | undefined
 }): boolean {
   const { task, userId, user } = params
-  if (!user || user.is_demo || !user.notifications_enabled) return false
+  if (!isNotifiableUser(user)) return false
   if (!task || task.user_id !== userId) return false
   if (task.deleted_at || task.done) return false
   if (!task.labels.includes('ai-failed')) return false
@@ -154,9 +156,8 @@ export function claimFailureNotification(params: {
  * sends. See the header for the full rules.
  */
 export async function notifyEnrichmentFailed(taskId: number, userId: number): Promise<void> {
-  const webPush = isWebPushConfigured()
-  const apns = isApnsConfigured()
-  if (!webPush && !apns) return
+  const channels = configuredChannels()
+  if (!channels) return
 
   const user = getDb()
     .prepare('SELECT is_demo, notifications_enabled FROM users WHERE id = ?')
@@ -168,22 +169,23 @@ export async function notifyEnrichmentFailed(taskId: number, userId: number): Pr
 
   log.info('notifications', `Enrichment failed: notifying user ${userId} about task ${taskId}`)
 
-  const sends: Promise<unknown>[] = []
-  if (webPush) {
-    sends.push(
-      sendPushNotification(
-        userId,
-        {
-          title,
-          body,
-          data: { url: enrichedTaskUrl(taskId), taskId },
-          tag: enrichmentFailedCollapseId(taskId),
-          silent: true,
-        },
-        { urgency: 'normal' },
-      ),
-    )
-  }
-  if (apns) sends.push(sendApnsEnrichmentFailedNotification(userId, { title, body, taskId }))
-  await Promise.allSettled(sends)
+  await sendOnChannels<unknown>(
+    channels,
+    {
+      webPush: () =>
+        sendPushNotification(
+          userId,
+          {
+            title,
+            body,
+            data: { url: enrichedTaskUrl(taskId), taskId },
+            tag: enrichmentFailedCollapseId(taskId),
+            silent: true,
+          },
+          { urgency: 'normal' },
+        ),
+      apns: () => sendApnsEnrichmentFailedNotification(userId, { title, body, taskId }),
+    },
+    'Enrichment failed push error:',
+  )
 }

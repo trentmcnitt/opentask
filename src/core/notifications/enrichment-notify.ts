@@ -84,9 +84,11 @@ import { assignSlot, type TimeSlot } from '@/lib/time-slot-assign'
 import { isTracked } from '@/lib/track'
 import { quotaCadenceWords, quotaPromptWords } from '@/core/ai/quota-enrichment'
 import { APP_URL } from '@/core/notifications/format'
-import { sendPushNotification, isWebPushConfigured } from '@/core/notifications/web-push'
-import { sendApnsEnrichedNotification, isApnsConfigured } from '@/core/notifications/apns'
+import { sendPushNotification } from '@/core/notifications/web-push'
+import { sendApnsEnrichedNotification } from '@/core/notifications/apns'
 import type { Task } from '@/types'
+import { configuredChannels, sendOnChannels } from '@/core/notifications/channels'
+import { isNotifiableUser } from '@/core/notifications/notifiable-users'
 
 const globalForEnrichmentNotify = globalThis as typeof globalThis & {
   /** taskId → epoch ms it was claimed for a notification. */
@@ -207,9 +209,8 @@ function claimNotification(task: Task | null, userId: number, now: number): task
  * the Just added window sends. See the header for the full rules.
  */
 export async function notifyEnrichmentFinished(taskId: number, userId: number): Promise<void> {
-  const webPush = isWebPushConfigured()
-  const apns = isApnsConfigured()
-  if (!webPush && !apns) return
+  const channels = configuredChannels()
+  if (!channels) return
 
   const db = getDb()
   const user = db
@@ -218,7 +219,7 @@ export async function notifyEnrichmentFinished(taskId: number, userId: number): 
        FROM users WHERE id = ?`,
     )
     .get(userId) as NotifyUserRow | undefined
-  if (!user || user.is_demo || !user.notifications_enabled) return
+  if (!isNotifiableUser(user)) return
   if (!user.enrichment_notifications_enabled) return
 
   const task = getTaskById(taskId)
@@ -238,31 +239,29 @@ export async function notifyEnrichmentFinished(taskId: number, userId: number): 
 
   log.info('notifications', `Enrichment finished: notifying user ${userId} about task ${taskId}`)
 
-  const sends: Promise<unknown>[] = []
-  if (webPush) {
-    sends.push(
-      sendPushNotification(
-        userId,
-        {
+  await sendOnChannels<unknown>(
+    channels,
+    {
+      webPush: () =>
+        sendPushNotification(
+          userId,
+          {
+            title,
+            body,
+            data: { url: enrichedTaskUrl(taskId), taskId },
+            tag: enrichedCollapseId(taskId),
+            silent: true,
+          },
+          { urgency: 'normal' },
+        ),
+      apns: () =>
+        sendApnsEnrichedNotification(userId, {
           title,
           body,
-          data: { url: enrichedTaskUrl(taskId), taskId },
-          tag: enrichedCollapseId(taskId),
-          silent: true,
-        },
-        { urgency: 'normal' },
-      ),
-    )
-  }
-  if (apns) {
-    sends.push(
-      sendApnsEnrichedNotification(userId, {
-        title,
-        body,
-        taskId,
-        ...(quota ? { quota: true as const } : {}),
-      }),
-    )
-  }
-  await Promise.allSettled(sends)
+          taskId,
+          ...(quota ? { quota: true as const } : {}),
+        }),
+    },
+    'Enrichment finished push error:',
+  )
 }

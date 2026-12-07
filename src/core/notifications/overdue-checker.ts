@@ -70,6 +70,7 @@ import {
   type TickSend,
   type TickSource,
 } from '@/core/notifications/tick'
+import { sendOnChannels } from '@/core/notifications/channels'
 
 /** Consolidation caps per bucket */
 const REGULAR_CAP = 4 // P0-P2
@@ -321,14 +322,18 @@ function bucketSends(
     items: 1,
     // Urgent overdue is critical, lead or not (Trent, 2026-10-26).
     alwaysAlerts: task.priority >= URGENT_PRIORITY,
-    deliver: async (delivery) => {
-      const sends: Promise<DeliveryResult>[] = []
-      if (channels.webPush) sends.push(sendIndividualWebPush(task, delivery))
-      if (channels.apns) {
-        sends.push(sendIndividualApns(task, counts.overdueCount, counts.badgeCount, delivery, now))
-      }
-      return mergeSettled(await Promise.allSettled(sends))
-    },
+    deliver: async (delivery) =>
+      mergeSettled(
+        await sendOnChannels<DeliveryResult>(
+          channels,
+          {
+            webPush: () => sendIndividualWebPush(task, delivery),
+            apns: () =>
+              sendIndividualApns(task, counts.overdueCount, counts.badgeCount, delivery, now),
+          },
+          'Overdue push error:',
+        ),
+      ),
   }))
 
   if (bucket.overflow > 0) {
@@ -337,25 +342,25 @@ function bucketSends(
       // High's summary ranks with High overdue, the regular one with other overdue.
       kind: bucket.summaryKind,
       items: bucket.overflow,
-      deliver: async (delivery) => {
-        const sends: Promise<DeliveryResult>[] = []
-        if (channels.webPush) {
-          sends.push(sendSummaryWebPush(userId, bucket.overflow, bucket.label, delivery))
-        }
-        if (channels.apns) {
-          sends.push(
-            sendApnsSummaryNotification(
-              userId,
-              `${bucket.overflow} more ${bucket.label}`,
-              `Open app to see all ${OVERDUE_LOWER} tasks${delivery.suffix ?? ''}`,
-              bucket.overflow,
-              counts.overdueCount,
-              { passive: delivery.passive },
-            ),
-          )
-        }
-        return mergeSettled(await Promise.allSettled(sends))
-      },
+      deliver: async (delivery) =>
+        mergeSettled(
+          await sendOnChannels<DeliveryResult>(
+            channels,
+            {
+              webPush: () => sendSummaryWebPush(userId, bucket.overflow, bucket.label, delivery),
+              apns: () =>
+                sendApnsSummaryNotification(
+                  userId,
+                  `${bucket.overflow} more ${bucket.label}`,
+                  `Open app to see all ${OVERDUE_LOWER} tasks${delivery.suffix ?? ''}`,
+                  bucket.overflow,
+                  counts.overdueCount,
+                  { passive: delivery.passive },
+                ),
+            },
+            'Overdue summary push error:',
+          ),
+        ),
     })
   }
   return sends

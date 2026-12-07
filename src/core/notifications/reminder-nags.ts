@@ -87,6 +87,7 @@ import {
   type SourcePlan,
   type TickSource,
 } from '@/core/notifications/tick'
+import { sendOnChannels } from '@/core/notifications/channels'
 
 /** The `nag_sends` key prefix: `reminder-<taskId>`. */
 export const REMINDER_NAG_KEY_PREFIX = 'reminder-'
@@ -392,25 +393,23 @@ async function sendReminderNag(
   delivery: Delivery,
 ): Promise<DeliveryResult> {
   const body = reminderNagBody(nag.slotLabel, nag.priority) + (delivery.suffix ?? '')
-  const sends: Promise<DeliveryResult>[] = []
-  if (channels.webPush) sends.push(sendReminderWebPush(nag, body, delivery))
-  if (channels.apns) {
-    sends.push(
-      sendApnsReminderNag(nag.userId, {
-        taskId: nag.taskId,
-        title: nag.title,
-        body,
-        slotLabel: nag.slotLabel,
-        reminderDay: nag.reminderDay,
-        sound: reminderSounds(nag.priority),
-        passive: delivery.passive,
-      }),
-    )
-  }
-  const settled = await Promise.allSettled(sends)
-  for (const r of settled) {
-    if (r.status === 'rejected') log.error('notifications', 'Reminder push error:', r.reason)
-  }
+  const settled = await sendOnChannels<DeliveryResult>(
+    channels,
+    {
+      webPush: () => sendReminderWebPush(nag, body, delivery),
+      apns: () =>
+        sendApnsReminderNag(nag.userId, {
+          taskId: nag.taskId,
+          title: nag.title,
+          body,
+          slotLabel: nag.slotLabel,
+          reminderDay: nag.reminderDay,
+          sound: reminderSounds(nag.priority),
+          passive: delivery.passive,
+        }),
+    },
+    'Reminder push error:',
+  )
   return mergeSettled(settled)
 }
 
