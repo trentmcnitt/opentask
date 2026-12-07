@@ -9,10 +9,10 @@
 
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest'
 import { getDb } from '@/core/db'
-import { createTask, getTaskById, markDone } from '@/core/tasks'
+import { bulkDone, createTask, getTaskById, markDone } from '@/core/tasks'
 import { skipOccurrence } from '@/core/tasks/skip'
 import { incrementProgress } from '@/core/tasks/progress'
-import { executeUndo } from '@/core/undo'
+import { executeRedo, executeUndo } from '@/core/undo'
 import { ValidationError } from '@/core/errors'
 import {
   setupTestDb,
@@ -203,4 +203,44 @@ describe('Skip occurrence', () => {
     expect(after.skip_count).toBe(5)
     expect(after.completion_count).toBe(0)
   })
+
+  /**
+   * SK-011: Done on a skipped one-off (archived, done = 0) is allowed — by id,
+   * or from `?archived=true` — and its undo puts the task back as it was:
+   * skipped, still archived at the skip's time. The done snapshot used to
+   * hard-code `archived_at: null` as the before state, so undo un-archived it
+   * into an open task that had never been open since the skip.
+   */
+  test.each(['markDone', 'bulkDone'] as const)(
+    'SK-011: undo of Done on a skipped one-off (%s) leaves it skipped and archived',
+    (via) => {
+      const u = { userId: TEST_USER_ID, userTimezone: TEST_TIMEZONE }
+      const task = createTask({ ...u, input: { title: 'Return the library book' } })
+      skipOccurrence({ ...u, taskId: task.id })
+      const skipped = getTaskById(task.id)!
+      expect(skipped).toMatchObject({ done: false, skip_count: 1 })
+      expect(skipped.archived_at).not.toBeNull()
+
+      vi.setSystemTime(new Date('2026-01-15T17:00:00Z'))
+      if (via === 'markDone') markDone({ ...u, taskId: task.id })
+      else bulkDone({ ...u, taskIds: [task.id] })
+      const done = getTaskById(task.id)!
+      expect(done).toMatchObject({ done: true, archived_at: '2026-01-15T17:00:00.000Z' })
+
+      executeUndo(TEST_USER_ID)
+      expect(getTaskById(task.id)).toMatchObject({
+        done: false,
+        done_at: null,
+        archived_at: skipped.archived_at,
+        skip_count: 1,
+        completion_count: 0,
+      })
+
+      executeRedo(TEST_USER_ID)
+      expect(getTaskById(task.id)).toMatchObject({
+        done: true,
+        archived_at: '2026-01-15T17:00:00.000Z',
+      })
+    },
+  )
 })
