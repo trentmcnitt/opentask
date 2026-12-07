@@ -86,6 +86,20 @@ async function createReminder(page: Page, body: Record<string, unknown>): Promis
   return json.data.id as number
 }
 
+/**
+ * The open reminders titled `title`. A create that made two would leave the
+ * second on the surface; each test starts with none (`trashOpenReminders`),
+ * so a test that makes one can say "exactly this one" — the sweep would
+ * otherwise hide a duplicate from every later count.
+ */
+async function openRemindersTitled(page: Page, title: string): Promise<number[]> {
+  const res = await page.request.get('/api/tasks?done=false&kind=reminder&limit=1000')
+  expect(res.ok()).toBeTruthy()
+  return ((await res.json()).data.tasks as { id: number; title: string }[])
+    .filter((t) => t.title === title)
+    .map((t) => t.id)
+}
+
 async function deleteTasks(page: Page, ids: number[]): Promise<void> {
   for (const id of ids) {
     await page.request.delete(`/api/tasks/${id}`)
@@ -1475,6 +1489,8 @@ test.describe('Reminder details', () => {
       expect(task.is_reminder).toBe(true)
       const [hour, minute] = chosen.start_time.split(':').map(Number)
       expect(task.rrule).toBe(`FREQ=DAILY;BYHOUR=${hour};BYMINUTE=${minute}`)
+      // One reminder made, not two.
+      expect(await openRemindersTitled(page, 'A thought typed in place')).toEqual([id])
     } finally {
       if (id) await deleteTasks(page, [id])
     }
@@ -1505,6 +1521,8 @@ test.describe('Reminder details', () => {
       id = (await response.json()).data.id as number
       const task = (await (await page.request.get(`/api/tasks/${id}`)).json()).data
       expect(task.rrule).toBeNull()
+      // One reminder made, not two.
+      expect(await openRemindersTitled(page, 'A one-off thought')).toEqual([id])
       await expect(
         page.locator('[data-slot-group]').getByText('Anytime', { exact: true }),
       ).toBeVisible()
