@@ -112,6 +112,7 @@ import { resolveFeatureAIConfig } from './models'
 import { getUserFeatureModes, resolveFeatureTimeout } from './user-context'
 import { DateTime } from 'luxon'
 import { emitSyncEvent, emitEnrichmentCompleteEvent } from '@/lib/sync-events'
+import { dismissNotificationsForTasks } from '@/core/notifications/dismiss'
 import { formatDueTimeParts } from '@/lib/format-date'
 import { formatRRule } from '@/lib/format-rrule'
 import { relativeTargetWords } from '@/lib/editor-target-labels'
@@ -3550,6 +3551,13 @@ function applyEnrichment(
   })
 
   log.info('ai', `Task ${row.id} enriched: ${changes.fieldsChanged.join(', ')}`)
+
+  // This raw UPDATE skips updateTask's dismiss. A target it MOVED (a re-enrichment of a
+  // targeted task) leaves a banner for the old one stale on every device: dismiss it, which
+  // resyncs the badge too (dismiss.ts). A first target (none before) can have no banner.
+  if (task.due_at !== null && changes.fieldsChanged.includes('due_at')) {
+    dismissNotificationsForTasks(user.id, [row.id])
+  }
 
   // Return user-facing fields (filter out anchor internals) for toast description
   return changes.fieldsChanged.filter((f) => !INTERNAL_FIELDS.includes(f))
