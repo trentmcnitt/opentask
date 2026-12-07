@@ -258,4 +258,26 @@ describe('SW-U: undo and redo never write target_auto = 1 with the switch on', (
     })
     expect(task(t.id).lead_from).toBe(LEAD)
   })
+
+  test('SW-U05: switch on — a lead day left NULL by the REDO is derived too (SW-U04, redo side)', () => {
+    // Switch off: "Back to auto" is an entry whose AFTER is the automatic target.
+    const t = pickedOverAuto()
+    updateTask({ ...u, taskId: t.id, input: { due_at: null } })
+    expect(task(t.id).target_auto).toBe(true)
+    // The entry's after predates the deadlines page: no lead day in it.
+    getDb()
+      .prepare(
+        `UPDATE undo_log SET snapshot = json_set(snapshot, '$[0].after_state.lead_from', NULL),
+                fields_changed = json_insert(fields_changed, '$[#]', 'lead_from')
+          WHERE id = (SELECT MAX(id) FROM undo_log)`,
+      )
+      .run()
+    executeUndo(TEST_USER_ID)
+    expect(task(t.id)).toMatchObject({ due_at: at('2026-10-22T15:00'), target_auto: false })
+    queue(true)
+    later()
+    executeRedo(TEST_USER_ID)
+    expect(task(t.id)).toMatchObject({ due_at: null, original_due_at: null, target_auto: false })
+    expect(task(t.id).lead_from).toBe(LEAD)
+  })
 })
