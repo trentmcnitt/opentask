@@ -1,5 +1,12 @@
 import { describe, test, expect, beforeAll } from 'vitest'
-import { apiFetch, apiFetchB, apiAnon, resetTestData } from './helpers'
+import {
+  apiFetch,
+  apiFetchB,
+  apiAnon,
+  resetTestData,
+  sessionCookieFromToken,
+  TOKEN_A,
+} from './helpers'
 
 describe('Auth integration', () => {
   beforeAll(async () => {
@@ -18,16 +25,39 @@ describe('Auth integration', () => {
     expect(res.status).toBe(401)
   })
 
-  test('Invalid Bearer token never falls through to session auth', async () => {
-    // Even if a valid session cookie existed, an invalid Bearer token
-    // must result in 401 — the system must not fall through to cookie auth
+  // "Reject invalid tokens immediately" (AGENTS.md Critical Requirements): an
+  // invalid Bearer is a 401 even when the request ALSO carries a credential
+  // that works on its own. Each case has a control without the Bearer, so the
+  // cookie and the header are shown to be real (a fake one would 401 anyway).
+  const INVALID_BEARER = `Bearer ${'z'.repeat(64)}`
+
+  test('A real session cookie signs in on its own (control)', async () => {
+    const cookie = await sessionCookieFromToken(TOKEN_A)
+    const res = await apiAnon('/api/tasks', { headers: { Cookie: cookie } })
+    expect(res.status).toBe(200)
+  })
+
+  test('Invalid Bearer token never falls through to a real session cookie', async () => {
+    const cookie = await sessionCookieFromToken(TOKEN_A)
     const res = await apiAnon('/api/tasks', {
-      headers: {
-        Authorization: 'Bearer definitely-not-a-valid-token',
-        Cookie: 'next-auth.session-token=some-session-value',
-      },
+      headers: { Authorization: INVALID_BEARER, Cookie: cookie },
     })
     expect(res.status).toBe(401)
+    expect((await res.json()).code).toBe('UNAUTHORIZED')
+  })
+
+  // Proxy header auth is on in the integration server (globalSetup.ts).
+  test('A proxy header signs in on its own (control)', async () => {
+    const res = await apiAnon('/api/tasks', { headers: { 'X-Test-Proxy-User': 'Test User A' } })
+    expect(res.status).toBe(200)
+  })
+
+  test('Invalid Bearer token never falls through to a valid proxy header', async () => {
+    const res = await apiAnon('/api/tasks', {
+      headers: { Authorization: INVALID_BEARER, 'X-Test-Proxy-User': 'Test User A' },
+    })
+    expect(res.status).toBe(401)
+    expect((await res.json()).code).toBe('UNAUTHORIZED')
   })
 
   test('User A only sees own tasks, not User B tasks', async () => {
