@@ -25,7 +25,7 @@ import { logAction, createTaskSnapshot } from '@/core/undo'
 import { logActivity } from '@/core/activity'
 import { emitSyncEvent } from '@/lib/sync-events'
 import { dispatchWebhookEvent } from '@/core/webhooks/dispatch'
-import { dismissNotificationsForTasks } from '@/core/notifications/dismiss'
+import { dismissNotificationsForTasks, syncBadgeCount } from '@/core/notifications/dismiss'
 import { formatTaskResponse } from '@/lib/format-task'
 import { incrementDailyStat } from '@/core/stats'
 import { ValidationError } from '@/core/errors'
@@ -365,6 +365,9 @@ export function markUndone(options: MarkDoneOptions): Task {
   })
 
   emitSyncEvent(userId)
+  // Reopened: its banner went when it was done (markDone dismissed it), so none can be
+  // stale, but the overdue count can change. The badge alone, like restoreTask.
+  syncBadgeCount(userId)
   return updatedTask
 }
 
@@ -552,6 +555,9 @@ function putBackLatestOccurrence(task: Task, userId: number, userTimezone: strin
   })
 
   emitSyncEvent(userId)
+  // due_at moved back to the completed occurrence: a banner delivered for the occurrence
+  // it had advanced to is stale. Dismiss (which resyncs the badge too).
+  dismissNotificationsForTasks(userId, [task.id])
   return updatedTask
 }
 
