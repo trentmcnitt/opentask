@@ -5,14 +5,13 @@
  * already run.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
-import fs from 'fs'
-import path from 'path'
 import { DateTime } from 'luxon'
 
-vi.mock('@/core/notifications/dismiss', () => ({
-  dismissNotificationsForTasks: vi.fn(),
-  syncBadgeCount: vi.fn(),
-}))
+vi.mock('@/core/notifications/dismiss', async (importOriginal) => {
+  // The sends are mocked; the badge count (getOverdueCount) is the real one.
+  const actual = await importOriginal<typeof import('@/core/notifications/dismiss')>()
+  return { ...actual, dismissNotificationsForTasks: vi.fn(), syncBadgeCount: vi.fn() }
+})
 vi.mock('@/core/webhooks/dispatch', () => ({ dispatchWebhookEvent: vi.fn() }))
 vi.mock('@/lib/sync-events', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/sync-events')>()
@@ -20,6 +19,13 @@ vi.mock('@/lib/sync-events', async (importOriginal) => {
 })
 
 import { getDb } from '@/core/db'
+import { pendingSlotNags } from '@/core/notifications/slot-nags'
+import { pendingSlotNotifications } from '@/core/notifications/slot-reminders'
+import { claimNagSend, stampNagSend, SLOT_NAG_KEY } from '@/core/notifications/nag-sends'
+import { getOverdueCount } from '@/core/notifications/dismiss'
+import { countCurrentlyDue } from '@/core/tasks/currently-due'
+import { getTaskSegments } from '@/core/tasks/task-segments'
+import { listTimeSlots } from '@/core/time-slots'
 import { createTask, markDone } from '@/core/tasks'
 import { skipOccurrence } from '@/core/tasks/skip'
 import { getTaskById } from '@/core/tasks/read'
@@ -116,18 +122,84 @@ describe('RL: the rollover and the attempts reset (database)', () => {
   })
 })
 
-describe('RL: segments never notify (structural)', () => {
-  test('RL-SEG-NEVER-NOTIFIED: the slot push, the slot nag and the badge path never import the task segments', () => {
-    const ROOT = path.resolve(__dirname, '../..')
-    const files = [
-      'src/core/notifications/slot-reminders.ts',
-      'src/core/notifications/slot-nags.ts',
-      'src/core/notifications/dismiss.ts',
-      'src/core/tasks/currently-due.ts',
-    ]
-    const importsSegments = files.filter((f) =>
-      /from\s+['"][^'"]*task-segments['"]/.test(fs.readFileSync(path.join(ROOT, f), 'utf8')),
+/**
+ * Every minute of a day through the slot push and nag takes a few seconds, near
+ * vitest's 5 s default: the room rm-slot-nags' whole-day tests (RN-001) give
+ * the same loop. Not a race: the loop is fixed work.
+ */
+const WHOLE_DAY_TIMEOUT = 20_000
+
+describe('RL: segments never notify (database)', () => {
+  /** A minute's sends, as the tick runs them: slot pushes first, then the nag. */
+  function tick(now: Date) {
+    const pushes = pendingSlotNotifications(now)
+    for (const p of pushes) stampNagSend(p.userId, SLOT_NAG_KEY, now)
+    const nags = pendingSlotNags(now).filter((n) =>
+      claimNagSend(n.userId, SLOT_NAG_KEY, n.intervalMinutes, now, n.timezone),
     )
-    expect(importsSegments).toEqual([])
+    return [...pushes, ...nags]
+  }
+
+  beforeEach(() => {
+    setupTestDb()
+    vi.stubEnv('OPENTASK_TASK_QUEUE', '1')
   })
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.useRealTimers()
+  })
+  afterAll(() => teardownTestDb())
+
+  /**
+   * SEG-NEVER-NOTIFIED (task-segments.ts, "SEPARATE FROM THE TIME SLOTS"): a
+   * task segment never makes the reminders channel push or nag, and never
+   * counts in the badge. A user whose only open work is waiting segment rows
+   * gets nothing all day; the control after it shows the same day DOES push
+   * and badge once a reminder and an over-target task exist.
+   */
+  test(
+    'RL-SEG-NEVER-NOTIFIED: a user with only waiting horizon-segment rows gets no slot push, no nag, no badge',
+    () => {
+      // Undated one-offs made a week ago: waiting in the Days and Weeks
+      // segments, neither with a target.
+      const days = makeAt('2026-01-08T10:00', { title: 'Sort the spice drawer', horizon: 'days' })
+      const weeks = makeAt('2026-01-08T10:00', { title: 'Oil the gate hinge', horizon: 'weeks' })
+      setClock('2026-01-15T05:00')
+      const waiting = getTaskSegments(TEST_USER_ID, tz, new Date())
+        .flatMap((seg) =>
+          seg.tasks.map((r) => ({ id: r.task.id, horizon: seg.horizon, state: r.state })),
+        )
+        .filter((r) => r.state === 'waiting')
+      expect(waiting).toEqual([
+        { id: days.id, horizon: 'days', state: 'waiting' },
+        { id: weeks.id, horizon: 'weeks', state: 'waiting' },
+      ])
+      // Every period of the day opens (07:00 to 20:30) and every nag mark
+      // passes: not one send, and the badge stays at zero.
+      const opens = listTimeSlots(TEST_USER_ID).map((sl) => sl.start_time)
+      expect(opens.length).toBeGreaterThan(0)
+      const sent: string[] = []
+      for (let m = 5 * 60; m < 24 * 60; m++) {
+        const hhmm = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+        if (tick(new Date(at(`2026-01-15T${hhmm}`))).length > 0) sent.push(hhmm)
+      }
+      expect(sent).toEqual([])
+      setClock('2026-01-15T23:59')
+      expect(getOverdueCount(TEST_USER_ID)).toBe(0)
+      expect(countCurrentlyDue(TEST_USER_ID, new Date())).toBe(0)
+
+      // Control: the same user, a reminder in the first period and a task over
+      // its target — the period pushes and the badge counts.
+      makeAt('2026-01-15T23:59', {
+        title: 'Feed the sourdough starter',
+        is_reminder: true,
+        due_at: at('2026-01-16T07:00'),
+      })
+      makeAt('2026-01-15T23:59', { title: 'Return the ladder', due_at: at('2026-01-16T06:00') })
+      expect(tick(new Date(at('2026-01-16T07:00')))).toHaveLength(1)
+      setClock('2026-01-16T07:00')
+      expect(getOverdueCount(TEST_USER_ID)).toBe(1)
+    },
+    WHOLE_DAY_TIMEOUT,
+  )
 })
