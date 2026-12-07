@@ -387,6 +387,15 @@ function clearFailures(taskId: number): void {
 }
 
 /**
+ * The columns of a `PendingTaskRow`, read by both entry points: `claimTask`
+ * and `processEnrichmentQueue`. One list, because `racedByUser` compares the
+ * row as claimed with the row at write time — a column one path read and the
+ * other did not would make the race check differ by entry point.
+ */
+const PENDING_TASK_COLUMNS = `id, user_id, title, original_title, labels, priority, due_at, on_deck_day, rrule,
+  is_reminder, is_tracked, progress_target`
+
+/**
  * Claim a task for enrichment, or return null if it is not this caller's to do.
  *
  * The one gate both entry points go through. Synchronous from the Set check to
@@ -405,8 +414,7 @@ function claimTask(taskId: number, userId: number): PendingTaskRow | null {
 
   const row = getDb()
     .prepare(
-      `SELECT id, user_id, title, original_title, labels, priority, due_at, on_deck_day, rrule, is_reminder,
-              is_tracked, progress_target
+      `SELECT ${PENDING_TASK_COLUMNS}
        FROM tasks
        WHERE id = ? AND user_id = ?
          AND deleted_at IS NULL
@@ -443,8 +451,7 @@ export async function processEnrichmentQueue(): Promise<void> {
     // Uses json_each() to query the JSON labels array.
     const pendingTasks = db
       .prepare(
-        `SELECT id, user_id, title, original_title, labels, priority, due_at, on_deck_day, rrule, is_reminder,
-                is_tracked, progress_target
+        `SELECT ${PENDING_TASK_COLUMNS}
          FROM tasks
          WHERE EXISTS (SELECT 1 FROM json_each(labels) WHERE value = 'ai-to-process')
            AND deleted_at IS NULL
