@@ -417,7 +417,7 @@ Backend/logic-only changes with no UI touchpoint do not need browser verificatio
 
 Location: `tests/behavioral/`
 
-Behavioral tests exercise core logic with no HTTP or UI. Each file calls `setupTestDb()` in `beforeAll`, which resets the DB and seeds a test user. Test files run sequentially (not in parallel) because they share a single database.
+Behavioral tests exercise core logic with no HTTP or UI. Each file calls `setupTestDb()` in `beforeAll`, which resets the DB and seeds a test user. Test files run sequentially (not in parallel) because they share a single database: `data/test-behavioral.db` (set in `vitest.config.ts`), never the dev server's `data/tasks.db`.
 
 Helper: `tests/helpers/setup.ts`
 
