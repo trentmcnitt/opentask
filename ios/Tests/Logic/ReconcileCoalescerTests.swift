@@ -11,6 +11,7 @@ final class ReconcileCoalescerTests: XCTestCase {
         private var waiter: CheckedContinuation<Void, Never>?
         private var started: CheckedContinuation<Void, Never>?
         private var hasStarted = false
+        private var opened = false
 
         func run() async {
             runs += 1
@@ -18,6 +19,7 @@ final class ReconcileCoalescerTests: XCTestCase {
             hasStarted = true
             started?.resume()
             started = nil
+            if opened { return }
             await withCheckedContinuation { waiter = $0 }
         }
 
@@ -27,6 +29,7 @@ final class ReconcileCoalescerTests: XCTestCase {
         }
 
         func open() {
+            opened = true
             waiter?.resume()
             waiter = nil
         }

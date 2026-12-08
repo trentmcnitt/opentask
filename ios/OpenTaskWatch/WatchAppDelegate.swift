@@ -350,8 +350,9 @@ class WatchAppDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCente
 /// reachable; otherwise nothing is sent, and the phone's next reconcile
 /// point (a dismiss push, going to the background) still comes.
 func askPhoneToReconcileBanners() {
+    guard WCSession.isSupported() else { return }
     let session = WCSession.default
-    guard WCSession.isSupported(), session.activationState == .activated, session.isReachable else { return }
+    guard session.activationState == .activated, session.isReachable else { return }
     session.sendMessage([WatchMessage.reconcileBanners: true], replyHandler: nil) { error in
         print("[OpenTaskWatch] Reconcile message failed: \(error)")
     }

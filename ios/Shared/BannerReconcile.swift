@@ -140,17 +140,28 @@ let bannerReconcile = ReconcileCoalescer { await reconcileDeliveredBanners() }
 /// not proven (2026-12-08): if it can't, `deliveredNotifications()` comes
 /// back empty and nothing is sent.
 func kickBannerReconcile() {
+    runWithExpiringActivity(reason: "Clearing stale banners") { await bannerReconcile.request() }
+}
+
+/// Start `work` detached, WITHOUT waiting for it, and ask the system for
+/// time to finish it — an app extension's way (there is no
+/// `beginBackgroundTask` in one). `performExpiringActivity`'s block runs on a
+/// background queue and holds the assertion until `work` finishes; it is
+/// called with `expired == true` straight away when the system can't grant
+/// the time, so `work` starts unconditionally and the activity only asks
+/// not to be suspended. macOS has no `performExpiringActivity`: an activity
+/// assertion keeps the extension from being napped instead. Shared by the
+/// widget outbox's drain (`kickWidgetOutbox`) and the reconcile.
+func runWithExpiringActivity(reason: String, _ work: @escaping @Sendable () async -> Void) {
     #if os(macOS)
     Task.detached {
-        let activity = ProcessInfo.processInfo.beginActivity(
-            options: [.userInitiated], reason: "Clearing stale banners"
-        )
-        await bannerReconcile.request()
+        let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated], reason: reason)
+        await work()
         ProcessInfo.processInfo.endActivity(activity)
     }
     #else
-    let run = Task.detached { await bannerReconcile.request() }
-    ProcessInfo.processInfo.performExpiringActivity(withReason: "Clearing stale banners") { expired in
+    let run = Task.detached { await work() }
+    ProcessInfo.processInfo.performExpiringActivity(withReason: reason) { expired in
         guard !expired else { return }
         let finished = DispatchSemaphore(value: 0)
         Task.detached {

@@ -179,13 +179,13 @@ struct ActOnPromptCardIntent: AppIntent {
                 ? try await APIClient.shared.didPrompts(keys: [promptKey], source: .watch)
                 : try await APIClient.shared.considerPrompts(keys: [promptKey])
             WatchCache.markPromptHandled(key: promptKey, did: did)
-            kickBannerReconcile()
             // The quotas the server returned, into the cached task list the
             // watch app's Quotas page falls back to — server-true counts.
             if !result.tasks.isEmpty, let cached = WatchCache.loadTasks() {
                 let byId = Dictionary(result.tasks.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
                 WatchCache.saveTasks(cached.tasks.map { byId[$0.id] ?? $0 }, projects: cached.projects)
             }
+            kickBannerReconcile()
         } catch {
             // Likeliest: a key from before midnight. The tombstone goes, and
             // the post-perform reload fetches today's prompts.

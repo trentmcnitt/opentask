@@ -172,15 +172,17 @@ func installWidgetUndoRecorder() {
 /// (WidgetOutbox.swift) for the design, the idempotency rules and the retry
 /// story. Every check-off-style intent enqueues and returns; this sends.
 ///
-/// A pass that confirmed a check-off then reconciles the delivered banners
-/// (2026-12-08): checking off a period's last reminder here empties it, and
-/// nothing else on the phone would ask — the app isn't brought forward and
-/// the silent `dismiss` push is budgeted. After the reloads, so the widget
-/// repaints first, and inside the drain, so `kickWidgetOutbox`'s requested
-/// time covers it.
+/// A pass that confirmed a check-off then starts a reconcile of the
+/// delivered banners (2026-12-08): checking off a period's last reminder
+/// here empties it, and nothing else on the phone would ask — the app isn't
+/// brought forward and the silent `dismiss` push is budgeted. After the
+/// reloads, so the widget repaints first; started with its own requested
+/// time (`kickBannerReconcile`), never awaited here — a tap that drains the
+/// outbox before its own call (Undo, Redo, Restore, put-back) waits for
+/// this callback, and must not wait on the reconcile too.
 let widgetOutbox = WidgetOutboxDrainer(transport: APIClient.shared) { report in
     await applyOutboxReloads(report)
-    if report.changedServerState { await bannerReconcile.request() }
+    if report.changedServerState { kickBannerReconcile() }
 }
 
 /// Turn a drain pass's report into reloads, spending as little budget as
@@ -216,43 +218,15 @@ func applyOutboxReloads(_ report: OutboxDrainReport) {
 /// mutating `perform()` does, and the first thing every provider does after
 /// handing WidgetKit its timeline.
 ///
-/// `performExpiringActivity` is Apple's way for an app extension to ask for
-/// time to finish work (there is no `beginBackgroundTask` in an extension):
-/// the block runs on a background queue and holds the assertion until the
-/// drain finishes. If the system still suspends or ends the process, or the
-/// activity expires first, nothing is lost — the entries are persisted, and
-/// one cut off mid-send is verified or retired on the next drain.
-///
-/// macOS has no `performExpiringActivity`; there an activity assertion keeps
-/// the extension from being napped mid-send, and the same persistence
-/// covers the rest.
+/// The drain asks the system for time to finish (`runWithExpiringActivity`,
+/// BannerReconcile.swift). If the system still suspends or ends the
+/// process, or the activity expires first, nothing is lost — the entries
+/// are persisted, and one cut off mid-send is verified or retired on the
+/// next drain.
 func kickWidgetOutbox() {
     installWidgetUndoRecorder()
     guard !WidgetStore.outboxEntries().isEmpty else { return }
-    #if os(macOS)
-    Task.detached {
-        let activity = ProcessInfo.processInfo.beginActivity(
-            options: [.userInitiated], reason: "Sending widget check-offs"
-        )
-        await widgetOutbox.drain()
-        ProcessInfo.processInfo.endActivity(activity)
-    }
-    #else
-    // The drain starts unconditionally; the activity only asks the system not
-    // to suspend the process while it runs. `performExpiringActivity` calls
-    // its block with `expired == true` straight away when it can't grant the
-    // time — gating the drain on it would leave every tap queued.
-    let drain = Task.detached { await widgetOutbox.drain() }
-    ProcessInfo.processInfo.performExpiringActivity(withReason: "Sending widget check-offs") { expired in
-        guard !expired else { return }
-        let finished = DispatchSemaphore(value: 0)
-        Task.detached {
-            await drain.value
-            finished.signal()
-        }
-        finished.wait()
-    }
-    #endif
+    runWithExpiringActivity(reason: "Sending widget check-offs") { await widgetOutbox.drain() }
 }
 
 // MARK: - Completion

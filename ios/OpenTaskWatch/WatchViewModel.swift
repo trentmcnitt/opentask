@@ -858,9 +858,15 @@ final class WatchViewModel: ObservableObject {
     /// Started after the tap's click, never awaited by it. The two
     /// `markDone` taps call this directly; every other tap through
     /// `noteOwnAction`.
+    ///
+    /// The phone is asked FIRST: `sendMessage` only reaches it while this
+    /// app is active, and the watch's own reconcile can take seconds — a
+    /// dropped wrist in between would lose the phone's half. The server
+    /// change has already landed, so the phone's reconcile doesn't depend on
+    /// the watch's.
     private static let tapReconcile = ReconcileCoalescer {
-        await reconcileDeliveredBanners()
         askPhoneToReconcileBanners()
+        await reconcileDeliveredBanners()
     }
 
     private static func reconcileBannersAfterTap() {
