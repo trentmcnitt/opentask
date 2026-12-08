@@ -34,8 +34,9 @@ private let sizeLog = Logger(subsystem: "io.mcnitt.opentask.notification", categ
 /// 3. User taps action button → didReceive(_:completionHandler:) fires API call
 /// 4. API call succeeds → notification dismissed; on failure `.doNotDismiss`, so a
 ///    failed action leaves the notification standing rather than pretending.
-///    The checklist's "Complete N checked" is the exception: with rows still
-///    waiting in the period it reloads in place and stays (`commitSlotChecklist`)
+///    A checklist commit closes the view; its banner goes only when its rule
+///    says so (NCL-7, TNC-7). Every success then reconciles the delivered
+///    banners (`afterCommit`, 2026-12-08)
 class NotificationViewController: UIViewController, UNNotificationContentExtension {
 
     /// Typed as the base class because the root view differs by category
@@ -57,6 +58,8 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
     // §6.1 batch checklist state
     /// True when displaying a SLOT_REMINDER notification (checklist, not grid).
     private var isSlotMode = false
+    /// An action's request is out (`didReceive(_:completionHandler:)`).
+    private var actionInFlight = false
     /// `time_slots.id` from the payload; -1 is the un-slotted "Anytime" group.
     private var slotId = -1
     private var checklistModel: PeriodChecklistModel?
@@ -240,8 +243,22 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
     /// AppDelegate run it a second time.
     func didReceive(
         _ response: UNNotificationResponse,
-        completionHandler completion: @escaping (UNNotificationContentExtensionResponseOption) -> Void
+        completionHandler originalCompletion: @escaping (UNNotificationContentExtensionResponseOption) -> Void
     ) {
+        // One action at a time: a second tap while a commit (and the
+        // reconcile after it) is still out is answered `.doNotDismiss` and
+        // sends nothing — the overdue checklist's unloaded-list shortcut
+        // would otherwise send the same Done twice and step a repeating task
+        // two occurrences.
+        guard !actionInFlight else {
+            originalCompletion(.doNotDismiss)
+            return
+        }
+        actionInFlight = true
+        let completion: (UNNotificationContentExtensionResponseOption) -> Void = { [weak self] option in
+            self?.actionInFlight = false
+            originalCompletion(option)
+        }
         if isSlotMode {
             commitSlotChecklist(response, completion: completion)
             return
@@ -342,6 +359,7 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
                 case .sent(let reminderIds, let promptKeys, let removesOwnBanner):
                     forgetChecklist()
                     _ = await removeDeliveredNotifications(forTaskIds: reminderIds, promptKeys: promptKeys)
+                    await afterCommit(response, removingOwnBanner: removesOwnBanner)
                     if removesOwnBanner {
                         completion(.dismiss)
                     } else {
@@ -410,6 +428,7 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
                     ) {
                     case .sent(let periodEmpty):
                         forgetChecklist()
+                        await afterCommit(response, removingOwnBanner: periodEmpty)
                         if periodEmpty {
                             completion(.dismiss)
                         } else {
@@ -440,7 +459,10 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
                 })
                 do {
                     let affected = try await APIClient.shared.completeSlotReminders(slotId: slotId, didKeys: didKeys)
-                    if affected > 0 { forgetChecklist() }
+                    if affected > 0 {
+                        forgetChecklist()
+                        await afterCommit(response, removingOwnBanner: true)
+                    }
                     completion(affected > 0 ? .dismiss : .doNotDismiss)
                 } catch {
                     print("[OpenTask] Consider all error: \(error)")
@@ -454,6 +476,27 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
             default:
                 completion(.doNotDismiss)
             }
+        }
+    }
+
+    // MARK: - After a commit (2026-12-08)
+
+    /// Every checklist's success, before its completion call: the
+    /// reconcile, so a banner this commit left stale ELSEWHERE goes too — a period emptied from another notification's
+    /// checklist (the Bedtime banner, Trent 12-07). A commit here never
+    /// foregrounds the app, and the silent `dismiss` push that would
+    /// otherwise trigger the reconcile is budgeted by iOS. Then this banner
+    /// goes when the commit's rule says it does (NCL-7, TNC-7, Consider all),
+    /// removed by identifier as Cancel does rather than left to `.dismiss`.
+    /// In that order: the banner this extension is showing stays until the
+    /// reconcile is back, so its removal can't cut the reconcile short.
+    /// Awaited: once `completion` is called the extension can be suspended.
+    private func afterCommit(_ response: UNNotificationResponse, removingOwnBanner: Bool) async {
+        await reconcileDeliveredBanners()
+        if removingOwnBanner {
+            UNUserNotificationCenter.current().removeDeliveredNotifications(
+                withIdentifiers: [response.notification.request.identifier]
+            )
         }
     }
 
@@ -666,6 +709,7 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
                         dismissAfterSweep: dismissNotificationsAfterSweep
                     )
                     forgetChecklist()
+                    await afterCommit(response, removingOwnBanner: true)
                     completion(.dismiss)
                 } catch {
                     print("[OpenTask] Overdue checklist sweep error: \(error)")
@@ -673,7 +717,7 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
                 }
 
             case .complete, .snooze:
-                await commitChecked(intent, model: model, completion: completion)
+                await commitChecked(intent, response: response, model: model, completion: completion)
             }
         }
     }
@@ -682,6 +726,7 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
     /// re-check, then one request), and what the view does with the answer.
     private func commitChecked(
         _ intent: OverdueChecklist.Intent,
+        response: UNNotificationResponse,
         model: OverdueChecklistModel,
         completion: @escaping (UNNotificationContentExtensionResponseOption) -> Void
     ) async {
@@ -690,6 +735,7 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
             case .sent(_, let clearBanners, let removesOwnBanner):
                 forgetChecklist()
                 _ = await removeDeliveredNotifications(forTaskIds: clearBanners)
+                await afterCommit(response, removingOwnBanner: removesOwnBanner)
                 if removesOwnBanner {
                     completion(.dismiss)
                 } else {

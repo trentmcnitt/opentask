@@ -732,4 +732,34 @@ final class NotificationActionRunnerTests: XCTestCase {
         XCTAssertFalse(NagChecklist.laterPeriodRemains(slots: dayPeriods, now: today(1, 30), day: day),
                        "past midnight, before the 3:00 day start: still the same day, Bedtime long opened")
     }
+
+    // MARK: - The reconcile after an action (2026-12-08)
+
+    /// Every outcome that changed something on the server reconciles the
+    /// delivered banners (`NotificationActionRunner.handle`); one that sent
+    /// nothing, or changed nothing, doesn't. This pins the decision; the
+    /// wiring in `handle` and the content extension is checked on a device.
+    func testAnActionThatChangedSomethingReconcilesTheBanners() {
+        let sweep = APIClient.BulkSnoozeResult(tasksAffected: 1, skippedOnPriority: 0, skippedHigh: 0, snoozedHigh: 0)
+        let changed: [NotificationActionRunner.Outcome] = [
+            .taskUpdated(taskId: 1), .swept(sweep), .slotCompleted(affected: 2),
+            .reminderConsidered(taskId: 1, considered: true), .promptConsidered(promptKey: "q:1:0:2026-12-08"),
+            .promptDid(promptKey: "q:1:0:2026-12-08"), .movedForToday(label: "Evening"),
+        ]
+        for outcome in changed {
+            XCTAssertTrue(outcome.changedServerState, "\(outcome)")
+        }
+    }
+
+    func testAnActionThatChangedNothingDoesNotReconcile() {
+        let unchanged: [NotificationActionRunner.Outcome] = [
+            .ignored, .missingTaskId, .slotCompleted(affected: 0),
+            .reminderConsidered(taskId: 1, considered: false), .promptDidStale(promptKey: "q:1:0:2026-12-07"),
+            .noPeriodLeft, .openPrompt(promptKey: "q:1:0:2026-12-08"), .openSlot(slotId: 3), .openDashboard,
+            .openTask(taskId: 1), .openDeadlines,
+        ]
+        for outcome in unchanged {
+            XCTAssertFalse(outcome.changedServerState, "\(outcome)")
+        }
+    }
 }

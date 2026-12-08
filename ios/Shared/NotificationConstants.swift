@@ -235,8 +235,8 @@ extension NotificationActionRunner.Action {
 extension NotificationActionRunner {
     /// A notification action as the phone, Mac and Watch app delegates handle
     /// it: `perform` against the real API, plus the delivered banners around
-    /// it. The content extension calls `perform` itself — its banner goes
-    /// with its own `.dismiss`/`.doNotDismiss` answer, not by identifier.
+    /// it. The content extension calls `perform` itself and handles its own
+    /// banner (`afterCommit` in `NotificationViewController`).
     ///
     /// Banner rules (the same on every device):
     /// - summary, or task with a `taskId`: its own banner goes BEFORE the call
@@ -247,6 +247,8 @@ extension NotificationActionRunner {
     /// - body tap: every delivered banner goes for a summary or task (the user
     ///   is opening the app to deal with them); only its own for a slot.
     /// - after a sweep, the moved tasks' banners (`dismissNotificationsAfterSweep`).
+    /// - after any action that changed something, the reconcile
+    ///   (`reconcileAfter`), which the caller runs after its own feedback.
     ///
     /// The caller still owns navigation, haptics, error reporting, the badge
     /// and its completion handler.
@@ -287,6 +289,20 @@ extension NotificationActionRunner {
             break
         }
         return outcome
+    }
+
+    /// The reconcile after a notification action (2026-12-08): when the
+    /// action changed something (`Outcome.changedServerState`), ask the
+    /// server which delivered banners no longer stand and remove them —
+    /// handling one notification can leave another stale (a period it
+    /// emptied), and the silent `dismiss` push that would trigger the
+    /// reconcile is budgeted by iOS. The app delegates call it after their
+    /// own feedback (haptics, navigation) and await it before their
+    /// completion handler, after which the app can be suspended. Nil (the
+    /// action threw) does nothing.
+    static func reconcileAfter(_ outcome: Outcome?) async {
+        guard outcome?.changedServerState == true else { return }
+        await reconcileDeliveredBanners()
     }
 }
 

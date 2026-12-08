@@ -301,6 +301,9 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationC
             } catch {
                 print("[OpenTask] Notification action error (\(categoryId)): \(error)")
             }
+            // The reconcile (2026-12-08) runs alongside the badge refresh.
+            let acted = outcome
+            async let reconciled: Void = NotificationActionRunner.reconcileAfter(acted)
             // A quota is never in the badge, so its push skips the refresh,
             // as a slot's does.
             if categoryId != NotificationCategory.slotReminder,
@@ -308,6 +311,7 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationC
                outcome != .missingTaskId {
                 await refreshBadgeFromServer()
             }
+            await reconciled
             completionHandler()
         }
     }

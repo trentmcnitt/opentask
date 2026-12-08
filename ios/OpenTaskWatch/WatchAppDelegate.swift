@@ -253,8 +253,10 @@ class WatchAppDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCente
         }
 
         Task {
+            var acted: NotificationActionRunner.Outcome?
             do {
                 let outcome = try await NotificationActionRunner.handle(response)
+                acted = outcome
                 print("[OpenTaskWatch] \(categoryId) \(response.actionIdentifier): \(outcome)")
                 switch outcome {
                 // The single click, never a success chime (2026-10-11 —
@@ -295,6 +297,8 @@ class WatchAppDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCente
                 postLocalErrorNotification("Action failed: \(error.localizedDescription)")
             }
 
+            // After the haptic, so the click doesn't wait on it (2026-12-08).
+            await NotificationActionRunner.reconcileAfter(acted)
             completionHandler()
         }
     }
