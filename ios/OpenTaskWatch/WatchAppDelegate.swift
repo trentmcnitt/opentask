@@ -341,3 +341,18 @@ class WatchAppDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCente
         }
     }
 }
+
+/// The watch → phone half of the banner reconcile after a watch-app tap
+/// (2026-12-08, `WatchViewModel.reconcileBannersAfterTap`): one message,
+/// `WatchMessage.reconcileBanners`, which wakes the phone app in the
+/// background to reconcile its own delivered banners
+/// (`AppDelegate.session(_:didReceiveMessage:)`). Only when the phone is
+/// reachable; otherwise nothing is sent, and the phone's next reconcile
+/// point (a dismiss push, going to the background) still comes.
+func askPhoneToReconcileBanners() {
+    let session = WCSession.default
+    guard WCSession.isSupported(), session.activationState == .activated, session.isReachable else { return }
+    session.sendMessage([WatchMessage.reconcileBanners: true], replyHandler: nil) { error in
+        print("[OpenTaskWatch] Reconcile message failed: \(error)")
+    }
+}

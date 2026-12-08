@@ -437,6 +437,11 @@ struct OutboxDrainReport: Equatable {
     var dependentKinds: Set<String> = []
 
     var isEmpty: Bool { confirmedKinds.isEmpty && failedKinds.isEmpty && dependentKinds.isEmpty }
+
+    /// The server confirmed at least one check-off this pass, so a delivered
+    /// banner may now be stale (a period it emptied): the pass ends with a
+    /// banner reconcile (2026-12-08, `widgetOutbox`'s callback).
+    var changedServerState: Bool { !confirmedKinds.isEmpty }
 }
 
 /// How a failed request ended, for the idempotency rules above.

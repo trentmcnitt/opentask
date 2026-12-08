@@ -86,6 +86,7 @@ enum CardConsider {
         do {
             try await APIClient.shared.markDone(taskId: taskId)
             WatchCache.markReminderConsidered(taskId: taskId)
+            kickBannerReconcile()
         } catch {
             WatchWidgetState.clearPendingDone(taskId: taskId)
         }
@@ -112,6 +113,7 @@ enum CardConsider {
         do {
             try await APIClient.shared.considerSegmentTasks(ids: [taskId])
             WatchCache.editSegmentRow(taskId: taskId) { $0.consideredByTap() }
+            kickBannerReconcile()
         } catch {
             WatchWidgetState.clearPendingPrompt(key: key)
         }
@@ -177,6 +179,7 @@ struct ActOnPromptCardIntent: AppIntent {
                 ? try await APIClient.shared.didPrompts(keys: [promptKey], source: .watch)
                 : try await APIClient.shared.considerPrompts(keys: [promptKey])
             WatchCache.markPromptHandled(key: promptKey, did: did)
+            kickBannerReconcile()
             // The quotas the server returned, into the cached task list the
             // watch app's Quotas page falls back to — server-true counts.
             if !result.tasks.isEmpty, let cached = WatchCache.loadTasks() {
@@ -250,6 +253,7 @@ struct CompleteSegmentCardIntent: AppIntent {
         do {
             try await APIClient.shared.markDone(taskId: taskId)
             WatchCache.editSegmentRow(taskId: taskId) { $0.left == nil ? $0.leaving(.done) : $0 }
+            kickBannerReconcile()
         } catch {
             WatchWidgetState.clearPendingDone(taskId: taskId)
         }

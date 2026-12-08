@@ -171,8 +171,16 @@ func installWidgetUndoRecorder() {
 /// The extension's one outbox drainer — see `WidgetOutboxDrainer`'s doc
 /// (WidgetOutbox.swift) for the design, the idempotency rules and the retry
 /// story. Every check-off-style intent enqueues and returns; this sends.
+///
+/// A pass that confirmed a check-off then reconciles the delivered banners
+/// (2026-12-08): checking off a period's last reminder here empties it, and
+/// nothing else on the phone would ask — the app isn't brought forward and
+/// the silent `dismiss` push is budgeted. After the reloads, so the widget
+/// repaints first, and inside the drain, so `kickWidgetOutbox`'s requested
+/// time covers it.
 let widgetOutbox = WidgetOutboxDrainer(transport: APIClient.shared) { report in
     await applyOutboxReloads(report)
+    if report.changedServerState { await bannerReconcile.request() }
 }
 
 /// Turn a drain pass's report into reloads, spending as little budget as
@@ -661,6 +669,7 @@ struct DeferSegmentIntent: AppIntent {
             WidgetStore.confirmSegmentDefer(Set(ids))
             WidgetStore.recordLocalMutationForUndoCount()
             WidgetStore.markInteraction()
+            kickBannerReconcile()
         } catch {
             print("[OpenTaskWidgets] Defer segment \(horizon) failed: \(error)")
             WidgetStore.requireRemindersFetch()
@@ -1810,7 +1819,10 @@ struct CompleteSelectedTasksIntent: AppIntent {
         do {
             let affected = try await APIClient.shared.completeTasks(ids: ids)
             for id in ids { WidgetStore.confirmCompletion(id) }
-            if affected > 0 { WidgetStore.recordLocalMutationForUndoCount() }
+            if affected > 0 {
+                WidgetStore.recordLocalMutationForUndoCount()
+                kickBannerReconcile()
+            }
             WidgetStore.tasksSelectMode = false
             WidgetStore.clearTasksSelection()
         } catch {

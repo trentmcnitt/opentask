@@ -115,6 +115,9 @@ final class WidgetOutboxTests: WidgetStoreTestCase {
         XCTAssertFalse(cachedReminderIds().contains(Fixtures.stretch))
         XCTAssertFalse(cachedReminderIds().contains(Fixtures.planTomorrow))
         XCTAssertEqual(reports.all, [OutboxDrainReport(confirmedKinds: [RemindersWidget.kind])])
+        // A confirmed check-off may have left a banner stale: the pass ends
+        // with a banner reconcile (2026-12-08).
+        XCTAssertTrue(reports.all.allSatisfy(\.changedServerState))
         // The tombstones stay (harmless, 90s) — nothing flickers back.
         XCTAssertTrue(WidgetStore.pendingCompletions(now: t0).isSuperset(of: ids))
     }
@@ -171,6 +174,8 @@ final class WidgetOutboxTests: WidgetStoreTestCase {
         XCTAssertTrue(cachedReminderIds().contains(Fixtures.stretch))
         XCTAssertFalse(WidgetStore.canRepaintRemindersFromCache(now: t0))
         XCTAssertEqual(reports.all, [OutboxDrainReport(failedKinds: [RemindersWidget.kind])])
+        // Nothing changed on the server: no reconcile.
+        XCTAssertFalse(reports.all.contains(where: \.changedServerState))
     }
 
     /// A timeout with the task unchanged: the request never landed. Stays
