@@ -247,6 +247,8 @@ extension NotificationActionRunner {
     /// - body tap: every delivered banner goes for a summary or task (the user
     ///   is opening the app to deal with them); only its own for a slot.
     /// - after a sweep, the moved tasks' banners (`dismissNotificationsAfterSweep`).
+    /// - after any action that changed something, the reconcile: every
+    ///   delivered banner the server says no longer stands.
     ///
     /// The caller still owns navigation, haptics, error reporting, the badge
     /// and its completion handler.
@@ -285,6 +287,13 @@ extension NotificationActionRunner {
             center.removeAllDeliveredNotifications()
         default:
             break
+        }
+        // The other banners this action may have left stale (a period it
+        // emptied, a reminder another banner also names): ask the server,
+        // and wait for it — the caller's completion handler lets the app be
+        // suspended (`Outcome.changedServerState`, 2026-12-08).
+        if outcome.changedServerState {
+            await reconcileDeliveredBanners()
         }
         return outcome
     }

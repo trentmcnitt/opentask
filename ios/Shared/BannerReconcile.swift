@@ -15,6 +15,13 @@ import UserNotifications
  * arrival cleans every stale banner, however and wherever it was handled.
  * The rules are the server's (`src/core/notifications/stale.ts`).
  *
+ * Also after every notification action that changed something (2026-12-08):
+ * the app delegates' action buttons (`NotificationActionRunner.handle`) and
+ * every long-press checklist commit in the content extension. Checking off a
+ * period from another notification's checklist left that period's banner up
+ * all evening (the Bedtime banner, Trent 12-07): the extension never brings
+ * the app forward, and the dismiss push didn't arrive.
+ *
  * Not on coming forward: the iPhone and the Mac already clear every banner
  * then. An older server (404) or no network: nothing is removed.
  */

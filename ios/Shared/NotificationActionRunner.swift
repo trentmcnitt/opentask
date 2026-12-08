@@ -368,6 +368,36 @@ enum NotificationActionRunner {
     }
 }
 
+extension NotificationActionRunner.Outcome {
+    /// Whether the action changed something on the server — Done, Delete, a
+    /// snooze or a sweep, a consider, a Did it, a move, a "Complete all"
+    /// that completed something. (A quota-prompt Considered can't tell a
+    /// success from another day's key, so it counts; a reminder Considered
+    /// the server answered `considered: false` for, and a stale Did it, do
+    /// not.) After such an action the
+    /// device asks the server which of its delivered banners no longer stand
+    /// (`reconcileDeliveredBanners`, 2026-12-08): handling one notification
+    /// can leave ANOTHER one stale (a period it emptied), and the silent
+    /// `dismiss` push that would otherwise trigger the reconcile is budgeted
+    /// by iOS and often never arrives. A body tap opens the app, which clears
+    /// banners itself; nothing sent, nothing to reconcile.
+    ///
+    /// An exhaustive switch on purpose: a new outcome has to choose.
+    var changedServerState: Bool {
+        switch self {
+        case .taskUpdated, .swept, .promptConsidered, .promptDid, .movedForToday:
+            return true
+        case .slotCompleted(let affected):
+            return affected > 0
+        case .reminderConsidered(_, let considered):
+            return considered
+        case .promptDidStale, .ignored, .missingTaskId, .noPeriodLeft, .openPrompt, .openSlot, .openDashboard,
+             .openTask, .openDeadlines:
+            return false
+        }
+    }
+}
+
 /// The server calls a notification action can make — `APIClient`'s own
 /// methods, behind a protocol so `NotificationActionRunnerTests` can record
 /// them with a stub instead of hitting the network.

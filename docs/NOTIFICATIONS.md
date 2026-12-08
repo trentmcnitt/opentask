@@ -54,7 +54,9 @@ When a task is deferred, completed, skipped, deleted or has its date moved, from
 1. It removes the named banners as before.
 2. It sends what every delivered banner carries (`taskId`, `prompt_key`, `icon`, `kind`, `slot_id`) to the server and removes the ones the server answers as stale.
 
-So one push that gets through cleans every stale banner, however and wherever it was handled. The server's rules are each push's own "does it still stand" test:
+So one push that gets through cleans every stale banner, however and wherever it was handled.
+
+**After a notification action (2026-12-08).** A device also reconciles after it acts on a notification itself — an action button (`NotificationActionRunner.handle`, whenever the outcome changed something: `Outcome.changedServerState`) and every long-press checklist's success in the content extension (period, push, overdue, Consider all) — and waits for it before letting the system suspend it. Handling one notification can leave another stale (checking off a period from another notification's checklist empties it), and neither the app coming forward nor a dismiss push can be relied on to follow: the extension never foregrounds the app, and the dismiss push is budgeted. The checklist's own banner is removed by identifier when its rule says it goes (NCL-7, TNC-7), as Cancel does, rather than left to the extension's `.dismiss`. The server's rules are each push's own "does it still stand" test:
 
 - a named reminder: `namedPushStands`;
 - a prompt: today's standing keys;
