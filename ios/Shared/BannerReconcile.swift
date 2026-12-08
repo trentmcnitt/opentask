@@ -17,7 +17,9 @@ import UserNotifications
  *
  * Also after every notification action that changed something (2026-12-08):
  * the app delegates' action buttons (`NotificationActionRunner.handle`) and
- * every long-press checklist commit in the content extension. Checking off a
+ * every long-press checklist commit in the content extension; and after a
+ * check-off on a widget, the watch app or its Smart Stack card
+ * (`kickBannerReconcile`, `WatchMessage`, coalesced by `ReconcileCoalescer`). Checking off a
  * period from another notification's checklist left that period's banner up
  * all evening (the Bedtime banner, Trent 12-07): the extension never brings
  * the app forward, and the dismiss push didn't arrive.
@@ -80,4 +82,93 @@ func reconcileDeliveredBanners() async -> Int {
         print("[OpenTask] Reconcile failed: \(error)")
         return 0
     }
+}
+
+// MARK: - The watch's message (2026-12-08)
+
+/// The key of the one WatchConnectivity message the watch app sends after a
+/// tap of its own landed: "reconcile your banners". The phone answers it
+/// in `AppDelegate.session(_:didReceiveMessage:)`; the watch sends it from
+/// `askPhoneToReconcileBanners()`.
+enum WatchMessage {
+    static let reconcileBanners = "reconcileBanners"
+}
+
+// MARK: - Coalescing (2026-12-08)
+
+/// One reconcile at a time, and at most one more after it: a burst of
+/// check-offs (five taps on a widget, a run of watch taps) asks once while a
+/// reconcile is out and once again when it finishes, never five times. A
+/// request that arrives while one is running returns at once; the run in
+/// progress repeats once to cover it, so the last change is always seen.
+/// Foundation-only, so `ReconcileCoalescerTests` drives it with a stub.
+actor ReconcileCoalescer {
+    private let work: @Sendable () async -> Void
+    private var running = false
+    private var again = false
+
+    init(_ work: @escaping @Sendable () async -> Void) {
+        self.work = work
+    }
+
+    func request() async {
+        if running {
+            again = true
+            return
+        }
+        running = true
+        repeat {
+            again = false
+            await work()
+        } while again
+        running = false
+    }
+}
+
+/// This process's coalesced reconcile.
+let bannerReconcile = ReconcileCoalescer { await reconcileDeliveredBanners() }
+
+/// The reconcile after a check-off in an app EXTENSION (a widget intent,
+/// the Watch's Smart Stack card) — started, not awaited: intents run one at
+/// a time, and a tap must not wait on a second request. As
+/// `kickWidgetOutbox` does for its sends, it asks the system for time to
+/// finish (`performExpiringActivity`; an activity assertion on macOS); cut
+/// off, nothing is lost but this one cleanup — the next reconcile point
+/// (a dismiss push, the app going to the background) still comes.
+///
+/// Whether iOS lets a widget extension read the app's delivered banners is
+/// not proven (2026-12-08): if it can't, `deliveredNotifications()` comes
+/// back empty and nothing is sent.
+func kickBannerReconcile() {
+    runWithExpiringActivity(reason: "Clearing stale banners") { await bannerReconcile.request() }
+}
+
+/// Start `work` detached, WITHOUT waiting for it, and ask the system for
+/// time to finish it — an app extension's way (there is no
+/// `beginBackgroundTask` in one). `performExpiringActivity`'s block runs on a
+/// background queue and holds the assertion until `work` finishes; it is
+/// called with `expired == true` straight away when the system can't grant
+/// the time, so `work` starts unconditionally and the activity only asks
+/// not to be suspended. macOS has no `performExpiringActivity`: an activity
+/// assertion keeps the extension from being napped instead. Shared by the
+/// widget outbox's drain (`kickWidgetOutbox`) and the reconcile.
+func runWithExpiringActivity(reason: String, _ work: @escaping @Sendable () async -> Void) {
+    #if os(macOS)
+    Task.detached {
+        let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated], reason: reason)
+        await work()
+        ProcessInfo.processInfo.endActivity(activity)
+    }
+    #else
+    let run = Task.detached { await work() }
+    ProcessInfo.processInfo.performExpiringActivity(withReason: reason) { expired in
+        guard !expired else { return }
+        let finished = DispatchSemaphore(value: 0)
+        Task.detached {
+            await run.value
+            finished.signal()
+        }
+        finished.wait()
+    }
+    #endif
 }

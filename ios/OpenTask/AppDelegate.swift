@@ -81,6 +81,16 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
         }
     }
 
+    /// The watch app's "reconcile your banners" (2026-12-08,
+    /// `WatchMessage.reconcileBanners`): a tap there landed, and a banner
+    /// here may be stale — a period it emptied. The message wakes this app
+    /// in the background; the reconcile runs under a background task, as on
+    /// going to the background.
+    func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        guard message[WatchMessage.reconcileBanners] as? Bool == true else { return }
+        DispatchQueue.main.async { self.reconcileBannersOnBackground() }
+    }
+
     func sessionDidBecomeInactive(_ session: WCSession) {}
     func sessionDidDeactivate(_ session: WCSession) {
         // Re-activate for session switching (e.g., when user switches Watch)

@@ -337,6 +337,7 @@ final class WatchViewModel: ObservableObject {
                 // click is the whole feedback, as on a segment row; only a
                 // failure buzzes.
                 WidgetCenter.shared.reloadAllTimelines()
+                Self.reconcileBannersAfterTap()
             } catch {
                 ledger.drop(key, token: token)
                 WKInterfaceDevice.current().play(.failure)
@@ -627,6 +628,7 @@ final class WatchViewModel: ObservableObject {
                 // click is the whole feedback, as on a segment row; only a
                 // failure buzzes.
                 WidgetCenter.shared.reloadAllTimelines()
+                Self.reconcileBannersAfterTap()
             } catch {
                 ledger.drop(key, token: token)
                 WKInterfaceDevice.current().play(.failure)
@@ -838,9 +840,37 @@ final class WatchViewModel: ObservableObject {
     /// (`APIClient.undoRecorder` records it before the call returns), so this
     /// only redraws the button — and, against an older server, counts the
     /// new entry the way the counts would.
+    ///
+    /// Also the banner reconcile (2026-12-08): every landed tap may have
+    /// left a delivered banner stale — a period it emptied — on this watch
+    /// and on the phone (`reconcileBannersAfterTap`).
     private func noteOwnAction() {
         if !WatchCache.undoScope.scoped { legacyUndoable = max(legacyUndoable, 0) + 1 }
         refreshUndo()
+        Self.reconcileBannersAfterTap()
+    }
+
+    /// After a tap here landed (2026-12-08): reconcile this watch's
+    /// delivered banners, and ask the phone to reconcile its own — they are
+    /// separate (the watch app registers its own push token), and nothing
+    /// else tells the phone: the dismiss push is budgeted. Coalesced, so a
+    /// run of taps asks once while a reconcile is out and once after.
+    /// Started after the tap's click, never awaited by it. The two
+    /// `markDone` taps call this directly; every other tap through
+    /// `noteOwnAction`.
+    ///
+    /// The phone is asked FIRST: `sendMessage` only reaches it while this
+    /// app is active, and the watch's own reconcile can take seconds — a
+    /// dropped wrist in between would lose the phone's half. The server
+    /// change has already landed, so the phone's reconcile doesn't depend on
+    /// the watch's.
+    private static let tapReconcile = ReconcileCoalescer {
+        askPhoneToReconcileBanners()
+        await reconcileDeliveredBanners()
+    }
+
+    private static func reconcileBannersAfterTap() {
+        Task { await tapReconcile.request() }
     }
 
     /// The toolbar Undo (scoped since 2026-10-26, `UndoScope`): only the

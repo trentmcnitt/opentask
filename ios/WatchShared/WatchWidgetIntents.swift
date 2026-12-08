@@ -86,6 +86,7 @@ enum CardConsider {
         do {
             try await APIClient.shared.markDone(taskId: taskId)
             WatchCache.markReminderConsidered(taskId: taskId)
+            kickBannerReconcile()
         } catch {
             WatchWidgetState.clearPendingDone(taskId: taskId)
         }
@@ -112,6 +113,7 @@ enum CardConsider {
         do {
             try await APIClient.shared.considerSegmentTasks(ids: [taskId])
             WatchCache.editSegmentRow(taskId: taskId) { $0.consideredByTap() }
+            kickBannerReconcile()
         } catch {
             WatchWidgetState.clearPendingPrompt(key: key)
         }
@@ -183,6 +185,7 @@ struct ActOnPromptCardIntent: AppIntent {
                 let byId = Dictionary(result.tasks.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
                 WatchCache.saveTasks(cached.tasks.map { byId[$0.id] ?? $0 }, projects: cached.projects)
             }
+            kickBannerReconcile()
         } catch {
             // Likeliest: a key from before midnight. The tombstone goes, and
             // the post-perform reload fetches today's prompts.
@@ -250,6 +253,7 @@ struct CompleteSegmentCardIntent: AppIntent {
         do {
             try await APIClient.shared.markDone(taskId: taskId)
             WatchCache.editSegmentRow(taskId: taskId) { $0.left == nil ? $0.leaving(.done) : $0 }
+            kickBannerReconcile()
         } catch {
             WatchWidgetState.clearPendingDone(taskId: taskId)
         }

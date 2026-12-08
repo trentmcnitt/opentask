@@ -44,6 +44,7 @@
 		156A48A4D3D55B69E284CFA4 /* WidgetPushRegistration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D3E2F1F151ECE60CDFE1524 /* WidgetPushRegistration.swift */; };
 		161ED908F8B6F869443891BD /* PreviewLocalData.swift in Sources */ = {isa = PBXBuildFile; fileRef = A35CC02E60319C491BD7DB22 /* PreviewLocalData.swift */; };
 		16E01EEDD0FF0DD9247D3962 /* SetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54BBA7157D64D84DE2038504 /* SetupView.swift */; };
+		175765A4F8D780316D69EA21 /* ReconcileCoalescerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9D48E0D874D3FC9233E1202 /* ReconcileCoalescerTests.swift */; };
 		17B6218EEC0140173926544B /* NotificationChecklist.swift in Sources */ = {isa = PBXBuildFile; fileRef = 181DCFC8BA0B8166D0C8DDB8 /* NotificationChecklist.swift */; };
 		19D659B8320BA4F9368D43E2 /* TasksTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0431240DA3532D2272FDFAC /* TasksTimeline.swift */; };
 		1A1131E268CC52CAA6F32234 /* TasksWidgetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5E6B867A41342C3900ECE01 /* TasksWidgetViews.swift */; };
@@ -591,6 +592,7 @@
 		C92C74F59E9D3BDE167E4172 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		C93991B196F33DC054AF3D3C /* Fixtures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Fixtures.swift; sourceTree = "<group>"; };
 		C96B2E041EAF0E38730453F4 /* reminders-deck.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "reminders-deck.json"; sourceTree = "<group>"; };
+		C9D48E0D874D3FC9233E1202 /* ReconcileCoalescerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReconcileCoalescerTests.swift; sourceTree = "<group>"; };
 		CA6B897C53879FC8D116C9BA /* notifications-stale.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "notifications-stale.json"; sourceTree = "<group>"; };
 		CB9E0F6B81614554A449E3E5 /* quota-prompts-restore.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "quota-prompts-restore.json"; sourceTree = "<group>"; };
 		CCEA4FB581FB3B2E6B2CBB65 /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
@@ -834,6 +836,7 @@
 				A13865C4D7DA320D5CAA82CE /* QuotaCountTests.swift */,
 				81444AA435E750279396E307 /* QuotaPromptDTOTests.swift */,
 				0EBB1F0D8B23725D4EB9DC21 /* QuotaRulesTests.swift */,
+				C9D48E0D874D3FC9233E1202 /* ReconcileCoalescerTests.swift */,
 				700281E5CE4D89D08424F789 /* RecurrenceSummaryTests.swift */,
 				66F55B00C71CE13AA7C728AA /* ReminderDayProgressTests.swift */,
 				78E5FF010C65E6749E3F052B /* ReminderDefaultPageTests.swift */,
@@ -1459,6 +1462,7 @@
 				69E395ADE46A3F056A24AE8C /* QuotaRules.swift in Sources */,
 				770EF3B5D76EE47517B10CFF /* QuotaRulesTests.swift in Sources */,
 				C8A2D931C2EC9D35840F44B7 /* QuotaSegments.swift in Sources */,
+				175765A4F8D780316D69EA21 /* ReconcileCoalescerTests.swift in Sources */,
 				5B12270DDC56B7FDB9FAEE3C /* RecurrenceSummary.swift in Sources */,
 				1D457179C4A93CDCB0FFFCA7 /* RecurrenceSummaryTests.swift in Sources */,
 				2426A761DC8152786638EF55 /* ReminderDayProgress.swift in Sources */,
