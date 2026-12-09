@@ -29,6 +29,10 @@ enum TaskNotificationList {
     static let allNextPeriod = Row(
         identifier: NotificationAction.snoozeAllSlotNext, title: "All \u{2192} Next period"
     )
+    /// The overdue checklist's other sweep row (TNC-10, 2026-12-09): every
+    /// overdue task one hour on — the summary's "All +1hr" identifier, in
+    /// the checklist's "+1 hour" words.
+    static let allPlusHour = Row(identifier: NotificationAction.snoozeAll1hr, title: "All +1 hour")
 
     /// The registered category's rows. The two period rows need a cached
     /// period: with none there is nothing to move a task to.

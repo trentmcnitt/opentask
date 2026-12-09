@@ -15,12 +15,13 @@ private let sizeLog = Logger(subsystem: "io.mcnitt.opentask.notification", categ
 ///
 /// Handles three notification categories:
 /// - **TASK_REMINDER**: the overdue checklist (2026-11-21, `OverdueChecklist`,
-///   TNC-1…9) over the grid — the pressed task first and checked, the user's
+///   TNC-1…10) over the grid — the pressed task first and checked, the user's
 ///   other overdue tasks under it; Done and every time act on the checked
-///   set. The grid counts from the task's own time.
+///   set; with more than one listed, "All → Next period" and "All +1 hour"
+///   sweep every overdue task (TNC-10). The grid counts from the task's own
+///   time.
 /// - **TASK_SUMMARY**: the same checklist with no held row and nothing
-///   checked; "All → Next period" (the sweep) while nothing is. The grid
-///   counts from now.
+///   checked, the All rows with it. The grid counts from now.
 /// - **SLOT_REMINDER**: a §6 period — the period checklist (`PeriodChecklist`,
 ///   `PeriodChecklistView`) instead of the grid, committed with one bulk
 ///   request, or moved to a later period today with one
@@ -576,7 +577,7 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
         }
     }
 
-    // MARK: - Overdue Checklist (2026-11-21, TNC-1…9)
+    // MARK: - Overdue Checklist (2026-11-21, TNC-1…10)
 
     /// Build the overdue checklist for a task notification or a summary.
     ///
@@ -697,20 +698,36 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
                 completion(.dismiss)
 
             case .sweep:
-                // "All → Next period" on a summary with nothing checked: the
-                // ordinary sweep, which clears the moved tasks' banners.
+                // "All → Next period" or "All +1 hour" (TNC-10): the ordinary
+                // sweep of every overdue task, whatever is checked, which
+                // clears the moved tasks' banners.
+                // Always the summary's sweep (`OverdueChecklist.sweepCategory`):
+                // nothing forced in, so a pressed task that was handled
+                // elsewhere, or an unchecked Urgent one, isn't sent with it.
                 do {
-                    _ = try await NotificationActionRunner.perform(
-                        category: content.categoryIdentifier,
+                    let outcome = try await NotificationActionRunner.perform(
+                        category: OverdueChecklist.sweepCategory,
                         action: .button(response.actionIdentifier),
                         userInfo: content.userInfo,
                         customDueAt: nil,
                         api: APIClient.shared,
                         dismissAfterSweep: dismissNotificationsAfterSweep
                     )
+                    guard case .swept(let result) = outcome else {
+                        completion(.doNotDismiss)
+                        return
+                    }
                     forgetChecklist()
-                    await afterCommit(response, removingOwnBanner: true)
-                    completion(.dismiss)
+                    let removesOwn = OverdueChecklist.sweepRemovesOwnBanner(heldId: model.state.heldId, result: result)
+                    await afterCommit(response, removingOwnBanner: removesOwn)
+                    if removesOwn {
+                        completion(.dismiss)
+                    } else {
+                        // The sweep held the pressed task back (High, Urgent):
+                        // still overdue, so its banner stays (TNC-7).
+                        completion(.doNotDismiss)
+                        extensionContext?.dismissNotificationContentExtension()
+                    }
                 } catch {
                     print("[OpenTask] Overdue checklist sweep error: \(error)")
                     completion(.doNotDismiss)

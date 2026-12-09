@@ -17,7 +17,8 @@ import Foundation
 ///   and "All → <custom time>" — bulk snoozes with NO `include_task_ids`,
 ///   since no single task was picked. (The content extension's long-press is
 ///   the overdue checklist, which sends its checked set itself and comes here
-///   only for "All → Next period" — `OverdueChecklist`, 2026-11-21.)
+///   only for its All rows, "All → Next period" and "All +1 hour" — always as
+///   this category, from a task notification too: `OverdueChecklist`, TNC-10.)
 /// - `SLOT_REMINDER` (§6, the slot is the unit): "Complete all" completes the
 ///   slot's pending reminders (and considers its waiting quota prompts). The
 ///   content extension's staged checklist commit is NOT here — it is its own

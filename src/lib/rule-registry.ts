@@ -1421,6 +1421,11 @@ export const RULE_REGISTRY = {
     symbol: 'static func intent(',
     pins: ['ios/Tests/Logic/OverdueChecklistTests.swift#TNC-9'],
   },
+  'TNC-10': {
+    home: 'ios/Shared/OverdueChecklist.swift',
+    symbol: 'static func allRows',
+    pins: ['ios/Tests/Logic/OverdueChecklistTests.swift#TNC-10'],
+  },
   'NCL-1': {
     home: 'ios/Shared/NotificationChecklist.swift',
     symbol: 'struct ChecklistState',
