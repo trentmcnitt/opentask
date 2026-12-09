@@ -697,8 +697,9 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
                 completion(.dismiss)
 
             case .sweep:
-                // "All → Next period" on a summary with nothing checked: the
-                // ordinary sweep, which clears the moved tasks' banners.
+                // "All → Next period" or "All +1 hour" (TNC-10): the ordinary
+                // sweep of every overdue task, whatever is checked, which
+                // clears the moved tasks' banners.
                 do {
                     _ = try await NotificationActionRunner.perform(
                         category: content.categoryIdentifier,

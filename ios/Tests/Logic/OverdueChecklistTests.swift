@@ -169,20 +169,22 @@ final class OverdueChecklistTests: XCTestCase {
         state.apply(fetched: overdue(4))
         XCTAssertEqual(titles(actions(state)), [
             "Done",
+            "All \u{2192} Next period",
+            "All +1 hour",
             "Midday \u{00B7} \(clock(local(12)))",
             "+1 hour \u{00B7} \(clock(local(11)))",
             "Afternoon \u{00B7} \(clock(local(15)))",
-            "Evening \u{00B7} \(clock(local(20, 30)))",
             "Cancel",
         ])
         state.toggle(2)
         state.toggle(3)
         XCTAssertEqual(titles(actions(state)), [
             "Done (3)",
+            "All \u{2192} Next period",
+            "All +1 hour",
             "Midday \u{00B7} \(clock(local(12))) (3)",
             "+1 hour \u{00B7} \(clock(local(11))) (3)",
             "Afternoon \u{00B7} \(clock(local(15))) (3)",
-            "Evening \u{00B7} \(clock(local(20, 30))) (3)",
             "Cancel",
         ])
     }
@@ -196,10 +198,11 @@ final class OverdueChecklistTests: XCTestCase {
         XCTAssertEqual(state.checked, Set(1...7))
         XCTAssertEqual(titles(actions(state)), [
             "Done (7)",
+            "All \u{2192} Next period",
+            "All +1 hour",
             "Midday \u{00B7} \(clock(local(12))) (7)",
             "+1 hour \u{00B7} \(clock(local(11))) (7)",
             "Afternoon \u{00B7} \(clock(local(15))) (7)",
-            "Evening \u{00B7} \(clock(local(20, 30))) (7)",
             "Cancel",
         ])
         XCTAssertEqual(ids(state.checkedRows), [1, 2, 3, 4, 5, 6, 7])
@@ -210,8 +213,11 @@ final class OverdueChecklistTests: XCTestCase {
         state.apply(fetched: overdue(3))
         state.toggle(2)
         let rows = actions(state, picked: local(16))
-        XCTAssertEqual(titles(rows), ["Done (2)", "\(clock(local(16))) (2)", "Cancel"])
-        XCTAssertEqual(actionIds(rows), [NotificationAction.done, NotificationAction.snoozeCustom, NotificationAction.cancel])
+        XCTAssertEqual(titles(rows), ["Done (2)", "All \u{2192} Next period", "All +1 hour", "\(clock(local(16))) (2)", "Cancel"])
+        XCTAssertEqual(actionIds(rows), [
+            NotificationAction.done, NotificationAction.snoozeAllSlotNext, NotificationAction.snoozeAll1hr,
+            NotificationAction.snoozeCustom, NotificationAction.cancel,
+        ])
     }
 
     func testTNC4_namesTwoPeriodsAfterTheNextAtMost() {
@@ -224,11 +230,18 @@ final class OverdueChecklistTests: XCTestCase {
 
     // MARK: - TNC-5 nothing checked
 
-    func testTNC5_nothingCheckedLeavesOnlyCancel() {
+    func testTNC5_nothingCheckedLeavesTheAllRowsAndCancel() {
         var state = held()
         state.apply(fetched: overdue(3))
         state.toggle(1)
-        XCTAssertEqual(actionIds(actions(state)), [NotificationAction.cancel])
+        XCTAssertEqual(
+            actionIds(actions(state)),
+            [NotificationAction.snoozeAllSlotNext, NotificationAction.snoozeAll1hr, NotificationAction.cancel]
+        )
+        // One task listed, nothing checked: only Cancel.
+        var one = held()
+        one.toggle(1)
+        XCTAssertEqual(actionIds(actions(one)), [NotificationAction.cancel])
         XCTAssertEqual(state.headerCount, "3 \(TaskWording.overdueLower)")
     }
 
@@ -237,13 +250,41 @@ final class OverdueChecklistTests: XCTestCase {
         state.apply(fetched: overdue(9))
         XCTAssertNil(state.heldId)
         XCTAssertTrue(state.checked.isEmpty)
-        XCTAssertEqual(actionIds(actions(state)), [NotificationAction.snoozeAllSlotNext, NotificationAction.cancel])
-        // No cached period: no sweep row.
-        XCTAssertEqual(actionIds(actions(state, slots: [])), [NotificationAction.cancel])
-        // Once something is checked, the checked set's rows.
+        XCTAssertEqual(
+            actionIds(actions(state)),
+            [NotificationAction.snoozeAllSlotNext, NotificationAction.snoozeAll1hr, NotificationAction.cancel]
+        )
+        // No cached period: no next-period sweep; the hour's stays.
+        XCTAssertEqual(actionIds(actions(state, slots: [])), [NotificationAction.snoozeAll1hr, NotificationAction.cancel])
+        // Once something is checked, Done first, the All rows after it.
         state.toggle(4)
-        XCTAssertEqual(actionIds(actions(state)).first, NotificationAction.done)
-        XCTAssertFalse(actionIds(actions(state)).contains(NotificationAction.snoozeAllSlotNext))
+        XCTAssertEqual(
+            Array(actionIds(actions(state)).prefix(3)),
+            [NotificationAction.done, NotificationAction.snoozeAllSlotNext, NotificationAction.snoozeAll1hr]
+        )
+    }
+
+    // MARK: - TNC-10 the All rows
+
+    func testTNC10_severalOverdueAddTheTwoSweepsAfterDoneAndNameOnePeriodLess() {
+        var state = held()
+        state.apply(fetched: overdue(3))
+        let rows = actions(state)
+        XCTAssertEqual(Array(actionIds(rows).prefix(3)), [
+            NotificationAction.done, NotificationAction.snoozeAllSlotNext, NotificationAction.snoozeAll1hr,
+        ])
+        XCTAssertEqual(rows.count, 7, "Done, two All rows, next period, +1 hour, one more period, Cancel")
+        // The All titles never carry the checked count: they act on every task.
+        state.toggle(2)
+        XCTAssertEqual(titles(actions(state))[1], "All \u{2192} Next period")
+        XCTAssertEqual(titles(actions(state))[2], "All +1 hour")
+    }
+
+    func testTNC10_oneOverdueTaskHasNoAllRows() {
+        let rows = actions(held())
+        XCTAssertFalse(actionIds(rows).contains(NotificationAction.snoozeAll1hr))
+        XCTAssertFalse(actionIds(rows).contains(NotificationAction.snoozeAllSlotNext))
+        XCTAssertEqual(titles(rows).count, 6, "Done, next period, +1 hour, two more periods, Cancel")
     }
 
     // MARK: - TNC-6 the re-check
@@ -326,6 +367,7 @@ final class OverdueChecklistTests: XCTestCase {
         XCTAssertEqual(intent(NotificationAction.snoozeSlotIdentifier(startTime: "05:00")), .none, "a period that is gone")
         XCTAssertEqual(intent(NotificationAction.snoozeNextPeriod, slots: []), .none, "no cached period")
         XCTAssertEqual(intent(NotificationAction.snoozeAllSlotNext), .sweep)
+        XCTAssertEqual(intent(NotificationAction.snoozeAll1hr), .sweep)
     }
 
     func testTNC9_noCachedPeriodLeavesDonePlusHourAndCancel() {
