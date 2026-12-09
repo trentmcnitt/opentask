@@ -37,59 +37,39 @@ import { useTimezone } from '@/hooks/useTimezone'
 import { useIsMobile } from '@/hooks/useIsMobile'
 import { useEditorHost } from '@/hooks/useEditorHost'
 import { formatBulkRecurrence } from '@/lib/format-rrule'
-import { formatTimeInTimezone } from '@/lib/format-date'
 import { taskWord } from '@/lib/utils'
 import { DirtyCard } from '@/components/DirtyCard'
 import { BarAction, SelectionBarShell, type TitleSave } from '@/components/SelectionBarShell'
 import { DeckVerb, MoreVerb, TargetVerb } from '@/components/SelectionBarVerbs'
 import { shareTasks } from '@/lib/share-task'
+import { SelectionMoveConfirm, useSelectionMoveConfirm } from '@/components/SelectionMoveConfirm'
+import { planSelectionMove, selectionMoveIds } from '@/lib/defer-selection'
 import type { Task, Project } from '@/types'
 
 interface SnoozeCategories {
   overdue: Task[]
-  notYetDue: Task[] // relative snooze only (no target time to split on)
-  dueBeforeTarget: Task[] // absolute: due between now and target (auto-included)
-  dueAfterTarget: Task[] // absolute: due at or after target (opt-in checkbox)
-  noDueDate: Task[]
+  notYetDue: Task[]
 }
 
 /**
- * Partition tasks into categories for snooze confirmation.
- * Pre-filters only done tasks. P3/P4 (High/Urgent) tasks ARE included — the
- * server respects explicit selections (via `include_task_ids`), and the user
- * deliberately picked these tasks, so hiding high/urgent ones from the
- * confirmation dialog would be misleading.
+ * A RELATIVE date change (+1h) on several tasks: which are over target
+ * (moved) and which not yet (opt-in, the checkbox). Done tasks are left out.
+ * P3/P4 (High/Urgent) tasks ARE included — the user deliberately picked these
+ * tasks, so hiding high/urgent ones from the confirmation would be misleading.
  *
- * For absolute snooze (targetTime provided), splits not-yet-due tasks into
- * "due before target" (auto-included — snooze pushes them later) and
- * "due after target" (opt-in — snooze would pull them earlier).
- * For relative snooze, all not-yet-due tasks go into notYetDue.
+ * An ABSOLUTE date change goes through the selection-move confirmation
+ * instead (RULE SEL-MOVE-ASK, Trent 2026-12-09) — see `handlePanelSaveAll`.
  */
-function categorizeTasksForSnooze(tasks: Task[], targetTime?: string): SnoozeCategories {
+function categorizeTasksForSnooze(tasks: Task[]): SnoozeCategories {
   const now = new Date()
-  const target = targetTime ? new Date(targetTime) : null
   const overdue: Task[] = []
   const notYetDue: Task[] = []
-  const dueBeforeTarget: Task[] = []
-  const dueAfterTarget: Task[] = []
-  const noDueDate: Task[] = []
-
   for (const task of tasks) {
-    if (task.done) continue
-    if (!task.due_at) {
-      noDueDate.push(task)
-    } else if (targetArrived(task.due_at, now)) {
-      overdue.push(task)
-    } else if (target && new Date(task.due_at) >= target) {
-      dueAfterTarget.push(task)
-    } else if (target) {
-      dueBeforeTarget.push(task)
-    } else {
-      notYetDue.push(task)
-    }
+    if (task.done || !task.due_at) continue
+    if (targetArrived(task.due_at, now)) overdue.push(task)
+    else notYetDue.push(task)
   }
-
-  return { overdue, notYetDue, dueBeforeTarget, dueAfterTarget, noDueDate }
+  return { overdue, notYetDue }
 }
 
 interface SelectionActionSheetProps {
@@ -186,15 +166,11 @@ export function SelectionActionSheet({
   } = useEditorHost()
   const [showCloseConfirm, setShowCloseConfirm] = useState(false)
 
-  // Snooze confirmation dialog state.
-  // Dialog is open when snoozeCategories is non-null (no separate boolean needed).
-  // isAbsoluteSnooze is stored separately so we don't read pendingDateRef during render.
-  const [includeNoDueDate, setIncludeNoDueDate] = useState(false)
+  // The relative (+1h) confirmation: open when snoozeCategories is non-null.
   const [includeNotYetDue, setIncludeNotYetDue] = useState(false)
-  const [includeDueAfterTarget, setIncludeDueAfterTarget] = useState(false)
   const [snoozeCategories, setSnoozeCategories] = useState<SnoozeCategories | null>(null)
-  const [isAbsoluteSnooze, setIsAbsoluteSnooze] = useState(false)
-  const [snoozeTargetTime, setSnoozeTargetTime] = useState<string | null>(null)
+  // An absolute date's confirmation (RULE SEL-MOVE-ASK).
+  const moveConfirm = useSelectionMoveConfirm()
 
   const clearPendingState = useCallback(() => {
     pendingChangesRef.current = null
@@ -253,46 +229,80 @@ export function SelectionActionSheet({
   )
 
   // The QuickActionPanel collects and emits the full change set in a single
-  // `onSaveAll` callback. For multi-task selections with edge-case tasks
-  // (not-yet-due, no due date, due after target) we intercept and show a
-  // confirmation dialog before forwarding.
+  // `onSaveAll` callback. A date change on several tasks is checked first:
+  //
+  // - ABSOLUTE (a time picked): the selection-move plan (RULE SEL-MOVE-ASK,
+  //   Trent 2026-12-09: "whenever" a selection would move a target that
+  //   hasn't come yet). Every dated task takes the time, earlier or later;
+  //   when an upcoming target would move, the confirmation asks (Move N /
+  //   Move N past only / Cancel). Undated tasks stay OPT-IN, as before: with
+  //   any in the selection the same confirmation opens, with an unticked
+  //   "Include N tasks with no due date". The date goes to the answer's tasks
+  //   only (`dateTaskIds`) — the other fields to every task. A no-op is not
+  //   sent the date.
+  // - RELATIVE (+1h): the tasks not yet over target are opt-in (the checkbox).
   const handlePanelSaveAll = useCallback(
     async (changes: QuickActionPanelChanges) => {
       pendingChangesRef.current = changes
 
       const hasAbsoluteDate = changes.due_at !== undefined && changes.due_at !== null
       const hasRelativeDate = changes.delta_minutes !== undefined
-      const hasDateChange = hasAbsoluteDate || hasRelativeDate
 
       // Single-task selections skip the dialog — there's no edge case to
       // confirm when there's only one task. The user's explicit tap on "+1h"
       // or a preset is unambiguous.
-      if (!hasDateChange || selectedCount <= 1) {
+      if (!(hasAbsoluteDate || hasRelativeDate) || selectedCount <= 1) {
         await executeSave()
         return
       }
 
-      const isAbsolute = hasAbsoluteDate
-      const targetTime = isAbsolute ? (changes.due_at ?? undefined) : undefined
-      const categories = categorizeTasksForSnooze(selectedTasks, targetTime ?? undefined)
+      if (hasAbsoluteDate) {
+        const open = selectedTasks.filter((t) => !t.done)
+        // Undated tasks are opt-in here, as they always were (the editor's
+        // deliberate opt-out; only a Target pick gives them a first target):
+        // the plan covers the dated ones, the box adds the rest.
+        const undated = open.filter((t) => !t.due_at).map((t) => t.id)
+        const plan = planSelectionMove(
+          open.filter((t) => t.due_at),
+          'target',
+          changes.due_at as string,
+          new Date(),
+        )
+        if (!plan.ask && undated.length === 0) {
+          await executeSave(selectionMoveIds(plan, 'all'))
+          return
+        }
+        moveConfirm.ask(
+          plan,
+          // The panel already handed its changes over (and reset); a failure
+          // here is toasted by the parent, and the sheet and selection stay.
+          (scope, optedIn) =>
+            void executeSave([...selectionMoveIds(plan, scope), ...(optedIn ? undated : [])]).catch(
+              () => {},
+            ),
+          () => {
+            pendingChangesRef.current = null
+          },
+          undated.length > 0
+            ? {
+                label: `Include ${undated.length} ${taskWord(undated.length)} with no due date`,
+                count: undated.length,
+              }
+            : undefined,
+        )
+        return
+      }
 
-      const hasEdgeCase = isAbsolute
-        ? categories.dueAfterTarget.length > 0 || categories.noDueDate.length > 0
-        : categories.notYetDue.length > 0
-
-      if (hasEdgeCase) {
+      const categories = categorizeTasksForSnooze(selectedTasks)
+      if (categories.notYetDue.length > 0) {
         setSnoozeCategories(categories)
-        setIsAbsoluteSnooze(isAbsolute)
-        setSnoozeTargetTime(targetTime ?? null)
-        setIncludeNoDueDate(false)
         setIncludeNotYetDue(false)
-        setIncludeDueAfterTarget(false)
         return
       }
 
       await executeSave()
     },
-    [selectedCount, selectedTasks, executeSave],
+    [selectedCount, selectedTasks, executeSave, moveConfirm],
   )
 
   // Cancel button: discard changes, close, keep selection
@@ -336,41 +346,19 @@ export function SelectionActionSheet({
     setShowCloseConfirm(false)
   }, [commit])
 
-  // Snooze confirmation: compute filtered IDs from checkbox state and proceed with save.
-  // Absolute: overdue + dueBeforeTarget are auto-included; dueAfterTarget and noDueDate are opt-in.
-  // Relative: overdue are auto-included; notYetDue is opt-in.
+  // The relative confirmation: the over-target tasks, and the not-yet-due ones
+  // when ticked.
   const handleSnoozeConfirm = useCallback(() => {
     const categories = snoozeCategories
     if (!categories) return
-
     const snoozeIds = categories.overdue.map((t) => t.id)
-    if (isAbsoluteSnooze) {
-      snoozeIds.push(...categories.dueBeforeTarget.map((t) => t.id))
-      if (includeDueAfterTarget) {
-        snoozeIds.push(...categories.dueAfterTarget.map((t) => t.id))
-      }
-    } else {
-      if (includeNotYetDue) {
-        snoozeIds.push(...categories.notYetDue.map((t) => t.id))
-      }
-    }
-    if (includeNoDueDate) {
-      snoozeIds.push(...categories.noDueDate.map((t) => t.id))
-    }
-
+    if (includeNotYetDue) snoozeIds.push(...categories.notYetDue.map((t) => t.id))
     setSnoozeCategories(null)
     // The panel already handed its changes over (and reset) before this dialog
     // opened; a failure here is toasted by the parent, and the sheet and
     // selection stay so the user can try again.
     executeSave(snoozeIds).catch(() => {})
-  }, [
-    snoozeCategories,
-    isAbsoluteSnooze,
-    includeNoDueDate,
-    includeNotYetDue,
-    includeDueAfterTarget,
-    executeSave,
-  ])
+  }, [snoozeCategories, includeNotYetDue, executeSave])
 
   const handleSnoozeCancelConfirm = useCallback(() => {
     setSnoozeCategories(null)
@@ -527,47 +515,12 @@ export function SelectionActionSheet({
             <AlertDialogTitle>Confirm date change</AlertDialogTitle>
             <AlertDialogDescription>
               {snoozeCategories &&
-                (() => {
-                  const autoCount = isAbsoluteSnooze
-                    ? snoozeCategories.overdue.length + snoozeCategories.dueBeforeTarget.length
-                    : snoozeCategories.overdue.length
-                  return `${autoCount} ${taskWord(autoCount)} will be deferred.`
-                })()}
+                `${snoozeCategories.overdue.length} ${taskWord(snoozeCategories.overdue.length)} will be deferred.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
 
           <div className="space-y-3 py-2">
-            {/* Absolute snooze: checkbox for tasks due after the target time */}
-            {snoozeCategories && isAbsoluteSnooze && snoozeCategories.dueAfterTarget.length > 0 && (
-              <label className="flex cursor-pointer items-center gap-3">
-                <Checkbox
-                  checked={includeDueAfterTarget}
-                  onCheckedChange={(checked) => setIncludeDueAfterTarget(checked === true)}
-                />
-                <span className="text-sm">
-                  Include {snoozeCategories.dueAfterTarget.length}{' '}
-                  {taskWord(snoozeCategories.dueAfterTarget.length)} due after{' '}
-                  {snoozeTargetTime && formatTimeInTimezone(snoozeTargetTime, timezone)}
-                </span>
-              </label>
-            )}
-
-            {/* Absolute snooze: checkbox for tasks with no due date */}
-            {snoozeCategories && isAbsoluteSnooze && snoozeCategories.noDueDate.length > 0 && (
-              <label className="flex cursor-pointer items-center gap-3">
-                <Checkbox
-                  checked={includeNoDueDate}
-                  onCheckedChange={(checked) => setIncludeNoDueDate(checked === true)}
-                />
-                <span className="text-sm">
-                  Include {snoozeCategories.noDueDate.length}{' '}
-                  {taskWord(snoozeCategories.noDueDate.length)} with no due date
-                </span>
-              </label>
-            )}
-
-            {/* Relative snooze: checkbox for tasks not yet due */}
-            {snoozeCategories && !isAbsoluteSnooze && snoozeCategories.notYetDue.length > 0 && (
+            {snoozeCategories && snoozeCategories.notYetDue.length > 0 && (
               <label className="flex cursor-pointer items-center gap-3">
                 <Checkbox
                   checked={includeNotYetDue}
@@ -587,20 +540,20 @@ export function SelectionActionSheet({
               {(() => {
                 const cats = snoozeCategories
                 if (!cats) return 'Apply'
-                let count = cats.overdue.length
-                if (isAbsoluteSnooze) {
-                  count += cats.dueBeforeTarget.length
-                  if (includeDueAfterTarget) count += cats.dueAfterTarget.length
-                } else {
-                  if (includeNotYetDue) count += cats.notYetDue.length
-                }
-                if (includeNoDueDate) count += cats.noDueDate.length
+                const count = cats.overdue.length + (includeNotYetDue ? cats.notYetDue.length : 0)
                 return `Apply to ${count} ${taskWord(count)}`
               })()}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <SelectionMoveConfirm
+        request={moveConfirm.request}
+        timezone={timezone}
+        onChoose={moveConfirm.choose}
+        onCancel={moveConfirm.cancel}
+      />
     </>
   )
 }

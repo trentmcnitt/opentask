@@ -117,7 +117,8 @@ import { useJumpToTaskList } from '@/hooks/useJumpToTaskList'
 import { useFilterSection } from '@/hooks/useFilterSection'
 import { useTaskCounts, useDateFacetCounts } from '@/hooks/useTaskCounts'
 import { useDashboardNow, useAutoClearOverdueFilter } from '@/hooks/useDashboardNow'
-import { useSnoozeOverdue } from '@/hooks/useSnoozeOverdue'
+import { useSnoozeOverdue, useTargetSelected } from '@/hooks/useSnoozeOverdue'
+import { SelectionMoveConfirm, useSelectionMoveConfirm } from '@/components/SelectionMoveConfirm'
 import type { DueDateFilter } from '@/components/DueDateFilterBar'
 import { cn, taskWord } from '@/lib/utils'
 import { useAiInsights, type UseAiInsightsReturn } from '@/hooks/useAiInsights'
@@ -1655,6 +1656,9 @@ function HomeContent({
     return visibleTasks.filter((t) => selection.selectedIds.has(t.id))
   }, [visibleTasks, selection.selectedIds])
 
+  // A selection's Target or Defer asks first when it would move a target
+  // that hasn't come yet (RULE SEL-MOVE-ASK, Trent 2026-12-09).
+  const moveConfirm = useSelectionMoveConfirm()
   // The Defer button (clock and FAB): the selection when there is one, every
   // overdue task otherwise — see `useSnoozeOverdue`.
   const { snoozeOverdue: handleSnoozeAllOverdue, snoozeSelected: handleSnoozeSelected } =
@@ -1673,7 +1677,20 @@ function HomeContent({
       bulkSnoozeDefault,
       timeSlots,
       morningTime,
+      askToMove: moveConfirm.ask,
     })
+  // The selection bar's Target: a pick, earlier or later (`useTargetSelected`).
+  const handleTargetSelected = useTargetSelected({
+    selectedTasks,
+    onSelectedDone: selection.clear,
+    onSelectedRestore: selection.selectAll,
+    fetchTasks: refreshAll,
+    setTasks,
+    pending,
+    handleUndo: actions.handleUndo,
+    onUndoCountBump: actions.bumpUndoCount,
+    askToMove: moveConfirm.ask,
+  })
 
   // The task queue's select mode, Details with several picked (2026-10-30):
   // the list's bulk editor for them (`QUEUE_BULK_DETAILS_EVENT`).
@@ -1949,6 +1966,7 @@ function HomeContent({
         onSkipUntil={bulk.skipUntil}
         onSnoozeOverdue={handleSnoozeAllOverdue}
         onSnoozeSelected={handleSnoozeSelected}
+        onTargetSelected={handleTargetSelected}
         onDeckSelected={(day) => void deckSelected([...selection.selectedIds], day)}
         focusedTask={focusedTask}
         quickActionOpen={quickActionOpen}
@@ -2035,6 +2053,12 @@ function HomeContent({
         remindersRefreshRef={remindersRefreshRef}
         panelLift={panelLift}
         onPanelLiftApplied={consumeLift}
+      />
+      <SelectionMoveConfirm
+        request={moveConfirm.request}
+        timezone={timezone}
+        onChoose={moveConfirm.choose}
+        onCancel={moveConfirm.cancel}
       />
     </>
   )
@@ -2388,6 +2412,7 @@ function DashboardView({
   onSkipUntil,
   onSnoozeOverdue,
   onSnoozeSelected,
+  onTargetSelected,
   onDeckSelected,
   focusedTask,
   quickActionOpen,
@@ -2561,6 +2586,8 @@ function DashboardView({
   onSnoozeOverdue: (until?: string) => void
   /** The Defer button with a selection: defers `selectedTasks` (`useSnoozeOverdue`). */
   onSnoozeSelected: (until?: string) => void
+  /** The selection bar's Target: a pick for `selectedTasks` (`useTargetSelected`). */
+  onTargetSelected: (at: string) => void
   /** The selection bar's Deck: the selection on deck for a day (null: off). */
   onDeckSelected: (day: string | null) => void
   focusedTask: Task | null
@@ -3222,7 +3249,7 @@ function DashboardView({
         onClear={selection.clear}
         sticky={selection.sticky}
         onNavigateToDetail={onNavigateToDetail}
-        onTarget={(until) => onSnoozeSelected(until)}
+        onTarget={onTargetSelected}
         // No Deck when no pick can be decked — each in its deadline's safety
         // net (2026-11-07); a mixed pick decks the rest and the server
         // refuses the net's ("1 refused (deadline close)").

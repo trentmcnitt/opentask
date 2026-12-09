@@ -166,6 +166,11 @@ const ALLOWLIST: Record<string, [number, string]> = {
     1,
     `${ON_OPENTASK_DATE} (an entry's weekday beside its time: in its night the OpenTask day, else its own date — timedDay, from nightDay)`,
   ],
+  "src/lib/target-when.ts: return `${timedDay(n).toFormat('ccc, LLL d')}${n.night ? NIGHT_SUFFIX : ''} ${time}`":
+    [
+      1,
+      `${ON_OPENTASK_DATE} (a pick's time beyond tomorrow, beside its clock time: in its night the OpenTask day, else its own date — timedDay, from nightDay)`,
+    ],
   'src/core/ai/enrichment.ts: const base = today.weekday === 7 ? today.minus({ days: 1 }) : saturday':
     [1, `${ON_OPENTASK_DATE} ("this weekend": weekendDeckDay is given the OpenTask today)`],
   'src/core/ai/enrichment.ts: const day = base.plus({ days: named[0] - 6 })': [

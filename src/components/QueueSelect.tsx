@@ -1,8 +1,8 @@
 'use client'
 
-import { createContext, useCallback, useContext, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { Check, CheckCheck, FileText, Forward, Trash2 } from 'lucide-react'
-import { cn } from '@/lib/utils'
+import { cn, taskWord } from '@/lib/utils'
 import { checkAllNext } from '@/lib/check-all'
 import { BarAction, SelectionBarShell, type TitleSave } from '@/components/SelectionBarShell'
 import { DeckVerb, MoreVerb, TargetVerb } from '@/components/SelectionBarVerbs'
@@ -14,6 +14,16 @@ import { useBulkDeck } from '@/hooks/useBulkDeck'
 import { shareTasks } from '@/lib/share-task'
 import type { TaskSegmentActions } from '@/hooks/useTaskSegments'
 import type { Task } from '@/types'
+import { SelectionMoveConfirm, useSelectionMoveConfirm } from '@/components/SelectionMoveConfirm'
+import {
+  planSelectionMove,
+  plannedCaps,
+  selectionMoveIds,
+  selectionMoves,
+  selectionMoveSuffix,
+  staleMoveRequest,
+} from '@/lib/defer-selection'
+import { capitalized } from '@/lib/night-day'
 
 /**
  * THE TASK QUEUE'S SELECT MODE (Trent, 2026-10-30; mockups
@@ -194,52 +204,57 @@ export function useQueueSelectMode({
   const ids = picked.map((t) => t.id)
   const loose = ids.filter((id) => !net.has(id))
   const anyLoose = loose.length > 0
+  // The picks drawn on the card now: what a waiting Target may still send.
+  const target = useConfirmedTarget(actions, timezone, on ? ids : null)
   const act = (fn: () => unknown) => {
     void fn()
     finished()
   }
   const bar =
     on && picked.length > 0 ? (
-      <QueueSelectionBar
-        selectedTasks={picked}
-        timezone={timezone}
-        onConsider={anyLoose ? () => act(() => actions.considerMany(loose)) : undefined}
-        onDone={() => act(() => actions.doneMany(ids))}
-        onTarget={(until) => act(() => actions.targetMany(ids, until))}
-        onNotToday={anyLoose ? () => act(() => actions.notTodayMany(loose)) : undefined}
-        onDeck={anyLoose ? (day) => act(() => deck(loose, day)) : undefined}
-        onDetails={() => {
-          if (picked.length === 1) actions.openDetails(picked[0])
-          else window.dispatchEvent(new CustomEvent(QUEUE_BULK_DETAILS_EVENT, { detail: ids }))
-          leave()
-        }}
-        onDelete={() => act(() => actions.removeMany(ids))}
-        // The Select button's mode keeps the picks (the change is drawn on the
-        // rows they are); a hold's leaves once it lands.
-        onHorizon={(h) =>
-          void actions.horizonMany(ids, h).then(() => {
-            if (held) leave()
-          })
-        }
-        // The title, edited in place (2026-11-18): it never ends the
-        // selection, a hold's included — rename, then Done, is the order.
-        onTitleSave={(title) => actions.retitle(picked[0].id, title)}
-        onOpen={() => {
-          actions.openDetails(picked[0])
-          leave()
-        }}
-        onShowInList={() => {
-          requestShowInList(picked[0].id)
-          leave()
-        }}
-        onRemoveTargets={(some) => act(() => actions.removeTargetsMany(some))}
-        onHeadsUp={(some, on) => act(() => actions.headsUpMany(some, on))}
-        onSkipUntil={async (some, until) => {
-          await actions.skipUntilMany(some, until)
-          finished()
-        }}
-        onCancel={leave}
-      />
+      <>
+        {target.dialog}
+        <QueueSelectionBar
+          selectedTasks={picked}
+          timezone={timezone}
+          onConsider={anyLoose ? () => act(() => actions.considerMany(loose)) : undefined}
+          onDone={() => act(() => actions.doneMany(ids))}
+          onTarget={(until) => target.pick(picked, until, act)}
+          onNotToday={anyLoose ? () => act(() => actions.notTodayMany(loose)) : undefined}
+          onDeck={anyLoose ? (day) => act(() => deck(loose, day)) : undefined}
+          onDetails={() => {
+            if (picked.length === 1) actions.openDetails(picked[0])
+            else window.dispatchEvent(new CustomEvent(QUEUE_BULK_DETAILS_EVENT, { detail: ids }))
+            leave()
+          }}
+          onDelete={() => act(() => actions.removeMany(ids))}
+          // The Select button's mode keeps the picks (the change is drawn on the
+          // rows they are); a hold's leaves once it lands.
+          onHorizon={(h) =>
+            void actions.horizonMany(ids, h).then(() => {
+              if (held) leave()
+            })
+          }
+          // The title, edited in place (2026-11-18): it never ends the
+          // selection, a hold's included — rename, then Done, is the order.
+          onTitleSave={(title) => actions.retitle(picked[0].id, title)}
+          onOpen={() => {
+            actions.openDetails(picked[0])
+            leave()
+          }}
+          onShowInList={() => {
+            requestShowInList(picked[0].id)
+            leave()
+          }}
+          onRemoveTargets={(some) => act(() => actions.removeTargetsMany(some))}
+          onHeadsUp={(some, on) => act(() => actions.headsUpMany(some, on))}
+          onSkipUntil={async (some, until) => {
+            await actions.skipUntilMany(some, until)
+            finished()
+          }}
+          onCancel={leave}
+        />
+      </>
     ) : null
   return {
     on,
@@ -276,6 +291,70 @@ export function QueueSelectToggle({ on, onToggle }: { on: boolean; onToggle: () 
       Select
     </button>
   )
+}
+
+/**
+ * The queue bar's Target (Trent, 2026-12-09): a pick, earlier or later
+ * (`targetMany`, `target-today` — with the queue's considered stamps); asks
+ * first when an upcoming target on several picks would move (RULE
+ * SEL-MOVE-ASK, home: src/lib/defer-selection.ts). Cancel sends nothing and
+ * keeps the picks; an answer runs `act` (the verb, then the picks finish).
+ * `target-today` counts no deadline stops, so the toast's come from the plan
+ * (`plannedCaps`).
+ *
+ * A ROW ALREADY AT THE TIME IS STILL SENT (`withNoops`): the queue's pick
+ * marks it considered, so it finishes on the press as it always did. It is
+ * not a move — "Move N" and "Targeted N" count the real moves — and the toast
+ * says "· 1 already there, marked". Every pick already there: sent at once,
+ * no dialog (a consider by target).
+ *
+ * NEVER A STALE ANSWER: a waiting request is dropped once any task it would
+ * send is no longer a picked row on the card (`staleMoveRequest`) — a sync
+ * refresh can take one off while the dialog is open, unmounting the bar and
+ * the dialog with it — or select mode ends. So a later Move, or the next
+ * pick, can never send a task the user no longer sees.
+ */
+function useConfirmedTarget(
+  actions: TaskSegmentActions,
+  timezone: string,
+  /** The picked rows on the card now; null with select mode off. */
+  onCard: number[] | null,
+) {
+  const confirm = useSelectionMoveConfirm()
+  const { request, cancel } = confirm
+  const cardKey = onCard ? onCard.join(',') : null
+  useEffect(() => {
+    if (
+      request &&
+      staleMoveRequest(
+        request.plan,
+        cardKey === null ? null : new Set(cardKey.split(',').filter(Boolean).map(Number)),
+      )
+    ) {
+      cancel()
+    }
+  }, [request, cardKey, cancel])
+  const pick = (picked: Task[], until: string, act: (fn: () => unknown) => void) => {
+    const plan = planSelectionMove(picked, 'target', until, new Date())
+    confirm.ask(plan, (scope) => {
+      const some = selectionMoveIds(plan, scope, { withNoops: true })
+      if (some.length === 0) return
+      const moved = selectionMoves(plan, scope).length
+      const suffix = selectionMoveSuffix(plan, scope, plannedCaps(plan, scope), true)
+      const message =
+        moved > 0 ? `Targeted ${moved} ${taskWord(moved)}${suffix}` : suffix.replace(/^ · /, '')
+      act(() => actions.targetMany(some, until, capitalized(message)))
+    })
+  }
+  const dialog = (
+    <SelectionMoveConfirm
+      request={confirm.request}
+      timezone={timezone}
+      onChoose={confirm.choose}
+      onCancel={confirm.cancel}
+    />
+  )
+  return { pick, dialog }
 }
 
 /**

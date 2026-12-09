@@ -1097,6 +1097,15 @@ export const RULE_REGISTRY = {
     symbol: 'export function periodSweep',
     pins: ['tests/behavioral/rm-move-later.test.ts#RM-ML-07'],
   },
+  'SEL-MOVE-ASK': {
+    home: 'src/lib/defer-selection.ts',
+    symbol: 'export function planSelectionMove',
+    pins: [
+      'tests/behavioral/sn-defer-selection.test.ts#SEL-MOVE-01',
+      'tests/behavioral/sn-defer-selection.test.ts#SEL-MOVE-02',
+      'tests/behavioral/sn-defer-selection.test.ts#SEL-MOVE-03',
+    ],
+  },
   'SEL-CHECK-ALL': {
     home: 'src/lib/check-all.ts',
     symbol: 'export function checkAllNext',

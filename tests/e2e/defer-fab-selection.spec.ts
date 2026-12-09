@@ -2,8 +2,10 @@
  * The Defer FAB with a selection (Trent, 2026-10-26): it stays in selection
  * mode, shows the selected count, and a tap defers the SELECTION — to the
  * same default Defer all uses (the next period) — instead of every overdue
- * task. A defer only ever moves a target later: a selected task already due
- * later, or with no target, is left alone and counted in the toast, and a
+ * task. Since 2026-12-09 (Trent; RULE SEL-MOVE-ASK) a selected task with a
+ * target moves to the defer time EARLIER OR LATER, and one whose target is
+ * still ahead makes the press ask first (Move N / Move N past only /
+ * Cancel); one with no target is left alone and counted in the toast, and a
  * press with nothing to move sends no request at all.
  *
  * Each test makes its own tasks under unique titles and trashes them again;
@@ -90,9 +92,9 @@ interface Probes {
   overdue: number
   /** Selected, overdue, High: moves too — a selection holds no priority back. */
   high: number
-  /** Selected, due tomorrow (after the next period): skipped, "already later". */
+  /** Selected, due tomorrow (after the next period): upcoming, so the press asks. */
   tomorrow: number
-  /** Selected, no target: skipped, "has no target". */
+  /** Selected, no target: left alone, "has no target". */
   undated: number
   /** NOT selected, overdue: stays overdue. */
   unselected: number
@@ -143,10 +145,27 @@ async function withProbes(page: Page, body: (p: Probes, tomorrowDue: string) => 
   }
 }
 
+/** Watch for any bulk write the page sends (a press that must send nothing). */
+function watchBulk(page: Page): string[] {
+  const sent: string[] = []
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().includes('/api/tasks/bulk/')) sent.push(r.url())
+  })
+  return sent
+}
+
+const snoozeSent = (page: Page) =>
+  page.waitForRequest((r) => r.url().endsWith('/api/tasks/bulk/snooze') && r.method() === 'POST')
+const snoozeAnswered = (page: Page) =>
+  page.waitForResponse(
+    (r) => r.url().endsWith('/api/tasks/bulk/snooze') && r.request().method() === 'POST',
+  )
+const confirm = (page: Page) => page.locator('[data-move-confirm]')
+
 test.describe('The Defer FAB with a selection', () => {
   test.use({ viewport: { width: 1280, height: 900 } })
 
-  test('stays with the selected count; a tap defers only the selected tasks due before the defer time', async ({
+  test('stays with the selected count; asks before an upcoming target; Move past only leaves it', async ({
     authenticatedPage: page,
   }) => {
     await withProbes(page, async (p, tomorrowDue) => {
@@ -161,14 +180,25 @@ test.describe('The Defer FAB with a selection', () => {
       // The selection bar has no Defer of its own.
       await expect(bar(page).getByRole('button', { name: /defer/i })).toHaveCount(0)
 
-      const sent = page.waitForRequest(
-        (r) => r.url().endsWith('/api/tasks/bulk/snooze') && r.method() === 'POST',
-      )
-      const answered = page.waitForResponse(
-        (r) => r.url().endsWith('/api/tasks/bulk/snooze') && r.request().method() === 'POST',
-      )
+      // The task due tomorrow would move EARLIER, to the next period: asked
+      // first (Trent, 2026-12-09), with the past ones and the undated one noted.
+      const sent = watchBulk(page)
       await fab(page).click()
-      const body = (await sent).postDataJSON() as {
+      await expect(confirm(page)).toBeVisible()
+      await expect(confirm(page).locator(`[data-move-line="${p.tomorrow}"]`)).toContainText(
+        '(earlier)',
+      )
+      const notes = confirm(page).locator('[data-move-notes]')
+      await expect(notes).toContainText('2 past targets move too.')
+      await expect(notes).toContainText('1 with no target is left alone.')
+      await expect(confirm(page).locator('[data-move-all]')).toHaveText('Move 3')
+      expect(sent).toEqual([])
+
+      const request = snoozeSent(page)
+      const answered = snoozeAnswered(page)
+      await confirm(page).locator('[data-move-past-only]').click()
+      await expect(confirm(page).locator('[data-move-past-only]')).toHaveCount(0)
+      const body = (await request).postDataJSON() as {
         ids: number[]
         include_task_ids: number[]
         source: string
@@ -176,21 +206,22 @@ test.describe('The Defer FAB with a selection', () => {
       }
       expect((await answered).ok()).toBeTruthy()
 
-      // Only the two whose target is before the defer time are sent — one
-      // request, priority held back from neither.
+      // Only the two past ones — one request, priority held back from neither.
       expect([...body.ids].sort(byNumber)).toEqual([p.overdue, p.high].sort(byNumber))
       expect([...body.include_task_ids].sort(byNumber)).toEqual([p.overdue, p.high].sort(byNumber))
       expect(body.source).toBe('sweep')
 
       const toast = page.locator('[data-sonner-toast]').filter({ hasText: /^Deferred 2 tasks/ })
-      await expect(toast).toContainText('Deferred 2 tasks · 1 already later · 1 has no target')
+      await expect(toast).toContainText(
+        'Deferred 2 tasks · 1 upcoming left as is · 1 has no target',
+      )
 
       // The same default Defer all uses: the next period.
       const next = await nextPeriodMillis(page, PIN)
       expect(millis(body.until)).toBe(next)
       expect(millis(await dueAt(page, p.overdue))).toBe(next)
       expect(millis(await dueAt(page, p.high))).toBe(next)
-      // The later one and the undated one are untouched, and so is the
+      // The upcoming one and the undated one are untouched, and so is the
       // overdue task that was not selected.
       expect(millis(await dueAt(page, p.tomorrow))).toBe(millis(tomorrowDue))
       expect(await dueAt(page, p.undated)).toBeNull()
@@ -210,27 +241,60 @@ test.describe('The Defer FAB with a selection', () => {
     })
   })
 
-  test('with nothing due before the defer time, no request is sent and the toast says why', async ({
+  test('Move N moves an upcoming target earlier too; Cancel sends nothing', async ({
     authenticatedPage: page,
   }) => {
     await withProbes(page, async (p, tomorrowDue) => {
-      const snoozes: string[] = []
-      page.on('request', (r) => {
-        if (r.method() === 'POST' && r.url().includes('/api/tasks/bulk/')) snoozes.push(r.url())
-      })
+      await cmdClickRow(row(page, p.overdue))
       await cmdClickRow(row(page, p.tomorrow))
+      await expect(fab(page).locator('[data-snooze-selected-count]')).toHaveText('2')
+
+      // Cancel: nothing sent, the selection kept.
+      const sent = watchBulk(page)
+      await fab(page).click()
+      await expect(confirm(page)).toBeVisible()
+      await confirm(page).getByRole('button', { name: 'Cancel' }).click()
+      await expect(confirm(page)).toHaveCount(0)
+      await expect(row(page, p.tomorrow)).toHaveAttribute('aria-selected', 'true')
+      expect(sent).toEqual([])
+
+      // Again, and Move 2.
+      await fab(page).click()
+      await expect(confirm(page).locator('[data-move-all]')).toHaveText('Move 2')
+      const request = snoozeSent(page)
+      const answered = snoozeAnswered(page)
+      await confirm(page).locator('[data-move-all]').click()
+      const body = (await request).postDataJSON() as { ids: number[]; until: string }
+      expect((await answered).ok()).toBeTruthy()
+      expect([...body.ids].sort(byNumber)).toEqual([p.overdue, p.tomorrow].sort(byNumber))
+
+      const toast = page.locator('[data-sonner-toast]').filter({ hasText: /^Deferred 2 tasks/ })
+      await expect(toast).toContainText('Deferred 2 tasks · 1 moved earlier')
+      const next = await nextPeriodMillis(page, PIN)
+      expect(millis(await dueAt(page, p.tomorrow))).toBe(next)
+      expect(next).toBeLessThan(millis(tomorrowDue)!)
+    })
+  })
+
+  test('with nothing to move, no request is sent and the toast says why', async ({
+    authenticatedPage: page,
+  }) => {
+    await withProbes(page, async (p) => {
+      const sent = watchBulk(page)
+      await cmdClickRow(row(page, p.undated))
       await expect(fab(page).locator('[data-snooze-selected-count]')).toHaveText('1')
 
       await fab(page).click()
       await expect(
         page
           .locator('[data-sonner-toast]')
-          .filter({ hasText: 'Nothing to defer: 1 already later' }),
+          .filter({ hasText: 'Nothing to defer: 1 has no target' }),
       ).toBeVisible()
       // Nothing happened, so the selection stays to act on.
-      await expect(row(page, p.tomorrow)).toHaveAttribute('aria-selected', 'true')
-      expect(snoozes).toEqual([])
-      expect(millis(await dueAt(page, p.tomorrow))).toBe(millis(tomorrowDue))
+      await expect(row(page, p.undated)).toHaveAttribute('aria-selected', 'true')
+      await expect(confirm(page)).toHaveCount(0)
+      expect(sent).toEqual([])
+      expect(await dueAt(page, p.undated)).toBeNull()
     })
   })
 })
