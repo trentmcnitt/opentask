@@ -24,7 +24,7 @@ import { showSaveError, showToast } from '@/lib/toast'
 import { bulkSnoozeMessage, computeSnoozeTime, snoozeOptionNeedsDay } from '@/lib/snooze'
 import {
   deferLanding,
-  nothingToDeferMessage,
+  nothingToMoveMessage,
   planSelectionMove,
   selectionLandings,
   selectionMoveIds,
@@ -358,7 +358,7 @@ export function useSnoozeOverdue(options: UseSnoozeOverdueOptions) {
         queueRollover: queueOn ? nextRollover(now, timezone, dayStart).toISOString() : null,
       })
       if (selectionMoves(plan, 'all').length === 0) {
-        showToast({ message: nothingToDeferMessage(plan) })
+        showToast({ message: nothingToMoveMessage(plan) })
         return
       }
       askToMove(plan, (scope) => {
@@ -402,29 +402,37 @@ type UseTargetSelectedOptions = Pick<
   | 'handleUndo'
   | 'onUndoCountBump'
   | 'askToMove'
-> & {
-  /**
-   * The signed-in user's id, once known. `target-today` takes the caller's
-   * own tasks only (`ownOpenTasks`), while the dashboard also lists other
-   * people's tasks in a shared project; those are left out of the pick and
-   * counted in the toast, so one of them never fails the whole press.
-   */
-  ownerId: number | null
+>
+
+/** The `bulk/snooze` answer fields a Target pick's toast reads. */
+interface PickResponse {
+  tasks_affected?: number
+  tasks_skipped?: number
+  capped_deadline?: number
+  moved_ids?: number[]
 }
 
 /**
  * THE SELECTION BAR'S TARGET IS A PICK (Trent, 2026-12-09): every selected
- * task gets exactly the chosen time, earlier or later — the task queue's
- * `targetMany` request (`/api/task-segments/target-today` with `at`: one bulk
- * edit, one undo entry, each id an explicit pick, the deadline cap). It used
- * to ride the Defer button's path, whose "only later" hold-back answered a
- * pick to an earlier time with "Nothing to defer: 2 already later".
+ * task gets exactly the chosen time, earlier or later — the documented
+ * multi-select pick, `bulk/snooze` with `ids` and `include_task_ids` and NO
+ * `source` (RULE TQ-PICK-DEFER, `deferContext` in `src/core/tasks/bulk.ts`):
+ * one undo entry, any priority, any day, a task in a shared project too,
+ * stopped at a deadline still ahead (`capped_deadline`), an undated task
+ * given its first target. It used to ride the Defer button's path, whose
+ * "only later" hold-back answered a pick to an earlier time with "Nothing to
+ * defer: 2 already later".
  *
- * An undated task gets its first target. When an upcoming target would move,
- * the confirmation asks first (RULE SEL-MOVE-ASK). The rows are drawn moved
- * and the selection clears as the request leaves; a failure puts both back.
- * The toast: "Targeted 2 tasks · 1 moved earlier", with Undo. A task in a
- * shared project that someone else owns is left alone ("· 1 not yours").
+ * Not `target-today` (the task queue's `targetMany`): that one also stamps
+ * the queue's considered (`last_considered_at`, `consider_count`,
+ * `segment_targeted_at`) — the queue's own semantics, which on the dashboard
+ * ended New early and filled the Just now card.
+ *
+ * When an upcoming target would move on a selection of several, the
+ * confirmation asks first (RULE SEL-MOVE-ASK). Only the moves are sent (a
+ * no-op is not), the rows are drawn moved and the selection clears as the
+ * request leaves; a failure puts both back. The toast: "Targeted 2 tasks · 1
+ * moved earlier", with the server's cap count, and Undo.
  */
 export function useTargetSelected(options: UseTargetSelectedOptions) {
   const {
@@ -437,12 +445,11 @@ export function useTargetSelected(options: UseTargetSelectedOptions) {
     handleUndo,
     onUndoCountBump,
     askToMove,
-    ownerId,
   } = options
   const rows = usePendingDraw(setTasks, pending)
 
   const send = useCallback(
-    async (plan: SelectionMovePlan, scope: SelectionMoveScope, notYours: string) => {
+    async (plan: SelectionMovePlan, scope: SelectionMoveScope) => {
       const ids = selectionMoveIds(plan, scope)
       if (ids.length === 0) return
       const selectedIds = selectedTasks.map((t) => t.id)
@@ -450,20 +457,30 @@ export function useTargetSelected(options: UseTargetSelectedOptions) {
       const held = new Map<number, number>()
       rows.draw(selectionLandings(plan, scope), held)
       try {
-        const res = await fetch('/api/task-segments/target-today', {
+        const res = await fetch('/api/tasks/bulk/snooze', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ids, at: plan.at }),
+          // No `source`: a pick, never a defer (never marked for the queue).
+          body: JSON.stringify({ ids, until: plan.at, include_task_ids: ids }),
         })
-        const json = (await res.json().catch(() => null)) as { error?: string } | null
+        const json = (await res.json().catch(() => null)) as {
+          data?: PickResponse
+          error?: string
+        } | null
         if (!res.ok) throw new Error(json?.error || 'Could not set the targets')
-        rows.settle(held, null)
-        onUndoCountBump?.()
+        const data = json?.data ?? {}
+        rows.settle(held, new Set(data.moved_ids ?? ids))
+        const affected = data.tasks_affected ?? ids.length
+        if (affected > 0) onUndoCountBump?.()
         fetchTasks()
+        const skipped = data.tasks_skipped ?? 0
         showToast({
-          message: `Targeted ${ids.length} ${taskWord(ids.length)}${selectionMoveSuffix(plan, scope)}${notYours}`,
+          message:
+            `Targeted ${affected} ${taskWord(affected)}` +
+            selectionMoveSuffix(plan, scope, data.capped_deadline ?? 0) +
+            (skipped > 0 ? ` · ${skipped} skipped` : ''),
           type: 'success',
-          action: { label: 'Undo', onClick: handleUndo },
+          action: affected > 0 ? { label: 'Undo', onClick: handleUndo } : undefined,
         })
       } catch (err) {
         rows.drop(held)
@@ -485,18 +502,18 @@ export function useTargetSelected(options: UseTargetSelectedOptions) {
 
   return useCallback(
     (at: string) => {
+      // `bulk/snooze` refuses a done task (the whole request), so a done row
+      // in the selection is left out here.
       const open = selectedTasks.filter((t) => !t.done)
-      const own = ownerId === null ? open : open.filter((t) => t.user_id === ownerId)
-      const others = open.length - own.length
-      if (own.length === 0) {
-        if (others > 0) showToast({ message: `Nothing to target: ${others} not yours` })
+      if (open.length === 0) return
+      const plan = planSelectionMove(open, 'target', at, new Date())
+      if (selectionMoves(plan, 'all').length === 0) {
+        showToast({ message: nothingToMoveMessage(plan) })
         return
       }
-      const plan = planSelectionMove(own, 'target', at, new Date())
-      const notYours = others > 0 ? ` · ${others} not yours, left alone` : ''
-      askToMove(plan, (scope) => void send(plan, scope, notYours))
+      askToMove(plan, (scope) => void send(plan, scope))
     },
-    [selectedTasks, askToMove, send, ownerId],
+    [selectedTasks, askToMove, send],
   )
 }
 

@@ -455,6 +455,72 @@ test.describe('Dashboard multi-select — the panel date line and "…" menu', (
   })
 
   /**
+   * MOVING UPCOMING TARGETS ASKS FIRST (Trent, 2026-12-09; RULE SEL-MOVE-ASK):
+   * the bulk editor's date goes through the same confirmation as the bar's
+   * Target. Two tasks targeted three days out, given a date two days out —
+   * both pulled in, so the dialog lists both, and Move 2 sends them.
+   */
+  test('a date that moves upcoming targets asks first, then sets it on both', async ({
+    authenticatedPage: page,
+  }) => {
+    const later = DateTime.now().setZone(TEST_TZ).plus({ days: 3 }).startOf('day')
+    const ids = [
+      await createTask(page, {
+        title: uniqueTitle('Sel ask A'),
+        due_at: later.set({ hour: 9 }).toUTC().toISO(),
+        priority: 1,
+      }),
+      await createTask(page, {
+        title: uniqueTitle('Sel ask B'),
+        due_at: later.set({ hour: 15 }).toUTC().toISO(),
+        priority: 1,
+      }),
+    ]
+    const target = DateTime.now()
+      .setZone(TEST_TZ)
+      .plus({ days: 2 })
+      .set({ hour: 10, minute: 30, second: 0, millisecond: 0 })
+    try {
+      await withPreferences(page, unified, async () => {
+        await openDashboard(page, ids[0])
+        await select(page, ids)
+        const dialog = await openPanel(page, ids.length)
+        await dialog.locator('[data-quick-panel-date]').click()
+        const setDate = page.getByRole('button', { name: 'Set Date', exact: true })
+        await pickCalendarDay(page, target.toISODate()!)
+        await page.getByRole('textbox', { name: 'Hour' }).fill('10')
+        await page.getByRole('textbox', { name: 'Minute' }).fill('30')
+        const period = page.getByRole('button', { name: /^Toggle AM\/PM/ })
+        if ((await period.textContent())?.trim() !== 'AM') await period.click()
+        await setDate.click()
+
+        const posts: string[] = []
+        page.on('request', (r) => {
+          if (r.method() === 'POST' && r.url().includes('/api/tasks/bulk/')) posts.push(r.url())
+        })
+        await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+        const confirm = page.locator('[data-move-confirm]')
+        await expect(confirm).toBeVisible()
+        for (const id of ids) {
+          await expect(confirm.locator(`[data-move-line="${id}"]`)).toContainText('(earlier)')
+        }
+        expect(posts).toEqual([])
+
+        const sent = page.waitForResponse(isPost('/api/tasks/bulk/snooze'))
+        await confirm.locator('[data-move-all]').click()
+        const res = await sent
+        expect(res.ok()).toBeTruthy()
+        expect(sorted(res.request().postDataJSON().ids)).toEqual(sorted(ids))
+        for (const id of ids) {
+          expect(Date.parse((await stateOf(page, id)).due_at!)).toBe(target.toMillis())
+        }
+      })
+    } finally {
+      await trash(page, ids)
+    }
+  })
+
+  /**
    * The "…" menu used to open empty in multi-task mode (every item was
    * single-task only). It now carries "Clear due dates", which clears every
    * selected task's date on Save, in one bulk/edit.

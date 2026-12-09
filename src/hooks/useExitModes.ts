@@ -7,7 +7,9 @@ function isInsideInteractiveZone(target: HTMLElement) {
   return (
     target.closest('[role="listbox"]') !== null ||
     target.closest('[id^="task-row-"]') !== null ||
-    target.closest('[role="dialog"]') !== null ||
+    // A modal's own controls, Radix's AlertDialog (`role="alertdialog"`) too:
+    // a double-click or long-press there is never "outside" the selection.
+    target.closest('[role="dialog"], [role="alertdialog"]') !== null ||
     target.closest('[data-selection-sheet]') !== null ||
     target.closest('button') !== null ||
     target.closest('a') !== null ||

@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { peekTextMessage, type PeekTextChanges } from '@/components/PeekText'
-import { DateTime } from 'luxon'
 import { showToast } from '@/lib/toast'
 import {
   openTaskToday,
@@ -19,7 +18,7 @@ import type { TaskSegmentPayload } from '@/hooks/useReminders'
 import { deckErrorMessage, deckToastMessage, sendDeck } from '@/lib/deck-request'
 import type { Task } from '@/types'
 import { useDayStart } from '@/components/PreferencesProvider'
-import { openTaskDaysBetween } from '@/lib/opentask-day'
+import { targetWhen } from '@/lib/target-when'
 import {
   activePending,
   addPending,
@@ -1028,25 +1027,6 @@ function useTargetPicker(run: RunSegmentAction, timezone: string) {
     [run, timezone, dayStart],
   )
   return { targetAt }
-}
-
-/**
- * "today 3:00 PM", "tomorrow 9:00 AM", "Tue, Oct 13 3:00 PM" — the picker's
- * toast. Also the dashboard rows' Today toast (`useTaskActions.handleTargetAt`).
- * "today" / "tomorrow" are OpenTask days (`dayStart`, "Day starts at" PR 2).
- */
-export function targetWhen(
-  atIso: string,
-  timezone: string,
-  dayStart: string,
-  now: Date = new Date(),
-): string {
-  const when = DateTime.fromISO(atIso, { zone: 'utc' }).setZone(timezone)
-  const time = when.toFormat('h:mm a')
-  const gap = openTaskDaysBetween(now, new Date(atIso), timezone, dayStart)
-  if (gap === 0) return `today ${time}`
-  if (gap === 1) return `tomorrow ${time}`
-  return `${when.toFormat('ccc, LLL d')} ${time}`
 }
 
 /**

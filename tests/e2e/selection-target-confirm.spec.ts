@@ -6,10 +6,11 @@
  * later than it — are selected on the dashboard, and the selection bar's
  * Target → Tomorrow is pressed. Before 12-09 that went through Defer and came
  * back "Nothing to defer: 2 already later". Now a confirmation lists the move
- * ("… → tomorrow 8:30 AM (earlier)") and notes the one already there; Move
- * sends one `target-today` pick for both, and the toast says "Targeted 2
- * tasks · 1 moved earlier", with Undo. Cancel sends nothing and keeps the
- * selection.
+ * ("… → tomorrow 8:30 AM (earlier)") and notes the one already there; while
+ * it is open the page's keys (Backspace, Cmd+A, Cmd+Z) do nothing; Move sends
+ * one pick — `bulk/snooze` with `include_task_ids` and no `source` — for the
+ * moving task only, and the toast says "Targeted 1 task · 1 moved earlier · 1
+ * already there", with Undo. Cancel sends nothing and keeps the selection.
  *
  * THE CLOCKS ARE PINNED (`pinClocks`, the browser's Date fixed): "Tomorrow"
  * is worked out in the browser at the press, and the spec works the same
@@ -102,6 +103,11 @@ async function targetTomorrow(page: Page, p: Probes) {
   await cmdClickRow(row(page, p.there))
   await cmdClickRow(row(page, p.later))
   await expect(bar(page)).toContainText('2 selected')
+  await targetAgain(page)
+}
+
+/** The bar's Target → Tomorrow, on the selection as it is. */
+async function targetAgain(page: Page) {
   await bar(page).locator('[data-bar-target]').click()
   // A dropdown on a desktop, a bottom sheet on a phone.
   const menu = page
@@ -113,18 +119,28 @@ async function targetTomorrow(page: Page, p: Probes) {
     .click()
 }
 
+/** Any write the page sends (a press, or a key, that must send nothing). */
+function watchWrites(page: Page): string[] {
+  const sent: string[] = []
+  page.on('request', (r) => {
+    if (r.method() !== 'POST') return
+    const url = r.url()
+    if (/\/api\/(tasks\/bulk\/|task-segments\/|undo|redo)/.test(url)) sent.push(url)
+  })
+  return sent
+}
+
+const isSnooze = (r: { url(): string; method(): string }) =>
+  r.url().endsWith('/api/tasks/bulk/snooze') && r.method() === 'POST'
+
 test.describe('Target on a selection', () => {
   test.use({ viewport: { width: 1280, height: 800 } })
 
-  test('asks before moving an upcoming target; Move picks both, earlier included, with Undo', async ({
+  test('asks before moving an upcoming target; the page keys stay out; Move picks, with Undo', async ({
     authenticatedPage: page,
   }) => {
     await withProbes(page, async (p) => {
-      const sent: string[] = []
-      page.on('request', (r) => {
-        if (r.method() === 'POST' && r.url().includes('/api/tasks/bulk/')) sent.push(r.url())
-        if (r.method() === 'POST' && r.url().includes('/api/task-segments/')) sent.push(r.url())
-      })
+      const sent = watchWrites(page)
       await targetTomorrow(page, p)
 
       // The confirmation, before anything is sent.
@@ -139,36 +155,45 @@ test.describe('Target on a selection', () => {
       )
       await expect(confirm(page).locator('[data-move-past-only]')).toHaveCount(0)
       await expect(confirm(page).locator('[data-move-all]')).toHaveText('Move 1')
-      expect(sent).toEqual([])
       await page.screenshot({
-        path: '.tmp/selection-target-confirm-1280.png',
+        path: '.tmp/screens/selection-target-confirm-1280.png',
         animations: 'disabled',
       })
-      await page.setViewportSize({ width: 375, height: 812 })
-      await expect(confirm(page).locator('[data-move-all]')).toBeInViewport()
-      await page.screenshot({
-        path: '.tmp/selection-target-confirm-375.png',
-        animations: 'disabled',
-      })
-      await page.setViewportSize({ width: 1280, height: 800 })
 
-      const request = page.waitForRequest(
-        (r) => r.url().endsWith('/api/task-segments/target-today') && r.method() === 'POST',
-      )
-      const answered = page.waitForResponse(
-        (r) =>
-          r.url().endsWith('/api/task-segments/target-today') && r.request().method() === 'POST',
-      )
+      // The page's shortcuts stay out while it is open: Backspace and Delete
+      // would trash the selection behind it, Cmd+A select all, Cmd+Z undo.
+      for (const key of ['Backspace', 'Delete', 'ControlOrMeta+a', 'ControlOrMeta+z']) {
+        await page.keyboard.press(key)
+      }
+      await expect(confirm(page)).toBeVisible()
+      await expect(bar(page)).toContainText('2 selected')
+      expect(sent).toEqual([])
+      for (const id of [p.there, p.later]) {
+        const res = await page.request.get(`/api/tasks/${id}`)
+        expect((await res.json()).data.deleted_at).toBeNull()
+      }
+
+      // Move: one pick, the documented one (bulk/snooze, include_task_ids,
+      // no source) — for the moving task only: the one already there is not
+      // sent, so "Move 1" and "Targeted 1" agree.
+      const request = page.waitForRequest(isSnooze)
+      const answered = page.waitForResponse((r) => isSnooze(r.request()))
       await confirm(page).locator('[data-move-all]').click()
-      const body = (await request).postDataJSON() as { ids: number[]; at: string }
+      const body = (await request).postDataJSON() as {
+        ids: number[]
+        include_task_ids: number[]
+        until: string
+        source?: string
+      }
       expect((await answered).ok()).toBeTruthy()
-      // One pick for both: the one already there too (the pick's stamps).
-      expect([...body.ids].sort((a, b) => a - b)).toEqual([p.there, p.later].sort((a, b) => a - b))
-      expect(millis(body.at)).toBe(millis(p.tomorrow))
+      expect(body.ids).toEqual([p.later])
+      expect(body.include_task_ids).toEqual([p.later])
+      expect(body.source).toBeUndefined()
+      expect(millis(body.until)).toBe(millis(p.tomorrow))
       await expect(confirm(page)).toHaveCount(0)
 
-      const toast = page.locator('[data-sonner-toast]').filter({ hasText: /^Targeted 2 tasks/ })
-      await expect(toast).toContainText('Targeted 2 tasks · 1 moved earlier')
+      const toast = page.locator('[data-sonner-toast]').filter({ hasText: /^Targeted 1 task/ })
+      await expect(toast).toContainText('Targeted 1 task · 1 moved earlier · 1 already there')
       expect(millis(await dueAt(page, p.later))).toBe(millis(p.tomorrow))
       expect(millis(await dueAt(page, p.there))).toBe(millis(p.tomorrow))
       await expect(bar(page)).toHaveCount(0)
@@ -181,11 +206,7 @@ test.describe('Target on a selection', () => {
 
   test('Cancel sends nothing and keeps the selection', async ({ authenticatedPage: page }) => {
     await withProbes(page, async (p) => {
-      const sent: string[] = []
-      page.on('request', (r) => {
-        if (r.method() === 'POST' && r.url().includes('/api/tasks/bulk/')) sent.push(r.url())
-        if (r.method() === 'POST' && r.url().includes('/api/task-segments/')) sent.push(r.url())
-      })
+      const sent = watchWrites(page)
       await targetTomorrow(page, p)
       await expect(confirm(page)).toBeVisible()
       await confirm(page).getByRole('button', { name: 'Cancel' }).click()
@@ -207,22 +228,19 @@ test.describe('Target on a selection on a phone', () => {
       await targetTomorrow(page, p)
       await expect(confirm(page)).toBeVisible()
       await expect(confirm(page).locator('[data-move-all]')).toBeInViewport()
+      await page.screenshot({
+        path: '.tmp/screens/selection-target-confirm-375.png',
+        animations: 'disabled',
+      })
       await confirm(page).getByRole('button', { name: 'Cancel' }).click()
       await expect(confirm(page)).toHaveCount(0)
       await expect(bar(page)).toContainText('2 selected')
 
       // Still live: the bar's Target opens again, and Move picks.
-      await bar(page).locator('[data-bar-target]').click()
-      const menu = page
-        .getByRole('menu', { name: 'Target · 2 tasks options' })
-        .or(page.getByRole('dialog', { name: 'Target · 2 tasks' }))
-      await menu
-        .getByRole('menuitem', { name: /^Tomorrow/ })
-        .or(menu.getByRole('button', { name: /^Tomorrow/ }))
-        .click()
+      await targetAgain(page)
       await confirm(page).locator('[data-move-all]').click()
-      const toast = page.locator('[data-sonner-toast]').filter({ hasText: /^Targeted 2 tasks/ })
-      await expect(toast).toContainText('Targeted 2 tasks · 1 moved earlier')
+      const toast = page.locator('[data-sonner-toast]').filter({ hasText: /^Targeted 1 task/ })
+      await expect(toast).toContainText('Targeted 1 task · 1 moved earlier')
       await expect.poll(async () => millis(await dueAt(page, p.later))).toBe(millis(p.tomorrow))
       await expect(bar(page)).toHaveCount(0)
     })

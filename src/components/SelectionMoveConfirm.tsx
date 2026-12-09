@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -13,8 +13,8 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { useDayStart } from '@/components/PreferencesProvider'
+import { targetWhen } from '@/lib/target-when'
 import {
-  moveTimeLabel,
   selectionMoves,
   type SelectionMove,
   type SelectionMovePlan,
@@ -25,6 +25,8 @@ import {
 export interface SelectionMoveRequest {
   plan: SelectionMovePlan
   onMove: (scope: SelectionMoveScope) => void
+  /** Cancel (or Escape): the caller puts back what it held for the answer. */
+  onCancel?: () => void
 }
 
 /**
@@ -32,24 +34,42 @@ export interface SelectionMoveRequest {
  * home: src/lib/defer-selection.ts). `ask` runs the move at once when the plan
  * needs no asking (no upcoming target moves), else opens the confirmation;
  * Cancel sends nothing and leaves the selection as it was.
+ *
+ * ONE ANSWER PER REQUEST: the live request is held in a ref and taken by the
+ * first answer, so a double press of Move sends once, and the close that
+ * follows a Move is not also a Cancel.
  */
 export function useSelectionMoveConfirm() {
   const [request, setRequest] = useState<SelectionMoveRequest | null>(null)
+  const live = useRef<SelectionMoveRequest | null>(null)
   const ask = useCallback(
-    (plan: SelectionMovePlan, onMove: (scope: SelectionMoveScope) => void) => {
-      if (plan.ask) setRequest({ plan, onMove })
-      else onMove('all')
+    (
+      plan: SelectionMovePlan,
+      onMove: (scope: SelectionMoveScope) => void,
+      onCancel?: () => void,
+    ) => {
+      if (!plan.ask) {
+        onMove('all')
+        return
+      }
+      const next = { plan, onMove, onCancel }
+      live.current = next
+      setRequest(next)
     },
     [],
   )
-  const choose = useCallback(
-    (scope: SelectionMoveScope) => {
-      setRequest(null)
-      request?.onMove(scope)
-    },
-    [request],
-  )
-  const cancel = useCallback(() => setRequest(null), [])
+  const choose = useCallback((scope: SelectionMoveScope) => {
+    const answered = live.current
+    live.current = null
+    setRequest(null)
+    answered?.onMove(scope)
+  }, [])
+  const cancel = useCallback(() => {
+    const answered = live.current
+    live.current = null
+    setRequest(null)
+    answered?.onCancel?.()
+  }, [])
   return { ask, request, choose, cancel }
 }
 
@@ -84,14 +104,22 @@ export function SelectionMoveConfirm({
   if (request && request !== last) setLast(request)
   const plan = (request ?? last)?.plan
   const now = new Date()
-  const when = (iso: string) => moveTimeLabel(iso, timezone, dayStart, now)
+  const when = (iso: string) => targetWhen(iso, timezone, dayStart, now)
   const upcoming = plan?.upcoming.length ?? 0
   const moving = plan ? selectionMoves(plan, 'all').length : 0
   const past = plan?.past.length ?? 0
   const verb = plan?.action === 'defer' ? 'Defer' : 'Target'
   return (
     <AlertDialog open={request !== null} onOpenChange={(open) => !open && onCancel()}>
-      <AlertDialogContent className="max-w-sm" data-move-confirm>
+      {/* `data-blocks-page-keys`: the dashboard's shortcuts stay out while it
+          is open (Backspace would trash the selection behind it); the key
+          handler keeps the window's own (Cmd+Z, Cmd+A) out too. The default
+          width: a full row on a phone, 32rem from `sm` up, room for a title. */}
+      <AlertDialogContent
+        data-move-confirm
+        data-blocks-page-keys
+        onKeyDown={(e) => e.stopPropagation()}
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>
             {upcoming === 1
@@ -112,7 +140,7 @@ export function SelectionMoveConfirm({
             <MoveNotes plan={plan} when={when} />
           </div>
         )}
-        <AlertDialogFooter className="flex-col gap-2 sm:flex-col sm:space-x-0">
+        <AlertDialogFooter className="flex-col gap-2 sm:flex-col">
           <AlertDialogAction className="w-full" data-move-all onClick={() => onChoose('all')}>
             Move {moving}
           </AlertDialogAction>

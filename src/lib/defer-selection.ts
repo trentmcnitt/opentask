@@ -16,15 +16,19 @@
  *
  * Now:
  * - TARGET ON A SELECTION IS A PICK: every selected task gets exactly the
- *   chosen time, earlier or later (`/api/task-segments/target-today`, the
- *   queue's `targetMany`). An undated task gets its first target.
+ *   chosen time, earlier or later — on the dashboard `bulk/snooze` with
+ *   `include_task_ids` and no `source` (RULE TQ-PICK-DEFER's multi-select
+ *   pick), on the task queue its `targetMany` (`target-today`, which also
+ *   stamps the queue's considered). An undated task gets its first target.
+ *   The same confirmation guards the multi-select Details editor's date.
  * - DEFER WITH A SELECTION moves each dated task to the defer time, in
  *   either direction; one with no target is left alone.
  * - Either one ASKS FIRST when it would move a target that hasn't come yet
  *   (after now): `planSelectionMove` below decides, `SelectionMoveConfirm`
  *   shows it. Targets already past move without asking, so a plain Defer-all
  *   sweep (no selection) never asks.
- * - A single task's move (the Quick panel, a row's own target) never asks.
+ * - A single task's move (the Quick panel, a row's own target, a one-task
+ *   selection) never asks.
  *
  * The comparison is against where each task LANDS: the chosen time, stopped
  * at a deadline still ahead (§8.2, `deferLanding`), and — a defer with the
@@ -39,8 +43,6 @@ import type { Task } from '@/types'
 import { isTracked } from '@/lib/track'
 import { isPastDeadline } from '@/lib/task-segments'
 import { HIGH_PRIORITY_THRESHOLD } from '@/lib/priority'
-import { openTaskDaysBetween } from '@/lib/opentask-day'
-import { DateTime } from 'luxon'
 
 export type SelectionMoveAction = 'target' | 'defer'
 
@@ -118,7 +120,8 @@ function landingOf(
  *   later (Target also gives an undated task its first target; Defer leaves it alone). When any
  *   selected target still ahead of now would change, the user confirms first: Move N, Move N past
  *   only (with past targets in the mix), or Cancel. Targets already past move without asking, so
- *   a sweep never asks; a single task's move never asks.
+ *   a sweep never asks; a single task's move, a one-task selection included, never asks. A no-op
+ *   (already there) is never sent.
  * Why: The toast can undo but cannot stop a move; an upcoming target moved by a bulk gesture is the
  *   move worth stopping. The old silent hold-back ("already later") refused a pick he meant.
  * Ruling: Trent, 2026-12-09 ("if we're going to be moving targets that haven't happened yet, it
@@ -167,26 +170,24 @@ export function planSelectionMove(
     if (from > now.getTime()) plan.upcoming.push(move)
     else plan.past.push(move)
   }
-  plan.ask = plan.upcoming.length > 0
+  // A one-task selection never asks: it is a single task's move, said
+  // exactly (the multi-select editor's rule too, `SelectionActionSheet`).
+  plan.ask = tasks.length > 1 && plan.upcoming.length > 0
   return plan
 }
 
-/** The tasks a scope moves (what "Move N" counts). */
+/** The tasks a scope moves (what "Move N" counts, and what is sent). */
 export function selectionMoves(plan: SelectionMovePlan, scope: SelectionMoveScope) {
   return scope === 'past' ? plan.past : [...plan.upcoming, ...plan.past, ...plan.firsts]
 }
 
 /**
- * The ids a scope sends, in selection order. `all`: every move, and — a
- * Target — the no-ops too (a pick stamps them considered, so a queue row
- * finishes on the press, as `targetMany` always did). `past`: the past moves
- * only.
+ * The ids a scope sends, in selection order: its moves only. A no-op (already
+ * where it would land) is never sent or counted, so "Move N" and the toast's
+ * "Targeted N" agree. `past`: the past moves only.
  */
 export function selectionMoveIds(plan: SelectionMovePlan, scope: SelectionMoveScope): number[] {
   const sent = new Set(selectionMoves(plan, scope).map((m) => m.task.id))
-  if (scope === 'all' && plan.action === 'target') {
-    for (const t of plan.noops) sent.add(t.id)
-  }
   return plan.tasks.filter((t) => sent.has(t.id)).map((t) => t.id)
 }
 
@@ -198,61 +199,60 @@ export function selectionLandings(
   return new Map(selectionMoves(plan, scope).map((m) => [m.task.id, m.to]))
 }
 
+/**
+ * How many of a scope's moves stop at their deadline, as planned — for a
+ * caller whose server does not count them (`target-today`); `bulk/snooze`
+ * answers `capped_deadline` itself.
+ */
+export function plannedCaps(plan: SelectionMovePlan, scope: SelectionMoveScope): number {
+  return selectionMoves(plan, scope).filter((m) => m.capped).length
+}
+
 const its = (n: number) => (n === 1 ? 'its' : 'their')
 const has = (n: number) => (n === 1 ? 'has' : 'have')
 
 /**
  * What the toast appends to its line: "Targeted 2 tasks · 1 moved earlier".
  * - `moved earlier`: an upcoming target the press pulled in.
- * - `stopped at its deadline` — Target only: the server's bulk edit caps it
- *   without saying so; Defer's own summary line already does.
+ * - `stopped at its deadline`: `capped`, the caller's count — the server's
+ *   (`capped_deadline`) where it gives one; 0 where its own line says it
+ *   already (Defer's summary).
  * - `upcoming left as is`: Move past only.
  * - `has no target`: an undated task left alone (Defer; Target's past only).
- * - `already there`: Defer's no-ops, not sent.
+ * - `already there`: the no-ops, not sent.
  */
-export function selectionMoveSuffix(plan: SelectionMovePlan, scope: SelectionMoveScope): string {
+export function selectionMoveSuffix(
+  plan: SelectionMovePlan,
+  scope: SelectionMoveScope,
+  capped = 0,
+): string {
   const moves = selectionMoves(plan, scope)
   const parts: string[] = []
   const earlier = moves.filter((m) => m.direction === 'earlier').length
   if (earlier > 0) parts.push(`${earlier} moved earlier`)
-  const capped = moves.filter((m) => m.capped).length
-  if (plan.action === 'target' && capped > 0) {
-    parts.push(`${capped} stopped at ${its(capped)} deadline`)
-  }
+  if (capped > 0) parts.push(`${capped} stopped at ${its(capped)} deadline`)
   if (scope === 'past' && plan.upcoming.length > 0) {
     parts.push(`${plan.upcoming.length} upcoming left as is`)
   }
   const undated =
     plan.action === 'defer' ? plan.undated.length : scope === 'past' ? plan.firsts.length : 0
   if (undated > 0) parts.push(`${undated} ${has(undated)} no target`)
-  if (plan.action === 'defer' && plan.noops.length > 0) {
-    parts.push(`${plan.noops.length} already there`)
-  }
+  if (plan.noops.length > 0) parts.push(`${plan.noops.length} already there`)
   return parts.map((p) => ` · ${p}`).join('')
 }
 
-/** A Defer with nothing to move (no request is sent): "Nothing to defer: 1 has no target". */
-export function nothingToDeferMessage(plan: SelectionMovePlan): string {
+/**
+ * A press with nothing to move (no request is sent): "Nothing to defer: 1 has
+ * no target", "Nothing to target: 2 already there".
+ */
+export function nothingToMoveMessage(plan: SelectionMovePlan): string {
   const parts: string[] = []
   if (plan.undated.length > 0) {
     parts.push(`${plan.undated.length} ${has(plan.undated.length)} no target`)
   }
   if (plan.noops.length > 0) parts.push(`${plan.noops.length} already there`)
-  return parts.length > 0 ? `Nothing to defer: ${parts.join(', ')}` : 'Nothing to defer'
-}
-
-/**
- * A time in the confirmation: "9:00 AM" today, "tomorrow 9:00 AM", else
- * "Thu, Dec 10 9:00 AM" — OpenTask days (`dayStart`).
- */
-export function moveTimeLabel(iso: string, timezone: string, dayStart: string, now: Date): string {
-  const when = DateTime.fromISO(iso, { zone: 'utc' }).setZone(timezone)
-  const time = when.toFormat('h:mm a')
-  const gap = openTaskDaysBetween(now, new Date(iso), timezone, dayStart)
-  if (gap === 0) return time
-  if (gap === 1) return `tomorrow ${time}`
-  if (gap === -1) return `yesterday ${time}`
-  return `${when.toFormat('ccc, LLL d')} ${time}`
+  const head = plan.action === 'defer' ? 'Nothing to defer' : 'Nothing to target'
+  return parts.length > 0 ? `${head}: ${parts.join(', ')}` : head
 }
 
 /**

@@ -9,8 +9,8 @@
 import { describe, test, expect } from 'vitest'
 import {
   deferLanding,
-  moveTimeLabel,
-  nothingToDeferMessage,
+  nothingToMoveMessage,
+  plannedCaps,
   planSelectionMove,
   selectionLandings,
   selectionMoveIds,
@@ -18,6 +18,7 @@ import {
   selectionMoves,
   sureSweepMovers,
 } from '@/lib/defer-selection'
+import { targetWhen } from '@/lib/target-when'
 import type { Task } from '@/types'
 
 const TZ = 'America/Chicago'
@@ -50,10 +51,11 @@ describe('SEL-MOVE-01 planSelectionMove: Target is a pick, earlier or later', ()
     expect(plan.upcoming[0]).toMatchObject({ from: NOON, to: NINE, direction: 'earlier' })
     expect(plan.past).toEqual([])
     expect(plan.ask).toBe(true)
-    // Move N counts the real moves; Target sends the no-op too (the pick's stamps).
+    // Move N counts the real moves, and only they are sent: the no-op is not,
+    // so "Move 1" and "Targeted 1" agree.
     expect(selectionMoves(plan, 'all')).toHaveLength(1)
-    expect(selectionMoveIds(plan, 'all')).toEqual([1, 2])
-    expect(selectionMoveSuffix(plan, 'all')).toBe(' · 1 moved earlier')
+    expect(selectionMoveIds(plan, 'all')).toEqual([2])
+    expect(selectionMoveSuffix(plan, 'all')).toBe(' · 1 moved earlier · 1 already there')
   })
 
   test('past targets move without asking', () => {
@@ -66,9 +68,18 @@ describe('SEL-MOVE-01 planSelectionMove: Target is a pick, earlier or later', ()
   })
 
   test('an upcoming target moved later asks too', () => {
-    const plan = planSelectionMove([task(1, NINE)], 'target', NOON, NOW)
+    const plan = planSelectionMove([task(1, NINE), task(2, SEVEN)], 'target', NOON, NOW)
     expect(plan.upcoming[0]).toMatchObject({ direction: 'later' })
     expect(plan.ask).toBe(true)
+  })
+
+  test("a one-task selection never asks: a single task's move, said exactly", () => {
+    const plan = planSelectionMove([task(1, NINE)], 'target', NOON, NOW)
+    expect(moveIds(plan.upcoming)).toEqual([1])
+    expect(plan.ask).toBe(false)
+    expect(selectionMoveIds(plan, 'all')).toEqual([1])
+    const earlier = planSelectionMove([task(1, NOON)], 'defer', NINE, NOW)
+    expect(earlier.ask).toBe(false)
   })
 
   test('an undated task gets a first target, and alone never asks', () => {
@@ -80,10 +91,11 @@ describe('SEL-MOVE-01 planSelectionMove: Target is a pick, earlier or later', ()
     expect(selectionMoveIds(plan, 'all')).toEqual([1])
   })
 
-  test('a no-op selection never asks', () => {
-    const plan = planSelectionMove([task(1, NINE)], 'target', NINE, NOW)
+  test('a no-op selection never asks and sends nothing', () => {
+    const plan = planSelectionMove([task(1, NINE), task(2, NINE)], 'target', NINE, NOW)
     expect(plan.ask).toBe(false)
-    expect(selectionMoveIds(plan, 'all')).toEqual([1])
+    expect(selectionMoveIds(plan, 'all')).toEqual([])
+    expect(nothingToMoveMessage(plan)).toBe('Nothing to target: 2 already there')
   })
 
   test('the deadline still caps it: lands at the deadline, said in the toast', () => {
@@ -96,7 +108,13 @@ describe('SEL-MOVE-01 planSelectionMove: Target is a pick, earlier or later', ()
     )
     expect(plan.past[0]).toMatchObject({ to: deadline, capped: true })
     expect(plan.firsts[0]).toMatchObject({ to: deadline, capped: true })
-    expect(selectionMoveSuffix(plan, 'all')).toBe(' · 2 stopped at their deadline')
+    // Counted by the caller: the server's `capped_deadline`, or the plan's
+    // where the server gives none (`target-today`).
+    expect(plannedCaps(plan, 'all')).toBe(2)
+    expect(selectionMoveSuffix(plan, 'all', plannedCaps(plan, 'all'))).toBe(
+      ' · 2 stopped at their deadline',
+    )
+    expect(selectionMoveSuffix(plan, 'all')).toBe('')
     expect(selectionLandings(plan, 'all').get(1)).toBe(deadline)
   })
 
@@ -157,7 +175,9 @@ describe('SEL-MOVE-02 planSelectionMove: Defer with a selection moves either way
       NOW,
     )
     expect(selectionMoveIds(plan, 'past')).toEqual([1])
-    expect(selectionMoveSuffix(plan, 'past')).toBe(' · 1 upcoming left as is · 1 has no target')
+    expect(selectionMoveSuffix(plan, 'past')).toBe(
+      ' · 1 upcoming left as is · 1 has no target · 1 already there',
+    )
   })
 
   test('the deadline cap is left to the server summary on a defer', () => {
@@ -187,21 +207,33 @@ describe('SEL-MOVE-02 planSelectionMove: Defer with a selection moves either way
   test('nothing to move: says why', () => {
     const plan = planSelectionMove([task(1, null), task(2, NINE)], 'defer', NINE, NOW)
     expect(selectionMoves(plan, 'all')).toEqual([])
-    expect(nothingToDeferMessage(plan)).toBe('Nothing to defer: 1 has no target, 1 already there')
+    expect(nothingToMoveMessage(plan)).toBe('Nothing to defer: 1 has no target, 1 already there')
     const two = planSelectionMove([task(1, null), task(2, null)], 'defer', NINE, NOW)
-    expect(nothingToDeferMessage(two)).toBe('Nothing to defer: 2 have no target')
+    expect(nothingToMoveMessage(two)).toBe('Nothing to defer: 2 have no target')
   })
 })
 
-describe('moveTimeLabel', () => {
-  test('today is the time alone; tomorrow and later days say so', () => {
-    expect(moveTimeLabel(NOON, TZ, '00:00', NOW)).toBe('12:00 PM')
-    expect(moveTimeLabel('2026-12-10T15:00:00.000Z', TZ, '00:00', NOW)).toBe('tomorrow 9:00 AM')
-    expect(moveTimeLabel('2026-12-12T15:00:00.000Z', TZ, '00:00', NOW)).toBe('Sat, Dec 12 9:00 AM')
+/**
+ * The one label for a pick's time (`targetWhen`, `src/lib/target-when.ts`):
+ * the confirmation, the Today picker's toast, the dashboard row's Today toast.
+ * L9's night rule: a moment between midnight and the day start is the night
+ * of the OpenTask day before.
+ */
+describe('targetWhen', () => {
+  test('today, tomorrow, then the date', () => {
+    expect(targetWhen(NOON, TZ, '03:00', NOW)).toBe('today 12:00 PM')
+    expect(targetWhen('2026-12-10T15:00:00.000Z', TZ, '03:00', NOW)).toBe('tomorrow 9:00 AM')
+    expect(targetWhen('2026-12-12T15:00:00.000Z', TZ, '03:00', NOW)).toBe('Sat, Dec 12 9:00 AM')
   })
 
-  test('OpenTask days: 1:00 AM before a 3:00 AM day start is still today', () => {
-    expect(moveTimeLabel('2026-12-10T07:00:00.000Z', TZ, '03:00', NOW)).toBe('1:00 AM')
+  test('the night rule: at 23:00, a 1:00 AM target is "tonight", never a bare "1:00 AM"', () => {
+    const elevenPm = new Date('2026-12-10T05:00:00.000Z') // Wed Dec 9, 11:00 PM
+    const oneAm = '2026-12-10T07:00:00.000Z' // Thu Dec 10, 1:00 AM
+    expect(targetWhen(oneAm, TZ, '03:00', elevenPm)).toBe('tonight 1:00 AM')
+    // A midnight day start has no night: it is tomorrow.
+    expect(targetWhen(oneAm, TZ, '00:00', elevenPm)).toBe('tomorrow 1:00 AM')
+    // From the morning before, the same moment is tomorrow's night.
+    expect(targetWhen('2026-12-11T07:00:00.000Z', TZ, '03:00', NOW)).toBe('tomorrow night 1:00 AM')
   })
 })
 

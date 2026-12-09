@@ -103,7 +103,8 @@ test('Target on two Upcoming rows asks; Cancel keeps the picks, Move pulls both 
 
     const sent: string[] = []
     page.on('request', (r) => {
-      if (r.method() === 'POST' && r.url().includes('/api/task-segments/')) sent.push(r.url())
+      if (r.method() !== 'POST') return
+      if (/\/api\/(tasks\/bulk\/|task-segments\/|undo)/.test(r.url())) sent.push(r.url())
     })
 
     // Cancel: nothing sent, the picks kept, the page still live.
@@ -113,6 +114,9 @@ test('Target on two Upcoming rows asks; Cancel keeps the picks, Move pulls both 
     for (const id of ids) {
       await expect(confirm(page).locator(`[data-move-line="${id}"]`)).toContainText('(earlier)')
     }
+    // The page's keys stay out while it is open (Backspace would trash).
+    for (const key of ['Backspace', 'Delete', 'ControlOrMeta+z']) await page.keyboard.press(key)
+    await expect(confirm(page)).toBeVisible()
     await confirm(page).getByRole('button', { name: 'Cancel' }).click()
     await expect(confirm(page)).toHaveCount(0)
     expect(sent).toEqual([])

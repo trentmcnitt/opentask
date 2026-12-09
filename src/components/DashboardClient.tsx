@@ -475,7 +475,7 @@ function HomeContent({
   initialTasks?: FormattedTask[]
   initialTimeSlots?: TimeSlot[]
 }) {
-  const { status, data: session } = useSession()
+  const { status } = useSession()
   const router = useRouter()
   const searchParams = useSearchParams()
   const selection = useSelection()
@@ -1690,7 +1690,6 @@ function HomeContent({
     handleUndo: actions.handleUndo,
     onUndoCountBump: actions.bumpUndoCount,
     askToMove: moveConfirm.ask,
-    ownerId: session?.user?.id ? Number(session.user.id) : null,
   })
 
   // The task queue's select mode, Details with several picked (2026-10-30):

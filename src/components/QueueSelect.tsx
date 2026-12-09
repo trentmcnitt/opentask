@@ -15,7 +15,15 @@ import { shareTasks } from '@/lib/share-task'
 import type { TaskSegmentActions } from '@/hooks/useTaskSegments'
 import type { Task } from '@/types'
 import { SelectionMoveConfirm, useSelectionMoveConfirm } from '@/components/SelectionMoveConfirm'
-import { planSelectionMove, selectionMoveIds, selectionMoveSuffix } from '@/lib/defer-selection'
+import {
+  nothingToMoveMessage,
+  planSelectionMove,
+  plannedCaps,
+  selectionMoveIds,
+  selectionMoves,
+  selectionMoveSuffix,
+} from '@/lib/defer-selection'
+import { showToast } from '@/lib/toast'
 
 /**
  * THE TASK QUEUE'S SELECT MODE (Trent, 2026-10-30; mockups
@@ -177,7 +185,7 @@ export function useQueueSelectMode({
   /** After a verb lands: out for a hold, the picks cleared for the Select button. */
   const finished = held ? leave : clear
   const state = useMemo(() => (on ? { selected, toggle } : null), [on, selected, toggle])
-  const target = useConfirmedTarget(actions, timezone)
+  const target = useConfirmedTarget(actions, timezone, on ? selected : null)
   const deck = useBulkDeck({ onUndo, onFinished: () => void actions.refresh() })
   // The picked rows' tasks, from the card's segments (a row in two lists once).
   const tasks = new Map<number, Task>()
@@ -286,18 +294,37 @@ export function QueueSelectToggle({ on, onToggle }: { on: boolean; onToggle: () 
 
 /**
  * The queue bar's Target (Trent, 2026-12-09): a pick, earlier or later
- * (`targetMany`); asks first when an upcoming target would move (RULE
- * SEL-MOVE-ASK, home: src/lib/defer-selection.ts). Cancel sends nothing and
- * keeps the picks; an answer runs `act` (the verb, then the picks finish).
+ * (`targetMany`, `target-today` — with the queue's considered stamps); asks
+ * first when an upcoming target on several picks would move (RULE
+ * SEL-MOVE-ASK, home: src/lib/defer-selection.ts). Only the moves are sent,
+ * never a no-op. Cancel sends nothing and keeps the picks; an answer runs
+ * `act` (the verb, then the picks finish). `target-today` counts no deadline
+ * stops, so the toast's come from the plan (`plannedCaps`).
+ *
+ * NEVER A STALE ANSWER: the dialog lives in the bar, which goes when the
+ * picks do (a sync refresh, Cancel selection). A request whose tasks are no
+ * longer all picked — or with select mode off — is dropped on the spot, so a
+ * later Move can never send ids the user no longer has picked.
  */
-function useConfirmedTarget(actions: TaskSegmentActions, timezone: string) {
+function useConfirmedTarget(
+  actions: TaskSegmentActions,
+  timezone: string,
+  picks: ReadonlySet<number> | null,
+) {
   const confirm = useSelectionMoveConfirm()
+  const pending = confirm.request
+  if (pending && (!picks || pending.plan.tasks.some((t) => !picks.has(t.id)))) confirm.cancel()
   const pick = (picked: Task[], until: string, act: (fn: () => unknown) => void) => {
     const plan = planSelectionMove(picked, 'target', until, new Date())
+    if (selectionMoves(plan, 'all').length === 0) {
+      showToast({ message: nothingToMoveMessage(plan) })
+      return
+    }
     confirm.ask(plan, (scope) => {
       const some = selectionMoveIds(plan, scope)
       if (some.length === 0) return
-      act(() => actions.targetMany(some, until, selectionMoveSuffix(plan, scope)))
+      const suffix = selectionMoveSuffix(plan, scope, plannedCaps(plan, scope))
+      act(() => actions.targetMany(some, until, suffix))
     })
   }
   const dialog = (
