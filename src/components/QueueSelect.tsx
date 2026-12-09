@@ -1,8 +1,8 @@
 'use client'
 
-import { createContext, useCallback, useContext, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { Check, CheckCheck, FileText, Forward, Trash2 } from 'lucide-react'
-import { cn } from '@/lib/utils'
+import { cn, taskWord } from '@/lib/utils'
 import { checkAllNext } from '@/lib/check-all'
 import { BarAction, SelectionBarShell, type TitleSave } from '@/components/SelectionBarShell'
 import { DeckVerb, MoreVerb, TargetVerb } from '@/components/SelectionBarVerbs'
@@ -16,14 +16,14 @@ import type { TaskSegmentActions } from '@/hooks/useTaskSegments'
 import type { Task } from '@/types'
 import { SelectionMoveConfirm, useSelectionMoveConfirm } from '@/components/SelectionMoveConfirm'
 import {
-  nothingToMoveMessage,
   planSelectionMove,
   plannedCaps,
   selectionMoveIds,
   selectionMoves,
   selectionMoveSuffix,
+  staleMoveRequest,
 } from '@/lib/defer-selection'
-import { showToast } from '@/lib/toast'
+import { capitalized } from '@/lib/night-day'
 
 /**
  * THE TASK QUEUE'S SELECT MODE (Trent, 2026-10-30; mockups
@@ -185,7 +185,6 @@ export function useQueueSelectMode({
   /** After a verb lands: out for a hold, the picks cleared for the Select button. */
   const finished = held ? leave : clear
   const state = useMemo(() => (on ? { selected, toggle } : null), [on, selected, toggle])
-  const target = useConfirmedTarget(actions, timezone, on ? selected : null)
   const deck = useBulkDeck({ onUndo, onFinished: () => void actions.refresh() })
   // The picked rows' tasks, from the card's segments (a row in two lists once).
   const tasks = new Map<number, Task>()
@@ -205,6 +204,8 @@ export function useQueueSelectMode({
   const ids = picked.map((t) => t.id)
   const loose = ids.filter((id) => !net.has(id))
   const anyLoose = loose.length > 0
+  // The picks drawn on the card now: what a waiting Target may still send.
+  const target = useConfirmedTarget(actions, timezone, on ? ids : null)
   const act = (fn: () => unknown) => {
     void fn()
     finished()
@@ -296,35 +297,53 @@ export function QueueSelectToggle({ on, onToggle }: { on: boolean; onToggle: () 
  * The queue bar's Target (Trent, 2026-12-09): a pick, earlier or later
  * (`targetMany`, `target-today` — with the queue's considered stamps); asks
  * first when an upcoming target on several picks would move (RULE
- * SEL-MOVE-ASK, home: src/lib/defer-selection.ts). Only the moves are sent,
- * never a no-op. Cancel sends nothing and keeps the picks; an answer runs
- * `act` (the verb, then the picks finish). `target-today` counts no deadline
- * stops, so the toast's come from the plan (`plannedCaps`).
+ * SEL-MOVE-ASK, home: src/lib/defer-selection.ts). Cancel sends nothing and
+ * keeps the picks; an answer runs `act` (the verb, then the picks finish).
+ * `target-today` counts no deadline stops, so the toast's come from the plan
+ * (`plannedCaps`).
  *
- * NEVER A STALE ANSWER: the dialog lives in the bar, which goes when the
- * picks do (a sync refresh, Cancel selection). A request whose tasks are no
- * longer all picked — or with select mode off — is dropped on the spot, so a
- * later Move can never send ids the user no longer has picked.
+ * A ROW ALREADY AT THE TIME IS STILL SENT (`withNoops`): the queue's pick
+ * marks it considered, so it finishes on the press as it always did. It is
+ * not a move — "Move N" and "Targeted N" count the real moves — and the toast
+ * says "· 1 already there, marked". Every pick already there: sent at once,
+ * no dialog (a consider by target).
+ *
+ * NEVER A STALE ANSWER: a waiting request is dropped once any task it would
+ * send is no longer a picked row on the card (`staleMoveRequest`) — a sync
+ * refresh can take one off while the dialog is open, unmounting the bar and
+ * the dialog with it — or select mode ends. So a later Move, or the next
+ * pick, can never send a task the user no longer sees.
  */
 function useConfirmedTarget(
   actions: TaskSegmentActions,
   timezone: string,
-  picks: ReadonlySet<number> | null,
+  /** The picked rows on the card now; null with select mode off. */
+  onCard: number[] | null,
 ) {
   const confirm = useSelectionMoveConfirm()
-  const pending = confirm.request
-  if (pending && (!picks || pending.plan.tasks.some((t) => !picks.has(t.id)))) confirm.cancel()
+  const { request, cancel } = confirm
+  const cardKey = onCard ? onCard.join(',') : null
+  useEffect(() => {
+    if (
+      request &&
+      staleMoveRequest(
+        request.plan,
+        cardKey === null ? null : new Set(cardKey.split(',').filter(Boolean).map(Number)),
+      )
+    ) {
+      cancel()
+    }
+  }, [request, cardKey, cancel])
   const pick = (picked: Task[], until: string, act: (fn: () => unknown) => void) => {
     const plan = planSelectionMove(picked, 'target', until, new Date())
-    if (selectionMoves(plan, 'all').length === 0) {
-      showToast({ message: nothingToMoveMessage(plan) })
-      return
-    }
     confirm.ask(plan, (scope) => {
-      const some = selectionMoveIds(plan, scope)
+      const some = selectionMoveIds(plan, scope, { withNoops: true })
       if (some.length === 0) return
-      const suffix = selectionMoveSuffix(plan, scope, plannedCaps(plan, scope))
-      act(() => actions.targetMany(some, until, suffix))
+      const moved = selectionMoves(plan, scope).length
+      const suffix = selectionMoveSuffix(plan, scope, plannedCaps(plan, scope), true)
+      const message =
+        moved > 0 ? `Targeted ${moved} ${taskWord(moved)}${suffix}` : suffix.replace(/^ · /, '')
+      act(() => actions.targetMany(some, until, capitalized(message)))
     })
   }
   const dialog = (

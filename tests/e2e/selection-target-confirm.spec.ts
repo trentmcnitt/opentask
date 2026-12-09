@@ -204,12 +204,23 @@ test.describe('Target on a selection', () => {
     })
   })
 
-  test('Cancel sends nothing and keeps the selection', async ({ authenticatedPage: page }) => {
+  test('Cancel and Escape send nothing and keep the selection', async ({
+    authenticatedPage: page,
+  }) => {
     await withProbes(page, async (p) => {
       const sent = watchWrites(page)
       await targetTomorrow(page, p)
       await expect(confirm(page)).toBeVisible()
       await confirm(page).getByRole('button', { name: 'Cancel' }).click()
+      await expect(confirm(page)).toHaveCount(0)
+      await expect(bar(page)).toContainText('2 selected')
+      expect(sent).toEqual([])
+
+      // Escape cancels too: the dialog stops its keys from reaching the page,
+      // never its own dismiss.
+      await targetAgain(page)
+      await expect(confirm(page)).toBeVisible()
+      await page.keyboard.press('Escape')
       await expect(confirm(page)).toHaveCount(0)
       await expect(bar(page)).toContainText('2 selected')
       expect(sent).toEqual([])

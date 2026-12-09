@@ -16,6 +16,7 @@ import {
   selectionMoveIds,
   selectionMoveSuffix,
   selectionMoves,
+  staleMoveRequest,
   sureSweepMovers,
 } from '@/lib/defer-selection'
 import { targetWhen } from '@/lib/target-when'
@@ -210,6 +211,45 @@ describe('SEL-MOVE-02 planSelectionMove: Defer with a selection moves either way
     expect(nothingToMoveMessage(plan)).toBe('Nothing to defer: 1 has no target, 1 already there')
     const two = planSelectionMove([task(1, null), task(2, null)], 'defer', NINE, NOW)
     expect(nothingToMoveMessage(two)).toBe('Nothing to defer: 2 have no target')
+  })
+})
+
+describe('SEL-MOVE-03 the task queue sends its no-ops; a stale request is dropped', () => {
+  test('withNoops: the queue sends a row already there (to mark it), not as a move', () => {
+    const plan = planSelectionMove([task(1, NINE), task(2, NOON)], 'target', NINE, NOW)
+    expect(selectionMoveIds(plan, 'all', { withNoops: true })).toEqual([1, 2])
+    expect(selectionMoves(plan, 'all')).toHaveLength(1)
+    expect(selectionMoveSuffix(plan, 'all', 0, true)).toBe(
+      ' · 1 moved earlier · 1 already there, marked',
+    )
+    // Move past only leaves them as they are.
+    const mixed = planSelectionMove(
+      [task(1, NINE), task(2, NOON), task(3, SEVEN)],
+      'target',
+      NINE,
+      NOW,
+    )
+    expect(selectionMoveIds(mixed, 'past', { withNoops: true })).toEqual([3])
+    expect(selectionMoveSuffix(mixed, 'past', 0, true)).toBe(
+      ' · 1 upcoming left as is · 1 already there',
+    )
+  })
+
+  test('every pick already there: never asks, and the queue still sends them all', () => {
+    const plan = planSelectionMove([task(1, NINE), task(2, NINE)], 'target', NINE, NOW)
+    expect(plan.ask).toBe(false)
+    expect(selectionMoveIds(plan, 'all', { withNoops: true })).toEqual([1, 2])
+  })
+
+  test('a request goes stale when a task it would send is no longer a picked row on the card', () => {
+    const plan = planSelectionMove([task(1, NINE), task(2, NOON)], 'target', SEVEN, NOW)
+    expect(staleMoveRequest(plan, new Set([1, 2]))).toBe(false)
+    expect(staleMoveRequest(plan, new Set([1, 2, 3]))).toBe(false)
+    // A sync refresh took row 2 off the card (still in the picked ids).
+    expect(staleMoveRequest(plan, new Set([1]))).toBe(true)
+    expect(staleMoveRequest(plan, new Set())).toBe(true)
+    // Select mode ended.
+    expect(staleMoveRequest(plan, null)).toBe(true)
   })
 })
 

@@ -13,7 +13,17 @@
 import path from 'path'
 import Database from 'better-sqlite3'
 import { DateTime } from 'luxon'
-import { test, expect, openTaskDay, uniqueTitle } from './fixtures'
+import {
+  test,
+  expect,
+  openTaskDay,
+  uniqueTitle,
+  mostRecent,
+  pinClocks,
+  unpinClocks,
+  serverDayStart,
+} from './fixtures'
+import { computeSnoozeTime } from '@/lib/snooze'
 import type { Page } from '@playwright/test'
 
 const TZ = process.env.E2E_TZ || 'America/Chicago'
@@ -59,15 +69,43 @@ const queueBar = (page: Page) => page.locator('[data-queue-selection-bar]')
 const confirm = (page: Page) => page.locator('[data-move-confirm]')
 
 /** The queue bar's Target → 1 hour (a sheet of buttons at a phone's width). */
-async function targetInAnHour(page: Page) {
+async function targetInAnHour(page: Page, count = 2) {
+  await targetChoice(page, /^1 hour/, count)
+}
+
+/** The queue bar's Target → a menu choice (a sheet of buttons at a phone's width). */
+async function targetChoice(page: Page, choice: RegExp, count = 2) {
   await queueBar(page).getByRole('button', { name: 'Target' }).click()
+  const title = `Target · ${count} ${count === 1 ? 'task' : 'tasks'}`
   const menu = page
-    .getByRole('dialog', { name: 'Target · 2 tasks' })
-    .or(page.getByRole('menu', { name: 'Target · 2 tasks options' }))
+    .getByRole('dialog', { name: title })
+    .or(page.getByRole('menu', { name: `${title} options` }))
   await menu
-    .getByRole('button', { name: /^1 hour/ })
-    .or(menu.getByRole('menuitem', { name: /^1 hour/ }))
+    .getByRole('button', { name: choice })
+    .or(menu.getByRole('menuitem', { name: choice }))
     .click()
+}
+
+/** POSTs of the verbs a press or a key may send. */
+function watchWrites(page: Page): string[] {
+  const sent: string[] = []
+  page.on('request', (r) => {
+    if (r.method() !== 'POST') return
+    if (/\/api\/(tasks\/bulk\/|task-segments\/|undo)/.test(r.url())) sent.push(r.url())
+  })
+  return sent
+}
+
+const isTargetToday = (r: { url(): string; method(): string }) =>
+  r.url().endsWith('/api/task-segments/target-today') && r.method() === 'POST'
+
+/** The card in select mode with `ids` picked. */
+async function pickRows(page: Page, ids: number[]) {
+  await page.goto('/?tasks=upcoming')
+  await expect(row(page, ids[0])).toBeVisible()
+  await card(page).locator('[data-queue-select-toggle]:visible').click()
+  for (const id of ids) await row(page, id).locator('[data-pick-box]').click()
+  await expect(queueBar(page)).toContainText(`${ids.length} selected`)
 }
 
 test.describe.configure({ mode: 'serial' })
@@ -142,5 +180,75 @@ test('Target on two Upcoming rows asks; Cancel keeps the picks, Move pulls both 
     }
   } finally {
     await page.request.post('/api/tasks/bulk/delete', { data: { ids } })
+  }
+})
+
+test('a picked row that leaves the card while the dialog is open: dropped, nothing stale sent', async ({
+  page,
+}) => {
+  const ids = [
+    await tomorrowTask(page, 'Water the ferns', '10:00'),
+    await tomorrowTask(page, 'Book the tire swap', '14:00'),
+  ]
+  try {
+    await pickRows(page, ids)
+    const sent = watchWrites(page)
+    await targetInAnHour(page)
+    await expect(confirm(page)).toBeVisible()
+
+    // Elsewhere (another device), the second task goes; the sync refresh
+    // takes its row off the card while the dialog is open.
+    await page.request.post('/api/tasks/bulk/delete', { data: { ids: [ids[1]] } })
+    await expect(row(page, ids[1])).toHaveCount(0)
+    await expect(confirm(page)).toHaveCount(0)
+    expect(sent.filter((u) => !u.endsWith('/bulk/delete'))).toEqual([])
+
+    // The next Target acts on the row still there, never the one that left
+    // (one pick: no dialog).
+    const request = page.waitForRequest(isTargetToday)
+    await targetInAnHour(page, 1)
+    expect(((await request).postDataJSON() as { ids: number[] }).ids).toEqual([ids[0]])
+    await expect(confirm(page)).toHaveCount(0)
+  } finally {
+    await page.request.post('/api/tasks/bulk/delete', { data: { ids } })
+  }
+})
+
+test('every pick already at the time: sent at once, no dialog, marked', async ({ page }) => {
+  // The browser's Date fixed on a pin, so its "Tomorrow" is the spec's.
+  const pin = mostRecent(10, 30, TZ)
+  await pinClocks(page, pin, { browser: 'fixed' })
+  const ids: number[] = []
+  try {
+    const prefs = (await (await page.request.get('/api/user/preferences')).json()).data as {
+      morning_time: string
+    }
+    const at = computeSnoozeTime(
+      'tomorrow',
+      TZ,
+      prefs.morning_time,
+      await serverDayStart(page),
+      [],
+      pin.toJSDate(),
+    )
+    const time = DateTime.fromISO(at).setZone(TZ).toFormat('HH:mm')
+    ids.push(await tomorrowTask(page, 'Sweep the porch', time))
+    ids.push(await tomorrowTask(page, 'Oil the hinges', time))
+    await pickRows(page, ids)
+    const sent = watchWrites(page)
+
+    const request = page.waitForRequest(isTargetToday)
+    await targetChoice(page, /^Tomorrow/)
+    const body = (await request).postDataJSON() as { ids: number[]; at: string }
+    expect([...body.ids].sort((a, b) => a - b)).toEqual([...ids].sort((a, b) => a - b))
+    expect(Date.parse(body.at)).toBe(Date.parse(at))
+    await expect(confirm(page)).toHaveCount(0)
+    await expect(
+      page.locator('[data-sonner-toast]').filter({ hasText: '2 already there, marked' }),
+    ).toBeVisible()
+    expect(sent).toHaveLength(1)
+  } finally {
+    if (ids.length) await page.request.post('/api/tasks/bulk/delete', { data: { ids } })
+    await unpinClocks(page.request)
   }
 })

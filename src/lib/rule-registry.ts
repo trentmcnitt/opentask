@@ -1103,6 +1103,7 @@ export const RULE_REGISTRY = {
     pins: [
       'tests/behavioral/sn-defer-selection.test.ts#SEL-MOVE-01',
       'tests/behavioral/sn-defer-selection.test.ts#SEL-MOVE-02',
+      'tests/behavioral/sn-defer-selection.test.ts#SEL-MOVE-03',
     ],
   },
   'SEL-CHECK-ALL': {

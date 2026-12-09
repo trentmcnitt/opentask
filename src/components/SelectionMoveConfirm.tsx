@@ -12,6 +12,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { useDayStart } from '@/components/PreferencesProvider'
 import { targetWhen } from '@/lib/target-when'
 import {
@@ -24,9 +25,17 @@ import {
 /** A selection move waiting on the user's answer. */
 export interface SelectionMoveRequest {
   plan: SelectionMovePlan
-  onMove: (scope: SelectionMoveScope) => void
+  /** `optedIn`: the opt-in's box was ticked (false without one). */
+  onMove: (scope: SelectionMoveScope, optedIn: boolean) => void
   /** Cancel (or Escape): the caller puts back what it held for the answer. */
   onCancel?: () => void
+  /**
+   * A box the user may tick to add tasks the plan leaves out — the
+   * multi-select Details editor's undated tasks ("Include 1 task with no due
+   * date", unticked). With one, the confirmation opens even when no upcoming
+   * target moves. Applies to Move N, never to Move N past only.
+   */
+  optIn?: { label: string; count: number }
 }
 
 /**
@@ -45,24 +54,25 @@ export function useSelectionMoveConfirm() {
   const ask = useCallback(
     (
       plan: SelectionMovePlan,
-      onMove: (scope: SelectionMoveScope) => void,
+      onMove: (scope: SelectionMoveScope, optedIn: boolean) => void,
       onCancel?: () => void,
+      optIn?: SelectionMoveRequest['optIn'],
     ) => {
-      if (!plan.ask) {
-        onMove('all')
+      if (!plan.ask && !optIn) {
+        onMove('all', false)
         return
       }
-      const next = { plan, onMove, onCancel }
+      const next = { plan, onMove, onCancel, optIn }
       live.current = next
       setRequest(next)
     },
     [],
   )
-  const choose = useCallback((scope: SelectionMoveScope) => {
+  const choose = useCallback((scope: SelectionMoveScope, optedIn = false) => {
     const answered = live.current
     live.current = null
     setRequest(null)
-    answered?.onMove(scope)
+    answered?.onMove(scope, optedIn)
   }, [])
   const cancel = useCallback(() => {
     const answered = live.current
@@ -94,19 +104,27 @@ export function SelectionMoveConfirm({
 }: {
   request: SelectionMoveRequest | null
   timezone: string
-  onChoose: (scope: SelectionMoveScope) => void
+  onChoose: (scope: SelectionMoveScope, optedIn: boolean) => void
   onCancel: () => void
 }) {
   const dayStart = useDayStart()
   // The last request stays drawn while the dialog closes, so its words don't
   // blank out mid-animation.
   const [last, setLast] = useState(request)
-  if (request && request !== last) setLast(request)
-  const plan = (request ?? last)?.plan
+  // The opt-in's box: unticked on every new request.
+  const [optedIn, setOptedIn] = useState(false)
+  if (request && request !== last) {
+    setLast(request)
+    setOptedIn(false)
+  }
+  const shown = request ?? last
+  const plan = shown?.plan
+  const optIn = shown?.optIn
   const now = new Date()
   const when = (iso: string) => targetWhen(iso, timezone, dayStart, now)
   const upcoming = plan?.upcoming.length ?? 0
-  const moving = plan ? selectionMoves(plan, 'all').length : 0
+  const moving =
+    (plan ? selectionMoves(plan, 'all').length : 0) + (optIn && optedIn ? optIn.count : 0)
   const past = plan?.past.length ?? 0
   const verb = plan?.action === 'defer' ? 'Defer' : 'Target'
   return (
@@ -121,11 +139,7 @@ export function SelectionMoveConfirm({
         onKeyDown={(e) => e.stopPropagation()}
       >
         <AlertDialogHeader>
-          <AlertDialogTitle>
-            {upcoming === 1
-              ? 'Move a target that hasn’t come yet?'
-              : `Move ${upcoming} targets that haven’t come yet?`}
-          </AlertDialogTitle>
+          <AlertDialogTitle>{confirmTitle(upcoming)}</AlertDialogTitle>
           <AlertDialogDescription>
             {verb} · {plan ? when(plan.at) : ''}
           </AlertDialogDescription>
@@ -138,10 +152,23 @@ export function SelectionMoveConfirm({
               ))}
             </ul>
             <MoveNotes plan={plan} when={when} />
+            {optIn && (
+              <label className="flex cursor-pointer items-center gap-3" data-move-opt-in>
+                <Checkbox
+                  checked={optedIn}
+                  onCheckedChange={(checked) => setOptedIn(checked === true)}
+                />
+                <span>{optIn.label}</span>
+              </label>
+            )}
           </div>
         )}
         <AlertDialogFooter className="flex-col gap-2 sm:flex-col">
-          <AlertDialogAction className="w-full" data-move-all onClick={() => onChoose('all')}>
+          <AlertDialogAction
+            className="w-full"
+            data-move-all
+            onClick={() => onChoose('all', optedIn)}
+          >
             Move {moving}
           </AlertDialogAction>
           {past > 0 && (
@@ -149,7 +176,7 @@ export function SelectionMoveConfirm({
               variant="outline"
               className="w-full"
               data-move-past-only
-              onClick={() => onChoose('past')}
+              onClick={() => onChoose('past', false)}
             >
               Move {past} past only
             </Button>
@@ -161,6 +188,13 @@ export function SelectionMoveConfirm({
       </AlertDialogContent>
     </AlertDialog>
   )
+}
+
+/** The question: the upcoming moves, or — none, only the opt-in — the date change. */
+function confirmTitle(upcoming: number): string {
+  if (upcoming === 0) return 'Confirm date change'
+  if (upcoming === 1) return 'Move a target that hasn’t come yet?'
+  return `Move ${upcoming} targets that haven’t come yet?`
 }
 
 /** "Call the plumber" 12:00 PM → 9:00 AM (earlier). */

@@ -121,7 +121,7 @@ function landingOf(
  *   selected target still ahead of now would change, the user confirms first: Move N, Move N past
  *   only (with past targets in the mix), or Cancel. Targets already past move without asking, so
  *   a sweep never asks; a single task's move, a one-task selection included, never asks. A no-op
- *   (already there) is never sent.
+ *   (already there) is never a move; only the task queue's pick sends it, to mark it considered.
  * Why: The toast can undo but cannot stop a move; an upcoming target moved by a bulk gesture is the
  *   move worth stopping. The old silent hold-back ("already later") refused a pick he meant.
  * Ruling: Trent, 2026-12-09 ("if we're going to be moving targets that haven't happened yet, it
@@ -182,13 +182,38 @@ export function selectionMoves(plan: SelectionMovePlan, scope: SelectionMoveScop
 }
 
 /**
- * The ids a scope sends, in selection order: its moves only. A no-op (already
- * where it would land) is never sent or counted, so "Move N" and the toast's
- * "Targeted N" agree. `past`: the past moves only.
+ * The ids a scope sends, in selection order: its moves, never counted with a
+ * no-op (already where it would land), so "Move N" and the toast's "Targeted
+ * N" agree. `past`: the past moves only.
+ *
+ * `withNoops` — the TASK QUEUE's Target only (`targetMany`, `target-today`):
+ * its pick also marks each task considered, so a row already at the time
+ * still finishes on the press. With `all` the no-ops ride along (sent, not
+ * counted as moves); Move N past only leaves them as they are. The dashboard
+ * (`bulk/snooze`) marks nothing, so it never sends one.
  */
-export function selectionMoveIds(plan: SelectionMovePlan, scope: SelectionMoveScope): number[] {
+export function selectionMoveIds(
+  plan: SelectionMovePlan,
+  scope: SelectionMoveScope,
+  { withNoops = false }: { withNoops?: boolean } = {},
+): number[] {
   const sent = new Set(selectionMoves(plan, scope).map((m) => m.task.id))
+  if (withNoops && scope === 'all') for (const t of plan.noops) sent.add(t.id)
   return plan.tasks.filter((t) => sent.has(t.id)).map((t) => t.id)
+}
+
+/**
+ * Whether a request waiting on the confirmation has gone stale: some task it
+ * would send is no longer a row the user can see picked (`onCard`, the picked
+ * ids drawn on the card now; null with select mode off). A sync refresh can
+ * take a picked row off the card while the dialog is open; the request is then
+ * dropped, so a Move can never send a task the user no longer sees.
+ */
+export function staleMoveRequest(
+  plan: Pick<SelectionMovePlan, 'tasks'>,
+  onCard: ReadonlySet<number> | null,
+): boolean {
+  return !onCard || plan.tasks.some((t) => !onCard.has(t.id))
 }
 
 /** Each moving task's landing, for drawing the rows moved at once. */
@@ -219,12 +244,15 @@ const has = (n: number) => (n === 1 ? 'has' : 'have')
  *   already (Defer's summary).
  * - `upcoming left as is`: Move past only.
  * - `has no target`: an undated task left alone (Defer; Target's past only).
- * - `already there`: the no-ops, not sent.
+ * - `already there`: the no-ops, not sent — or ", marked" where the queue
+ *   sent them to be marked considered (`noopsMarked`).
  */
 export function selectionMoveSuffix(
   plan: SelectionMovePlan,
   scope: SelectionMoveScope,
   capped = 0,
+  /** The no-ops were sent and marked considered (the queue, `withNoops`). */
+  noopsMarked = false,
 ): string {
   const moves = selectionMoves(plan, scope)
   const parts: string[] = []
@@ -237,7 +265,10 @@ export function selectionMoveSuffix(
   const undated =
     plan.action === 'defer' ? plan.undated.length : scope === 'past' ? plan.firsts.length : 0
   if (undated > 0) parts.push(`${undated} ${has(undated)} no target`)
-  if (plan.noops.length > 0) parts.push(`${plan.noops.length} already there`)
+  if (plan.noops.length > 0) {
+    const marked = noopsMarked && scope === 'all' ? ', marked' : ''
+    parts.push(`${plan.noops.length} already there${marked}`)
+  }
   return parts.map((p) => ` · ${p}`).join('')
 }
 

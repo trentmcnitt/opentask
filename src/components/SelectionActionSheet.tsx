@@ -233,11 +233,13 @@ export function SelectionActionSheet({
   //
   // - ABSOLUTE (a time picked): the selection-move plan (RULE SEL-MOVE-ASK,
   //   Trent 2026-12-09: "whenever" a selection would move a target that
-  //   hasn't come yet). Every task takes the time, earlier or later, an
-  //   undated one its first; when an upcoming target would move, the
-  //   confirmation asks (Move N / Move N past only / Cancel), and the date
-  //   goes to the answer's tasks only (`dateTaskIds`) — the other fields to
-  //   every task. A no-op is not sent the date.
+  //   hasn't come yet). Every dated task takes the time, earlier or later;
+  //   when an upcoming target would move, the confirmation asks (Move N /
+  //   Move N past only / Cancel). Undated tasks stay OPT-IN, as before: with
+  //   any in the selection the same confirmation opens, with an unticked
+  //   "Include N tasks with no due date". The date goes to the answer's tasks
+  //   only (`dateTaskIds`) — the other fields to every task. A no-op is not
+  //   sent the date.
   // - RELATIVE (+1h): the tasks not yet over target are opt-in (the checkbox).
   const handlePanelSaveAll = useCallback(
     async (changes: QuickActionPanelChanges) => {
@@ -256,8 +258,17 @@ export function SelectionActionSheet({
 
       if (hasAbsoluteDate) {
         const open = selectedTasks.filter((t) => !t.done)
-        const plan = planSelectionMove(open, 'target', changes.due_at as string, new Date())
-        if (!plan.ask) {
+        // Undated tasks are opt-in here, as they always were (the editor's
+        // deliberate opt-out; only a Target pick gives them a first target):
+        // the plan covers the dated ones, the box adds the rest.
+        const undated = open.filter((t) => !t.due_at).map((t) => t.id)
+        const plan = planSelectionMove(
+          open.filter((t) => t.due_at),
+          'target',
+          changes.due_at as string,
+          new Date(),
+        )
+        if (!plan.ask && undated.length === 0) {
           await executeSave(selectionMoveIds(plan, 'all'))
           return
         }
@@ -265,10 +276,19 @@ export function SelectionActionSheet({
           plan,
           // The panel already handed its changes over (and reset); a failure
           // here is toasted by the parent, and the sheet and selection stay.
-          (scope) => void executeSave(selectionMoveIds(plan, scope)).catch(() => {}),
+          (scope, optedIn) =>
+            void executeSave([...selectionMoveIds(plan, scope), ...(optedIn ? undated : [])]).catch(
+              () => {},
+            ),
           () => {
             pendingChangesRef.current = null
           },
+          undated.length > 0
+            ? {
+                label: `Include ${undated.length} ${taskWord(undated.length)} with no due date`,
+                count: undated.length,
+              }
+            : undefined,
         )
         return
       }
