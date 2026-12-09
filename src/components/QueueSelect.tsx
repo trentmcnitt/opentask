@@ -14,6 +14,8 @@ import { useBulkDeck } from '@/hooks/useBulkDeck'
 import { shareTasks } from '@/lib/share-task'
 import type { TaskSegmentActions } from '@/hooks/useTaskSegments'
 import type { Task } from '@/types'
+import { SelectionMoveConfirm, useSelectionMoveConfirm } from '@/components/SelectionMoveConfirm'
+import { planSelectionMove, selectionMoveIds, selectionMoveSuffix } from '@/lib/defer-selection'
 
 /**
  * THE TASK QUEUE'S SELECT MODE (Trent, 2026-10-30; mockups
@@ -175,6 +177,7 @@ export function useQueueSelectMode({
   /** After a verb lands: out for a hold, the picks cleared for the Select button. */
   const finished = held ? leave : clear
   const state = useMemo(() => (on ? { selected, toggle } : null), [on, selected, toggle])
+  const target = useConfirmedTarget(actions, timezone)
   const deck = useBulkDeck({ onUndo, onFinished: () => void actions.refresh() })
   // The picked rows' tasks, from the card's segments (a row in two lists once).
   const tasks = new Map<number, Task>()
@@ -200,46 +203,49 @@ export function useQueueSelectMode({
   }
   const bar =
     on && picked.length > 0 ? (
-      <QueueSelectionBar
-        selectedTasks={picked}
-        timezone={timezone}
-        onConsider={anyLoose ? () => act(() => actions.considerMany(loose)) : undefined}
-        onDone={() => act(() => actions.doneMany(ids))}
-        onTarget={(until) => act(() => actions.targetMany(ids, until))}
-        onNotToday={anyLoose ? () => act(() => actions.notTodayMany(loose)) : undefined}
-        onDeck={anyLoose ? (day) => act(() => deck(loose, day)) : undefined}
-        onDetails={() => {
-          if (picked.length === 1) actions.openDetails(picked[0])
-          else window.dispatchEvent(new CustomEvent(QUEUE_BULK_DETAILS_EVENT, { detail: ids }))
-          leave()
-        }}
-        onDelete={() => act(() => actions.removeMany(ids))}
-        // The Select button's mode keeps the picks (the change is drawn on the
-        // rows they are); a hold's leaves once it lands.
-        onHorizon={(h) =>
-          void actions.horizonMany(ids, h).then(() => {
-            if (held) leave()
-          })
-        }
-        // The title, edited in place (2026-11-18): it never ends the
-        // selection, a hold's included — rename, then Done, is the order.
-        onTitleSave={(title) => actions.retitle(picked[0].id, title)}
-        onOpen={() => {
-          actions.openDetails(picked[0])
-          leave()
-        }}
-        onShowInList={() => {
-          requestShowInList(picked[0].id)
-          leave()
-        }}
-        onRemoveTargets={(some) => act(() => actions.removeTargetsMany(some))}
-        onHeadsUp={(some, on) => act(() => actions.headsUpMany(some, on))}
-        onSkipUntil={async (some, until) => {
-          await actions.skipUntilMany(some, until)
-          finished()
-        }}
-        onCancel={leave}
-      />
+      <>
+        {target.dialog}
+        <QueueSelectionBar
+          selectedTasks={picked}
+          timezone={timezone}
+          onConsider={anyLoose ? () => act(() => actions.considerMany(loose)) : undefined}
+          onDone={() => act(() => actions.doneMany(ids))}
+          onTarget={(until) => target.pick(picked, until, act)}
+          onNotToday={anyLoose ? () => act(() => actions.notTodayMany(loose)) : undefined}
+          onDeck={anyLoose ? (day) => act(() => deck(loose, day)) : undefined}
+          onDetails={() => {
+            if (picked.length === 1) actions.openDetails(picked[0])
+            else window.dispatchEvent(new CustomEvent(QUEUE_BULK_DETAILS_EVENT, { detail: ids }))
+            leave()
+          }}
+          onDelete={() => act(() => actions.removeMany(ids))}
+          // The Select button's mode keeps the picks (the change is drawn on the
+          // rows they are); a hold's leaves once it lands.
+          onHorizon={(h) =>
+            void actions.horizonMany(ids, h).then(() => {
+              if (held) leave()
+            })
+          }
+          // The title, edited in place (2026-11-18): it never ends the
+          // selection, a hold's included — rename, then Done, is the order.
+          onTitleSave={(title) => actions.retitle(picked[0].id, title)}
+          onOpen={() => {
+            actions.openDetails(picked[0])
+            leave()
+          }}
+          onShowInList={() => {
+            requestShowInList(picked[0].id)
+            leave()
+          }}
+          onRemoveTargets={(some) => act(() => actions.removeTargetsMany(some))}
+          onHeadsUp={(some, on) => act(() => actions.headsUpMany(some, on))}
+          onSkipUntil={async (some, until) => {
+            await actions.skipUntilMany(some, until)
+            finished()
+          }}
+          onCancel={leave}
+        />
+      </>
     ) : null
   return {
     on,
@@ -276,6 +282,33 @@ export function QueueSelectToggle({ on, onToggle }: { on: boolean; onToggle: () 
       Select
     </button>
   )
+}
+
+/**
+ * The queue bar's Target (Trent, 2026-12-09): a pick, earlier or later
+ * (`targetMany`); asks first when an upcoming target would move (RULE
+ * SEL-MOVE-ASK, home: src/lib/defer-selection.ts). Cancel sends nothing and
+ * keeps the picks; an answer runs `act` (the verb, then the picks finish).
+ */
+function useConfirmedTarget(actions: TaskSegmentActions, timezone: string) {
+  const confirm = useSelectionMoveConfirm()
+  const pick = (picked: Task[], until: string, act: (fn: () => unknown) => void) => {
+    const plan = planSelectionMove(picked, 'target', until, new Date())
+    confirm.ask(plan, (scope) => {
+      const some = selectionMoveIds(plan, scope)
+      if (some.length === 0) return
+      act(() => actions.targetMany(some, until, selectionMoveSuffix(plan, scope)))
+    })
+  }
+  const dialog = (
+    <SelectionMoveConfirm
+      request={confirm.request}
+      timezone={timezone}
+      onChoose={confirm.choose}
+      onCancel={confirm.cancel}
+    />
+  )
+  return { pick, dialog }
 }
 
 /**

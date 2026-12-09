@@ -1,62 +1,207 @@
 /**
- * The Defer button with a selection: defer only ever moves a target LATER
- * (Trent, 2026-10-26). Pure — no DB, no HTTP. `splitSelectionDefer` decides
- * which selected tasks are sent; the two message helpers word the toast.
+ * Moving a selection's targets (Trent, 2026-12-09, RULE SEL-MOVE-ASK): Target
+ * and Defer on a selection move each task to the chosen time, earlier or
+ * later, and ask first when a target still ahead would change. Pure — no DB,
+ * no HTTP. `planSelectionMove` decides; the helpers say what is sent and word
+ * the toast. (Replaces 2026-10-26's "defer only ever moves a target later".)
  */
 
 import { describe, test, expect } from 'vitest'
 import {
   deferLanding,
+  moveTimeLabel,
   nothingToDeferMessage,
-  selectionHeldBackSuffix,
-  splitSelectionDefer,
+  planSelectionMove,
+  selectionLandings,
+  selectionMoveIds,
+  selectionMoveSuffix,
+  selectionMoves,
   sureSweepMovers,
 } from '@/lib/defer-selection'
 import type { Task } from '@/types'
 
-const UNTIL = '2026-10-26T23:00:00.000Z'
+const TZ = 'America/Chicago'
+// 8:31 AM in Chicago.
+const NOW = new Date('2026-12-09T14:31:00.000Z')
+// 9:00 AM, 12:00 PM, 7:00 AM that day in Chicago.
+const NINE = '2026-12-09T15:00:00.000Z'
+const NOON = '2026-12-09T18:00:00.000Z'
+const SEVEN = '2026-12-09T13:00:00.000Z'
 
-function task(id: number, due_at: string | null, priority = 1): Task {
-  return { id, due_at, priority } as Task
+function task(id: number, due_at: string | null, extra: Partial<Task> = {}): Task {
+  return {
+    id,
+    title: `Task ${id}`,
+    due_at,
+    priority: 1,
+    deadline_at: null,
+    ...extra,
+  } as Task
 }
 
-describe('splitSelectionDefer', () => {
-  test('sends only targets before the defer time; counts later and undated', () => {
-    const overdue = task(1, '2026-10-25T15:00:00.000Z')
-    const earlierToday = task(2, '2026-10-26T22:59:00.000Z')
-    const high = task(3, '2026-10-24T15:00:00.000Z', 3)
-    const tomorrow = task(4, '2026-10-27T15:00:00.000Z')
-    const undated = task(5, null)
-    const split = splitSelectionDefer([overdue, earlierToday, high, tomorrow, undated], UNTIL)
-    expect(split.movers.map((t) => t.id)).toEqual([1, 2, 3])
-    expect(split.later).toBe(1)
-    expect(split.undated).toBe(1)
+const ids = (tasks: { id: number }[]) => tasks.map((t) => t.id)
+const moveIds = (moves: { task: Task }[]) => moves.map((m) => m.task.id)
+
+describe('SEL-MOVE-01 planSelectionMove: Target is a pick, earlier or later', () => {
+  test('two targets later this morning, targeted 9:00: one already there, one moves earlier — asks', () => {
+    const plan = planSelectionMove([task(1, NINE), task(2, NOON)], 'target', NINE, NOW)
+    expect(ids(plan.noops)).toEqual([1])
+    expect(moveIds(plan.upcoming)).toEqual([2])
+    expect(plan.upcoming[0]).toMatchObject({ from: NOON, to: NINE, direction: 'earlier' })
+    expect(plan.past).toEqual([])
+    expect(plan.ask).toBe(true)
+    // Move N counts the real moves; Target sends the no-op too (the pick's stamps).
+    expect(selectionMoves(plan, 'all')).toHaveLength(1)
+    expect(selectionMoveIds(plan, 'all')).toEqual([1, 2])
+    expect(selectionMoveSuffix(plan, 'all')).toBe(' · 1 moved earlier')
   })
 
-  test('a target exactly at the defer time is already later (nothing would move)', () => {
-    const split = splitSelectionDefer([task(1, UNTIL)], UNTIL)
-    expect(split.movers).toEqual([])
-    expect(split.later).toBe(1)
+  test('past targets move without asking', () => {
+    const plan = planSelectionMove([task(1, SEVEN), task(2, SEVEN)], 'target', NINE, NOW)
+    expect(moveIds(plan.past)).toEqual([1, 2])
+    expect(plan.past[0].direction).toBe('later')
+    expect(plan.ask).toBe(false)
+    expect(selectionMoveIds(plan, 'all')).toEqual([1, 2])
+    expect(selectionMoveSuffix(plan, 'all')).toBe('')
+  })
+
+  test('an upcoming target moved later asks too', () => {
+    const plan = planSelectionMove([task(1, NINE)], 'target', NOON, NOW)
+    expect(plan.upcoming[0]).toMatchObject({ direction: 'later' })
+    expect(plan.ask).toBe(true)
+  })
+
+  test('an undated task gets a first target, and alone never asks', () => {
+    const plan = planSelectionMove([task(1, null)], 'target', NINE, NOW)
+    expect(plan.firsts).toHaveLength(1)
+    expect(plan.firsts[0]).toMatchObject({ from: null, to: NINE, direction: 'first' })
+    expect(plan.undated).toEqual([])
+    expect(plan.ask).toBe(false)
+    expect(selectionMoveIds(plan, 'all')).toEqual([1])
+  })
+
+  test('a no-op selection never asks', () => {
+    const plan = planSelectionMove([task(1, NINE)], 'target', NINE, NOW)
+    expect(plan.ask).toBe(false)
+    expect(selectionMoveIds(plan, 'all')).toEqual([1])
+  })
+
+  test('the deadline still caps it: lands at the deadline, said in the toast', () => {
+    const deadline = '2026-12-09T16:00:00.000Z' // 10:00 AM
+    const plan = planSelectionMove(
+      [task(1, SEVEN, { deadline_at: deadline }), task(2, null, { deadline_at: deadline })],
+      'target',
+      NOON,
+      NOW,
+    )
+    expect(plan.past[0]).toMatchObject({ to: deadline, capped: true })
+    expect(plan.firsts[0]).toMatchObject({ to: deadline, capped: true })
+    expect(selectionMoveSuffix(plan, 'all')).toBe(' · 2 stopped at their deadline')
+    expect(selectionLandings(plan, 'all').get(1)).toBe(deadline)
+  })
+
+  test('a target already at its deadline, capped there, is a no-op', () => {
+    const deadline = '2026-12-09T16:00:00.000Z'
+    const plan = planSelectionMove(
+      [task(1, deadline, { deadline_at: deadline })],
+      'target',
+      NOON,
+      NOW,
+    )
+    expect(ids(plan.noops)).toEqual([1])
+  })
+
+  test('Target never parks at the rollover, even with a rollover given', () => {
+    const rollover = '2026-12-10T09:00:00.000Z'
+    const tomorrow = '2026-12-10T15:00:00.000Z'
+    const plan = planSelectionMove([task(1, SEVEN)], 'target', tomorrow, NOW, {
+      queueRollover: rollover,
+    })
+    expect(plan.past[0]).toMatchObject({ to: tomorrow, queued: false })
   })
 })
 
-describe('the toast wording', () => {
-  test('suffix after the server line', () => {
-    expect(selectionHeldBackSuffix({ later: 0, undated: 0 })).toBe('')
-    expect(selectionHeldBackSuffix({ later: 1, undated: 0 })).toBe(' · 1 already later')
-    expect(selectionHeldBackSuffix({ later: 2, undated: 1 })).toBe(
-      ' · 2 already later · 1 has no target',
+describe('SEL-MOVE-02 planSelectionMove: Defer with a selection moves either way', () => {
+  test('no "already later" hold-back: an upcoming target joins the confirmation', () => {
+    const plan = planSelectionMove(
+      [task(1, SEVEN), task(2, NOON), task(3, null), task(4, NINE)],
+      'defer',
+      NINE,
+      NOW,
     )
-    expect(selectionHeldBackSuffix({ later: 0, undated: 2 })).toBe(' · 2 have no target')
+    expect(moveIds(plan.past)).toEqual([1])
+    expect(moveIds(plan.upcoming)).toEqual([2])
+    expect(plan.upcoming[0].direction).toBe('earlier')
+    expect(ids(plan.undated)).toEqual([3])
+    expect(ids(plan.noops)).toEqual([4])
+    expect(plan.ask).toBe(true)
+    // Defer sends neither the undated nor the no-op.
+    expect(selectionMoveIds(plan, 'all')).toEqual([1, 2])
+    expect(selectionMoveSuffix(plan, 'all')).toBe(
+      ' · 1 moved earlier · 1 has no target · 1 already there',
+    )
   })
 
-  test('nothing to defer says why', () => {
-    expect(nothingToDeferMessage({ later: 1, undated: 0 })).toBe(
-      'Nothing to defer: 1 already later',
+  test('Move past only: the upcoming ones are left as they are', () => {
+    const plan = planSelectionMove([task(1, SEVEN), task(2, NOON)], 'defer', NINE, NOW)
+    expect(selectionMoveIds(plan, 'past')).toEqual([1])
+    expect([...selectionLandings(plan, 'past').keys()]).toEqual([1])
+    expect(selectionMoveSuffix(plan, 'past')).toBe(' · 1 upcoming left as is')
+  })
+
+  test("Target's past only leaves the no-ops and the undated alone too", () => {
+    const plan = planSelectionMove(
+      [task(1, SEVEN), task(2, NOON), task(3, null), task(4, NINE)],
+      'target',
+      NINE,
+      NOW,
     )
-    expect(nothingToDeferMessage({ later: 1, undated: 2 })).toBe(
-      'Nothing to defer: 1 already later, 2 have no target',
+    expect(selectionMoveIds(plan, 'past')).toEqual([1])
+    expect(selectionMoveSuffix(plan, 'past')).toBe(' · 1 upcoming left as is · 1 has no target')
+  })
+
+  test('the deadline cap is left to the server summary on a defer', () => {
+    const deadline = '2026-12-09T16:00:00.000Z'
+    const plan = planSelectionMove([task(1, SEVEN, { deadline_at: deadline })], 'defer', NOON, NOW)
+    expect(plan.past[0]).toMatchObject({ to: deadline, capped: true })
+    expect(selectionMoveSuffix(plan, 'all')).toBe('')
+  })
+
+  test('with the task queue on, a below-High deadline-free task landing after the rollover parks there', () => {
+    const rollover = '2026-12-10T09:00:00.000Z' // 3:00 AM tomorrow
+    const tomorrowNine = '2026-12-10T15:00:00.000Z'
+    const tomorrowTen = '2026-12-10T16:00:00.000Z'
+    const plan = planSelectionMove(
+      [task(1, tomorrowTen), task(2, tomorrowTen, { priority: 3 }), task(3, SEVEN)],
+      'defer',
+      tomorrowNine,
+      NOW,
+      { queueRollover: rollover },
     )
+    expect(plan.upcoming[0]).toMatchObject({ to: rollover, queued: true, direction: 'earlier' })
+    // High lands on the defer time itself.
+    expect(plan.upcoming[1]).toMatchObject({ to: tomorrowNine, queued: false })
+    expect(plan.past[0]).toMatchObject({ to: rollover, queued: true })
+  })
+
+  test('nothing to move: says why', () => {
+    const plan = planSelectionMove([task(1, null), task(2, NINE)], 'defer', NINE, NOW)
+    expect(selectionMoves(plan, 'all')).toEqual([])
+    expect(nothingToDeferMessage(plan)).toBe('Nothing to defer: 1 has no target, 1 already there')
+    const two = planSelectionMove([task(1, null), task(2, null)], 'defer', NINE, NOW)
+    expect(nothingToDeferMessage(two)).toBe('Nothing to defer: 2 have no target')
+  })
+})
+
+describe('moveTimeLabel', () => {
+  test('today is the time alone; tomorrow and later days say so', () => {
+    expect(moveTimeLabel(NOON, TZ, '00:00', NOW)).toBe('12:00 PM')
+    expect(moveTimeLabel('2026-12-10T15:00:00.000Z', TZ, '00:00', NOW)).toBe('tomorrow 9:00 AM')
+    expect(moveTimeLabel('2026-12-12T15:00:00.000Z', TZ, '00:00', NOW)).toBe('Sat, Dec 12 9:00 AM')
+  })
+
+  test('OpenTask days: 1:00 AM before a 3:00 AM day start is still today', () => {
+    expect(moveTimeLabel('2026-12-10T07:00:00.000Z', TZ, '03:00', NOW)).toBe('1:00 AM')
   })
 })
 
@@ -93,6 +238,8 @@ describe('sureSweepMovers', () => {
 })
 
 describe('deferLanding', () => {
+  const UNTIL = '2026-10-26T23:00:00.000Z'
+
   const NOW = new Date('2026-10-26T18:00:00.000Z')
 
   test('the defer time, or a deadline still ahead that comes first', () => {

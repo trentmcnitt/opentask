@@ -1100,13 +1100,17 @@ function useBulkSegmentActions(run: RunSegmentAction, considered: (id: number) =
           () => post('/api/task-segments/defer', { ids }),
           `Not today: ${nTasks(ids.length)}`,
         ),
-      /** Target: each a target at `at` (Today's long-press time, `target-today`). */
-      targetMany: (ids: number[], at: string) =>
+      /**
+       * Target: each a target at `at` (Today's long-press time, `target-today`)
+       * — a pick, earlier or later. `suffix`: what the toast adds, from the
+       * selection's plan (" · 1 moved earlier", `selectionMoveSuffix`).
+       */
+      targetMany: (ids: number[], at: string, suffix = '') =>
         run(
           ids,
           { left: 'target' },
           () => post('/api/task-segments/target-today', { ids, at }),
-          `Targeted ${nTasks(ids.length)}`,
+          `Targeted ${nTasks(ids.length)}${suffix}`,
         ),
       /** Remove target: the picked targets go (`bulk/edit`, `include_task_ids` past the sweep filter). */
       removeTargetsMany: (ids: number[]) =>
