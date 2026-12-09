@@ -16,7 +16,8 @@ import Foundation
 /// rows and order (`ordered`), TNC-2 the held marker (`State.held`), TNC-3
 /// pages (`pageSize`), TNC-4 one request (`commit`), TNC-5 nothing checked
 /// and TNC-8 Cancel (`actions`), TNC-6 the re-check (`toSend`), TNC-7 banners
-/// (`removesOwnBanner`), TNC-9 the grid (`intent(for:)`).
+/// (`removesOwnBanner`), TNC-9 the grid (`intent(for:)`), TNC-10 the All
+/// rows (`allRows`).
 enum OverdueChecklist {
 
     /// RULE TNC-3: PAGES. Never more than 6 rows on a page: page 1 is the held
@@ -167,35 +168,34 @@ enum OverdueChecklist {
     /// Ruling: Trent (relayed for #499): "I want Cancel to mark it as seen and
     ///   get rid of the banner".
     ///
-    /// RULE TNC-5: NOTHING CHECKED. The acting rows are absent, only Cancel; a
-    ///   summary keeps "All → Next period", the ordinary sweep, while nothing
-    ///   is checked.
+    /// RULE TNC-5: NOTHING CHECKED. The rows that act on the checked set are
+    ///   absent; the All rows (TNC-10) stay when the list has them, then
+    ///   Cancel.
     /// Why: iOS can't disable an action button, so a button with nothing to
-    ///   act on must not be there.
-    /// Ruling: none recorded (the design session, 2026-11-21).
+    ///   act on must not be there — but a sweep acts on every overdue task,
+    ///   checked or not.
+    /// Ruling: none recorded (the design session, 2026-11-21); the All rows
+    ///   with nothing checked, Trent 2026-12-09 (TNC-10).
     static let cancel = TaskNotificationList.Row(identifier: NotificationAction.cancel, title: NotificationWords.cancel)
 
     /// The action list for the state on screen.
     ///
-    /// Checked: Done, the next period by name, +1 hour, the two periods
-    /// after it, Cancel — or, with a time picked in the grid, Done, that
-    /// time, Cancel. With two or more checked, each acting title ends in
-    /// "(N)". Nothing checked: Cancel, after "All → Next period" on a
-    /// summary that lists anything (TNC-5). No cached period: no period rows.
+    /// Checked: Done, the All rows (TNC-10), the next period by name,
+    /// +1 hour, the periods after it (two, or one with the All rows),
+    /// Cancel — or, with a time picked in the grid, Done, the All rows, that
+    /// time, Cancel. With two or more checked, each title acting on the
+    /// checked set ends in "(N)". Nothing checked: the All rows, Cancel
+    /// (TNC-5). No cached period: no period rows.
     static func actions(
         for state: State, picked: Date?, now: Date, slots: [TimeSlotDTO], calendar: Calendar = .current
     ) -> [TaskNotificationList.Row] {
         let count = state.checked.count
-        guard count > 0 else {
-            if state.isSummary, !state.rows.isEmpty, !slots.isEmpty {
-                return [TaskNotificationList.allNextPeriod, cancel]
-            }
-            return [cancel]
-        }
+        let all = allRows(for: state, slots: slots)
+        guard count > 0 else { return all + [cancel] }
         let row = { (identifier: String, title: String) in
             TaskNotificationList.Row(identifier: identifier, title: NotificationWords.counted(title, count))
         }
-        var rows = [row(NotificationAction.done, NotificationWords.done)]
+        var rows = [row(NotificationAction.done, NotificationWords.done)] + all
         if let picked {
             rows.append(row(NotificationAction.snoozeCustom, DateHelpers.formatShortTime(picked)))
             return rows + [cancel]
@@ -211,7 +211,8 @@ enum OverdueChecklist {
             NotificationAction.snooze1hr,
             TaskNotificationList.named("+1 hour", DateHelpers.snapToNextHour(now: now), now: now, calendar: calendar)
         ))
-        rows += periods.dropFirst().prefix(namedPeriodsAfterNext).map { period in
+        let after = all.isEmpty ? namedPeriodsAfterNext : namedPeriodsAfterNext - 1
+        rows += periods.dropFirst().prefix(after).map { period in
             row(
                 NotificationAction.snoozeSlotIdentifier(startTime: period.slot.startTime),
                 TaskNotificationList.named(period.slot.label, period.at, now: now, calendar: calendar)
@@ -224,6 +225,48 @@ enum OverdueChecklist {
     /// with Cancel (the mockup's Done · next · +1 hour · two more · Cancel).
     static let namedPeriodsAfterNext = 2
 
+    /// The category the All rows' sweep runs as (TNC-10): the summary's,
+    /// whatever notification was pressed.
+    static let sweepCategory = NotificationCategory.taskSummary
+
+    /// After an All row's sweep: the pressed banner goes when there is none
+    /// (a summary), when the sweep moved its task, or when the server didn't
+    /// say what moved (an older server: as before). A pressed task the sweep
+    /// held back (High one per press, Urgent never) is still overdue, so its
+    /// banner stays (TNC-7).
+    static func sweepRemovesOwnBanner(heldId: Int?, result: APIClient.BulkSnoozeResult) -> Bool {
+        guard let heldId, let moved = result.movedIds else { return true }
+        return moved.contains(heldId)
+    }
+
+    /// RULE TNC-10: ALL ROWS. When the list holds more than one overdue task
+    ///   (a summary: any), "All → Next period" and "All +1 hour" come right
+    ///   after Done (with nothing checked, before Cancel). Each is the
+    ///   ordinary overdue sweep (`snooze-overdue`: High moves one per press,
+    ///   Urgent never, the queue's landing) — the summary's, with no task
+    ///   forced in — whatever is checked. With them the list names one
+    ///   period after the next instead of two, so the menu is at most seven
+    ///   rows.
+    /// Why: three tasks went overdue at once, and moving them all meant
+    ///   Check all and then a time.
+    /// Ruling: Trent 2026-12-09: "I need a bulk snooze option, at least
+    ///   one, in the action buttons list."
+    ///
+    /// The sweep is always the SUMMARY's (`sweepCategory`): no task is
+    /// forced in, not even the pressed one — a task notification's own
+    /// "All" button adds it (`include_task_ids`), which here would move an
+    /// unchecked Urgent task, or fail the whole sweep when the pressed task
+    /// was done elsewhere. The pressed banner goes only when the sweep moved
+    /// its task (`sweepRemovesOwnBanner`, TNC-7).
+    static func allRows(for state: State, slots: [TimeSlotDTO]) -> [TaskNotificationList.Row] {
+        let several = state.isSummary ? !state.rows.isEmpty : state.rows.count > 1
+        guard several else { return [] }
+        var rows: [TaskNotificationList.Row] = []
+        if !slots.isEmpty { rows.append(TaskNotificationList.allNextPeriod) }
+        rows.append(TaskNotificationList.allPlusHour)
+        return rows
+    }
+
     // MARK: - What a button does (TNC-4, TNC-8, TNC-9)
 
     enum Intent: Equatable {
@@ -234,8 +277,8 @@ enum OverdueChecklist {
         case snooze(until: Date)
         /// Close and remove this banner; nothing sent.
         case cancel
-        /// "All → Next period" on a summary with nothing checked: the
-        /// ordinary sweep (`NotificationActionRunner`).
+        /// "All → Next period" or "All +1 hour" (TNC-10): the ordinary
+        /// sweep (`NotificationActionRunner`), whatever is checked.
         case sweep
         /// Nothing to do (a period that is gone, a custom time with none
         /// picked, an identifier this list never offers).
@@ -262,7 +305,8 @@ enum OverdueChecklist {
         case NotificationAction.done: return .complete
         case NotificationAction.snooze1hr: return .snooze(until: DateHelpers.snapToNextHour(now: now))
         case NotificationAction.snoozeCustom: return picked.map { .snooze(until: $0) } ?? .none
-        case TaskNotificationList.allNextPeriod.identifier: return .sweep
+        case TaskNotificationList.allNextPeriod.identifier, TaskNotificationList.allPlusHour.identifier:
+            return .sweep
         default:
             let target = TaskNotificationList.singleTarget(
                 for: identifier, dueAtISO: nil, now: now, slots: slots, calendar: calendar

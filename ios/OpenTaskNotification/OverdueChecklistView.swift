@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The overdue checklist over the snooze grid — a task notification's
-/// long-press (2026-11-21; the rules are `OverdueChecklist`, TNC-1…9).
+/// long-press (2026-11-21; the rules are `OverdueChecklist`, TNC-1…10).
 ///
 /// The shared checklist's frame (`ChecklistFrame`, NCL-1) around this kind's
 /// rows: one line each, the title giving way to the "!" mark and the red
