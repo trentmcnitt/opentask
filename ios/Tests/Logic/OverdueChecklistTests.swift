@@ -1,7 +1,7 @@
 import XCTest
 
 /// The overdue checklist — a task notification's long-press (2026-11-21).
-/// Each test is named for the rule it pins (`OverdueChecklist`'s TNC-1…9)
+/// Each test is named for the rule it pins (`OverdueChecklist`'s TNC-1…10)
 /// or the state-table case it plays. Every title is invented.
 final class OverdueChecklistTests: XCTestCase {
 
@@ -278,6 +278,42 @@ final class OverdueChecklistTests: XCTestCase {
         state.toggle(2)
         XCTAssertEqual(titles(actions(state))[1], "All \u{2192} Next period")
         XCTAssertEqual(titles(actions(state))[2], "All +1 hour")
+    }
+
+    func testTNC10_theBoundaryIsTwoListedTasks() {
+        var two = held()
+        two.apply(fetched: overdue(2))
+        XCTAssertTrue(actionIds(actions(two)).contains(NotificationAction.snoozeAll1hr))
+        var one = held()
+        one.apply(fetched: overdue(1))
+        XCTAssertFalse(actionIds(actions(one)).contains(NotificationAction.snoozeAll1hr))
+        // A summary listing even one task offers them.
+        var summary = OverdueChecklist.State.summary()
+        summary.apply(fetched: overdue(1))
+        XCTAssertEqual(actionIds(actions(summary)), [
+            NotificationAction.snoozeAllSlotNext, NotificationAction.snoozeAll1hr, NotificationAction.cancel,
+        ])
+    }
+
+    func testTNC10_noCachedPeriodKeepsTheHourSweep() {
+        var state = held()
+        state.apply(fetched: overdue(3))
+        XCTAssertEqual(actionIds(actions(state, slots: [])), [
+            NotificationAction.done, NotificationAction.snoozeAll1hr, NotificationAction.snooze1hr, NotificationAction.cancel,
+        ])
+    }
+
+    func testTNC10_theSweepIsTheSummarysAndThePressedBannerGoesOnlyIfItMoved() {
+        XCTAssertEqual(OverdueChecklist.sweepCategory, NotificationCategory.taskSummary)
+        func result(_ moved: [Int]?) -> APIClient.BulkSnoozeResult {
+            APIClient.BulkSnoozeResult(
+                tasksAffected: moved?.count ?? 0, skippedOnPriority: 0, skippedHigh: 0, snoozedHigh: 0, movedIds: moved
+            )
+        }
+        XCTAssertTrue(OverdueChecklist.sweepRemovesOwnBanner(heldId: 1, result: result([1, 2])))
+        XCTAssertFalse(OverdueChecklist.sweepRemovesOwnBanner(heldId: 1, result: result([2])), "held back: still overdue")
+        XCTAssertTrue(OverdueChecklist.sweepRemovesOwnBanner(heldId: nil, result: result([2])), "a summary")
+        XCTAssertTrue(OverdueChecklist.sweepRemovesOwnBanner(heldId: 1, result: result(nil)), "an older server")
     }
 
     func testTNC10_oneOverdueTaskHasNoAllRows() {

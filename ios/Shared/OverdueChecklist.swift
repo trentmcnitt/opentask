@@ -16,7 +16,8 @@ import Foundation
 /// rows and order (`ordered`), TNC-2 the held marker (`State.held`), TNC-3
 /// pages (`pageSize`), TNC-4 one request (`commit`), TNC-5 nothing checked
 /// and TNC-8 Cancel (`actions`), TNC-6 the re-check (`toSend`), TNC-7 banners
-/// (`removesOwnBanner`), TNC-9 the grid (`intent(for:)`).
+/// (`removesOwnBanner`), TNC-9 the grid (`intent(for:)`), TNC-10 the All
+/// rows (`allRows`).
 enum OverdueChecklist {
 
     /// RULE TNC-3: PAGES. Never more than 6 rows on a page: page 1 is the held
@@ -224,17 +225,39 @@ enum OverdueChecklist {
     /// with Cancel (the mockup's Done · next · +1 hour · two more · Cancel).
     static let namedPeriodsAfterNext = 2
 
+    /// The category the All rows' sweep runs as (TNC-10): the summary's,
+    /// whatever notification was pressed.
+    static let sweepCategory = NotificationCategory.taskSummary
+
+    /// After an All row's sweep: the pressed banner goes when there is none
+    /// (a summary), when the sweep moved its task, or when the server didn't
+    /// say what moved (an older server: as before). A pressed task the sweep
+    /// held back (High one per press, Urgent never) is still overdue, so its
+    /// banner stays (TNC-7).
+    static func sweepRemovesOwnBanner(heldId: Int?, result: APIClient.BulkSnoozeResult) -> Bool {
+        guard let heldId, let moved = result.movedIds else { return true }
+        return moved.contains(heldId)
+    }
+
     /// RULE TNC-10: ALL ROWS. When the list holds more than one overdue task
     ///   (a summary: any), "All → Next period" and "All +1 hour" come right
     ///   after Done (with nothing checked, before Cancel). Each is the
     ///   ordinary overdue sweep (`snooze-overdue`: High moves one per press,
-    ///   Urgent never, the queue's landing), whatever is checked. With them
-    ///   the list names one period after the next instead of two, so the
-    ///   menu stays at seven rows.
+    ///   Urgent never, the queue's landing) — the summary's, with no task
+    ///   forced in — whatever is checked. With them the list names one
+    ///   period after the next instead of two, so the menu is at most seven
+    ///   rows.
     /// Why: three tasks went overdue at once, and moving them all meant
     ///   Check all and then a time.
     /// Ruling: Trent 2026-12-09: "I need a bulk snooze option, at least
     ///   one, in the action buttons list."
+    ///
+    /// The sweep is always the SUMMARY's (`sweepCategory`): no task is
+    /// forced in, not even the pressed one — a task notification's own
+    /// "All" button adds it (`include_task_ids`), which here would move an
+    /// unchecked Urgent task, or fail the whole sweep when the pressed task
+    /// was done elsewhere. The pressed banner goes only when the sweep moved
+    /// its task (`sweepRemovesOwnBanner`, TNC-7).
     static func allRows(for state: State, slots: [TimeSlotDTO]) -> [TaskNotificationList.Row] {
         let several = state.isSummary ? !state.rows.isEmpty : state.rows.count > 1
         guard several else { return [] }
