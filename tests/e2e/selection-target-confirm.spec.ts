@@ -140,10 +140,16 @@ test.describe('Target on a selection', () => {
       await expect(confirm(page).locator('[data-move-past-only]')).toHaveCount(0)
       await expect(confirm(page).locator('[data-move-all]')).toHaveText('Move 1')
       expect(sent).toEqual([])
-      await page.screenshot({ path: '.tmp/selection-target-confirm-1280.png' })
+      await page.screenshot({
+        path: '.tmp/selection-target-confirm-1280.png',
+        animations: 'disabled',
+      })
       await page.setViewportSize({ width: 375, height: 812 })
       await expect(confirm(page).locator('[data-move-all]')).toBeInViewport()
-      await page.screenshot({ path: '.tmp/selection-target-confirm-375.png' })
+      await page.screenshot({
+        path: '.tmp/selection-target-confirm-375.png',
+        animations: 'disabled',
+      })
       await page.setViewportSize({ width: 1280, height: 800 })
 
       const request = page.waitForRequest(
@@ -187,6 +193,38 @@ test.describe('Target on a selection', () => {
       await expect(bar(page)).toContainText('2 selected')
       expect(sent).toEqual([])
       expect(millis(await dueAt(page, p.later))).toBe(millis(p.laterDue))
+    })
+  })
+})
+
+test.describe('Target on a selection on a phone', () => {
+  test.use({ viewport: { width: 375, height: 812 } })
+
+  test('the sheet gives way to the confirmation; Cancel leaves the page live, Move picks', async ({
+    authenticatedPage: page,
+  }) => {
+    await withProbes(page, async (p) => {
+      await targetTomorrow(page, p)
+      await expect(confirm(page)).toBeVisible()
+      await expect(confirm(page).locator('[data-move-all]')).toBeInViewport()
+      await confirm(page).getByRole('button', { name: 'Cancel' }).click()
+      await expect(confirm(page)).toHaveCount(0)
+      await expect(bar(page)).toContainText('2 selected')
+
+      // Still live: the bar's Target opens again, and Move picks.
+      await bar(page).locator('[data-bar-target]').click()
+      const menu = page
+        .getByRole('menu', { name: 'Target · 2 tasks options' })
+        .or(page.getByRole('dialog', { name: 'Target · 2 tasks' }))
+      await menu
+        .getByRole('menuitem', { name: /^Tomorrow/ })
+        .or(menu.getByRole('button', { name: /^Tomorrow/ }))
+        .click()
+      await confirm(page).locator('[data-move-all]').click()
+      const toast = page.locator('[data-sonner-toast]').filter({ hasText: /^Targeted 2 tasks/ })
+      await expect(toast).toContainText('Targeted 2 tasks · 1 moved earlier')
+      await expect.poll(async () => millis(await dueAt(page, p.later))).toBe(millis(p.tomorrow))
+      await expect(bar(page)).toHaveCount(0)
     })
   })
 })

@@ -402,7 +402,15 @@ type UseTargetSelectedOptions = Pick<
   | 'handleUndo'
   | 'onUndoCountBump'
   | 'askToMove'
->
+> & {
+  /**
+   * The signed-in user's id, once known. `target-today` takes the caller's
+   * own tasks only (`ownOpenTasks`), while the dashboard also lists other
+   * people's tasks in a shared project; those are left out of the pick and
+   * counted in the toast, so one of them never fails the whole press.
+   */
+  ownerId: number | null
+}
 
 /**
  * THE SELECTION BAR'S TARGET IS A PICK (Trent, 2026-12-09): every selected
@@ -415,7 +423,8 @@ type UseTargetSelectedOptions = Pick<
  * An undated task gets its first target. When an upcoming target would move,
  * the confirmation asks first (RULE SEL-MOVE-ASK). The rows are drawn moved
  * and the selection clears as the request leaves; a failure puts both back.
- * The toast: "Targeted 2 tasks · 1 moved earlier", with Undo.
+ * The toast: "Targeted 2 tasks · 1 moved earlier", with Undo. A task in a
+ * shared project that someone else owns is left alone ("· 1 not yours").
  */
 export function useTargetSelected(options: UseTargetSelectedOptions) {
   const {
@@ -428,11 +437,12 @@ export function useTargetSelected(options: UseTargetSelectedOptions) {
     handleUndo,
     onUndoCountBump,
     askToMove,
+    ownerId,
   } = options
   const rows = usePendingDraw(setTasks, pending)
 
   const send = useCallback(
-    async (plan: SelectionMovePlan, scope: SelectionMoveScope) => {
+    async (plan: SelectionMovePlan, scope: SelectionMoveScope, notYours: string) => {
       const ids = selectionMoveIds(plan, scope)
       if (ids.length === 0) return
       const selectedIds = selectedTasks.map((t) => t.id)
@@ -451,7 +461,7 @@ export function useTargetSelected(options: UseTargetSelectedOptions) {
         onUndoCountBump?.()
         fetchTasks()
         showToast({
-          message: `Targeted ${ids.length} ${taskWord(ids.length)}${selectionMoveSuffix(plan, scope)}`,
+          message: `Targeted ${ids.length} ${taskWord(ids.length)}${selectionMoveSuffix(plan, scope)}${notYours}`,
           type: 'success',
           action: { label: 'Undo', onClick: handleUndo },
         })
@@ -476,11 +486,17 @@ export function useTargetSelected(options: UseTargetSelectedOptions) {
   return useCallback(
     (at: string) => {
       const open = selectedTasks.filter((t) => !t.done)
-      if (open.length === 0) return
-      const plan = planSelectionMove(open, 'target', at, new Date())
-      askToMove(plan, (scope) => void send(plan, scope))
+      const own = ownerId === null ? open : open.filter((t) => t.user_id === ownerId)
+      const others = open.length - own.length
+      if (own.length === 0) {
+        if (others > 0) showToast({ message: `Nothing to target: ${others} not yours` })
+        return
+      }
+      const plan = planSelectionMove(own, 'target', at, new Date())
+      const notYours = others > 0 ? ` · ${others} not yours, left alone` : ''
+      askToMove(plan, (scope) => void send(plan, scope, notYours))
     },
-    [selectedTasks, askToMove, send],
+    [selectedTasks, askToMove, send, ownerId],
   )
 }
 
