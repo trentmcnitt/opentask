@@ -33,7 +33,7 @@ import {
 import { groupConsidered, groupWaiting, promptWaiting, type QuotaPrompt } from '@/lib/quota-prompts'
 import type { QuickActionPanelChanges } from '@/components/QuickActionPanel'
 import { saveReminderDetail, saveReminderDetailMany } from '@/lib/save-reminder-detail'
-import { CheckAllLine, QueueSelectToggle } from '@/components/QueueSelect'
+import { CheckAllLine, CheckAllNote, QueueSelectToggle } from '@/components/QueueSelect'
 import { NextPeriodSweep } from '@/components/reminders/NextPeriodMove'
 import { bulkSweep, checkAllIds, checkAllNote } from '@/lib/bulk-consider'
 import { allChecked, checkAllNext, checkedCount } from '@/lib/check-all'
@@ -296,7 +296,6 @@ function CardSweepLine({
           checked={checkedCount(select.selectedIds, ids)}
           total={ids.length}
           all={allChecked(select.selectedIds, checkable)}
-          note={checkAllNote(page.group, select.selectedIds)}
           canCheck={checkable.length > 0}
           onToggle={() =>
             select.selection.selectAll([...checkAllNext(select.selectedIds, ids, checkable)])
@@ -530,6 +529,13 @@ export function DashboardRemindersPanel({
           showConsidered={showConsidered}
           onToggleConsidered={pager.toggleConsidered}
         />
+        {/* What Check all left (RULE REM-BULK-SKIPS-HIGH), on its own line. */}
+        {select.selecting && (
+          <CheckAllNote
+            note={checkAllNote(page.group, select.selectedIds)}
+            className="-mt-1 px-3 pb-1.5"
+          />
+        )}
 
         {/* Replaces the per-slot hairline this panel used to show only while a
           slot was expanded — which meant a short slot, the common case, showed

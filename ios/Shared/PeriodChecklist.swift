@@ -80,9 +80,10 @@ enum PeriodChecklist {
     /// Marked: the commit ("Consider (3)", "Did", "Log (2)"), the move
     /// ("→ Afternoon · 4:00 PM (3)", when `moveTo` names a period), Consider
     /// all, Cancel. Nothing marked: Consider all, Cancel. Nothing waiting:
-    /// Cancel. Consider all reads "Consider 10 · 2 High stay for you" when it
-    /// leaves High or Urgent reminders, and is absent when nothing else is
-    /// left to take (RULE REM-BULK-SKIPS-HIGH).
+    /// Cancel. Consider all reads "Consider 10 · 2 High stay" when it leaves
+    /// High or Urgent reminders, and is absent when nothing else is left to
+    /// take (RULE REM-BULK-SKIPS-HIGH) or when it would take just the marked
+    /// rows.
     static func actions(for state: State, moveTo target: TimeSlotDTO?) -> [TaskNotificationList.Row] {
         let cancel = TaskNotificationList.Row(identifier: NotificationAction.cancel, title: NotificationWords.cancel)
         if state.isEmpty { return [cancel] }
@@ -103,8 +104,10 @@ enum PeriodChecklist {
         // REM-BULK-SKIPS-HIGH): it says so once the list has loaded, and is
         // gone when they are all that waits. Before the list lands it is the
         // plain row (the press re-reads the period anyway).
+        // Also gone when it would take exactly the marked rows: the commit
+        // row above already says that.
         let sweep = considerAllSweep(state)
-        if sweep.map({ $0.count > 0 }) ?? true {
+        if sweep.map({ $0.count > 0 && $0.count != state.markedCount }) ?? true {
             rows.append(TaskNotificationList.Row(
                 identifier: NotificationAction.completeAll,
                 title: sweep.map { BulkConsider.considerAllTitle(count: $0.count, stays: $0.stays) }
@@ -116,7 +119,9 @@ enum PeriodChecklist {
 
     /// What the Consider all row takes, from the list as loaded (nil before):
     /// every row but a High or Urgent reminder — and those too when ticked
-    /// here by hand, which `ticked(_:)` sends along — and what stays.
+    /// here by hand, which `ticked(_:)` sends along — and what stays. The
+    /// marked rows are always among what it takes, so the same count means
+    /// the same rows.
     static func considerAllSweep(_ state: State) -> (count: Int, stays: BulkConsider.Stays)? {
         guard state.load == .loaded else { return nil }
         let staying = state.rows.filter { !$0.bulkCheckable && state.mark(of: $0.checklistKey) == nil }

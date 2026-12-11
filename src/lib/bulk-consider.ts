@@ -7,22 +7,20 @@ import { promptWaiting, type QuotaPrompt } from '@/lib/quota-prompts'
  * Every "consider the lot" gesture over reminders asks this file which of a
  * period's waiting reminders it may take: the dashboard card's and the
  * Reminders page's Consider all, the page's Consider all so far, and Check
- * all on both (the web's `CheckAllLine`). The native twin is
- * `ios/Shared/BulkConsider.swift` (the period push's Consider all and the
- * notification checklists' Check all). Only the sweeps call it: a tap on one
- * row, or a row ticked by hand and committed, still considers a High or
- * Urgent reminder.
+ * all on both (the web's `CheckAllLine`). The native twin is `BulkConsider`
+ * in `ios/Shared/NotificationChecklist.swift` (the period push's Consider
+ * all and the notification checklists' Check all). Only the sweeps call it:
+ * a tap on one row, or a row ticked by hand and committed, still considers a
+ * High or Urgent reminder. Overdue TASKS are not reminders: the overdue
+ * checklist's Check all takes every row. The server completes only the ids
+ * it is sent, so the clients are the gate.
  *
  * RULE REM-BULK-SKIPS-HIGH: Consider all and Check all leave out High and
- *   Urgent reminders (priority 3 and 4) on every surface: they stay at the top
- *   of their period, waiting, for the user to consider one by one (a tap, or
- *   ticking the row and committing). Medium and below are swept as before;
- *   quota prompts are never left out, whatever their quota's priority. The
- *   sweep says what stays ("Consider 12 · 2 High stay for you"); with
- *   nothing but High and Urgent waiting there is no Consider all to offer.
- *   Overdue TASKS are not reminders: the overdue checklist's Check all takes
- *   every row. The server completes only the ids it is sent, so the clients
- *   are the gate.
+ *   Urgent reminders (priority 3 and 4) on every surface: they stay at the
+ *   top of their period, waiting, to be considered one by one. Medium and
+ *   below, and every quota prompt, are swept. The sweep says what stays
+ *   ("Consider 12 · 2 High stay for you"); with only those waiting there is
+ *   no Consider all.
  * Why: a High reminder is one the user said matters; a sweep would mark it
  *   considered without it being seen.
  * Ruling: Trent 2026-12-10: "when you consider all, high-priority things
@@ -55,10 +53,6 @@ export function stayCounts(reminders: readonly { priority?: number | null }[]): 
     else high++
   }
   return { urgent, high }
-}
-
-export function addStays(a: StayCounts, b: StayCounts): StayCounts {
-  return { urgent: a.urgent + b.urgent, high: a.high + b.high }
 }
 
 /** "2 High", "1 Urgent", "1 Urgent and 2 High"; null when none. */
@@ -100,13 +94,20 @@ export interface BulkSweep<T> {
   count: number
 }
 
-/** A Consider all over `groups` (one period, or every started one). */
+/**
+ * A Consider all over `groups` (one period, or every started one). A High or
+ * Urgent reminder the user picked by hand (`picked`, the selection) goes
+ * along: a row chosen one by one is never left behind (the native
+ * checklist's `ticked`, the same rule).
+ */
 export function bulkSweep<T extends { id: number; priority?: number | null }>(
   groups: readonly BulkGroup<T>[],
+  picked: ReadonlySet<number | string> = new Set(),
 ): BulkSweep<T> {
-  const reminders = groups.flatMap((g) => g.reminders.filter(bulkTakesReminder))
+  const goes = (r: T) => bulkTakesReminder(r) || picked.has(r.id)
+  const reminders = groups.flatMap((g) => g.reminders.filter(goes))
   const prompts = groups.flatMap((g) => (g.prompts ?? []).filter(promptWaiting))
-  const stays = groups.reduce((s, g) => addStays(s, stayCounts(g.reminders)), NO_STAYS)
+  const stays = stayCounts(groups.flatMap((g) => g.reminders.filter((r) => !goes(r))))
   return { reminders, prompts, stays, count: reminders.length + prompts.length }
 }
 

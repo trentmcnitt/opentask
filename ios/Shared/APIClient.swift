@@ -655,8 +655,9 @@ final class APIClient {
     }
 
     /// "Complete all" for a slot, available even without the expanded
-    /// checklist (iOS, watch and Mac notification actions). Completes every
-    /// pending reminder AND considers every waiting quota prompt — CONSIDERED
+    /// checklist (iOS, watch and Mac notification actions). Completes the
+    /// period's pending reminders but its High and Urgent ones (below) AND
+    /// considers every waiting quota prompt — CONSIDERED
     /// only, never "did it" (Trent's rule: consider-all never logs progress)
     /// — in one request. Returns everything the server acted on, so a slot
     /// holding only prompts still reads as handled. Fetched fresh right
@@ -671,15 +672,18 @@ final class APIClient {
     /// High and Urgent reminders stay waiting (RULE REM-BULK-SKIPS-HIGH,
     /// `BulkConsider.slotSweep`) unless ticked in the expanded checklist
     /// (`ticked`): a row checked by hand goes. Nothing left to take: no
-    /// request, 0 — so the banner stays, as for any no-op.
+    /// request, `affected` 0, with what stayed (`SlotSweepResult`).
     @discardableResult
     func completeSlotReminders(
         slotId: Int, didKeys: Set<String> = [], ticked: Set<Int> = [], source: ProgressSource? = nil
-    ) async throws -> Int {
-        guard let group = try await fetchSlotGroup(slotId: slotId) else { return 0 }
+    ) async throws -> BulkConsider.SlotSweepResult {
+        guard let group = try await fetchSlotGroup(slotId: slotId) else {
+            return BulkConsider.SlotSweepResult(affected: 0, stays: BulkConsider.Stays())
+        }
         let sweep = BulkConsider.slotSweep(group, didKeys: didKeys, ticked: ticked)
-        guard !sweep.isEmpty else { return 0 }
-        return try await completeTasks(ids: sweep.ids, prompts: sweep.prompts, source: source).total
+        guard !sweep.isEmpty else { return BulkConsider.SlotSweepResult(affected: 0, stays: sweep.stays) }
+        let affected = try await completeTasks(ids: sweep.ids, prompts: sweep.prompts, source: source).total
+        return BulkConsider.SlotSweepResult(affected: affected, stays: sweep.stays)
     }
 
     /// Log progress on a tracked task (§5). Deliberately NOT a completion —

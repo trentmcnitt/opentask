@@ -134,9 +134,10 @@ export interface UseRemindersReturn {
   /**
    * Complete every reminder in one slot with a single tap — the container-level
    * gesture the design record calls "my task is to do my reminders" — but its
-   * High and Urgent ones, which stay (RULE REM-BULK-SKIPS-HIGH).
+   * High and Urgent ones, which stay (RULE REM-BULK-SKIPS-HIGH) unless picked
+   * by hand (`picked`).
    */
-  completeGroup: (group: ReminderGroup) => Promise<void>
+  completeGroup: (group: ReminderGroup, picked?: ReadonlySet<number | string>) => Promise<void>
   /** A quota prompt's circle: handled for today, no progress (2026-09-24). */
   considerPrompt: (prompt: QuotaPrompt) => Promise<void>
   /** A quota prompt's square checkbox: did it — progress, and handled. */
@@ -890,10 +891,11 @@ export function useReminders({
 
   // A slot's "Considered all" sweeps its waiting prompts too — as considered,
   // never as done (Trent's rule: consider-all is never +1) — and leaves its
-  // High and Urgent reminders waiting (RULE REM-BULK-SKIPS-HIGH).
+  // High and Urgent reminders waiting (RULE REM-BULK-SKIPS-HIGH) — but any
+  // the user picked by hand (`picked`, the selection).
   const completeGroup = useCallback(
-    (group: ReminderGroup) => {
-      const sweep = bulkSweep([group])
+    (group: ReminderGroup, picked?: ReadonlySet<number | string>) => {
+      const sweep = bulkSweep([group], picked)
       return completeMany(sweep.reminders, sweep.prompts, sweep.stays)
     },
     [completeMany],

@@ -552,7 +552,7 @@ export function RemindersView({
   })
   // Both sweep buttons confirm first (Trent, 2026-09-05); single and selected
   // considerations do not.
-  const considerAll = useConsiderAll(actions, UNSLOTTED_LABEL)
+  const considerAll = useConsiderAll(actions, UNSLOTTED_LABEL, selectedIds)
 
   // Details opens the reminder's own editor in a dialog (a sheet on a phone)
   // rather than leaving for the task page; several selected edit their

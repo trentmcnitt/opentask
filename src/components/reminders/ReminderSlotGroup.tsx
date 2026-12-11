@@ -14,7 +14,7 @@ import { ReminderRow, type ReminderRowHandlers } from '@/components/reminders/Re
 import type { Task } from '@/types'
 import type { TimeSlot } from '@/lib/time-slot-assign'
 import { NextPeriodSweep } from '@/components/reminders/NextPeriodMove'
-import { CheckAllLine } from '@/components/QueueSelect'
+import { CheckAllLine, CheckAllNote } from '@/components/QueueSelect'
 import { allChecked, checkedCount } from '@/lib/check-all'
 import { bulkSweep, checkAllIds, checkAllNote } from '@/lib/bulk-consider'
 import { retapStopAttrs } from '@/lib/retap-walk'
@@ -271,6 +271,7 @@ export function ReminderSlotGroup({
           />
         )}
       </div>
+      <SlotCheckAllNote {...{ open, count, locked, isSelectionMode, move, group, selectedIds }} />
 
       <SlotHairline label={label} considered={considered} total={count + considered} />
 
@@ -371,6 +372,32 @@ export interface SlotMove {
 }
 
 /**
+ * What Check all left (RULE REM-BULK-SKIPS-HIGH), on its own line under the
+ * header, so the header's line stays short and the period's name is never
+ * squeezed. Only while the header shows Check all (`SlotHeaderSweeps`).
+ */
+function SlotCheckAllNote({
+  open,
+  count,
+  locked,
+  isSelectionMode,
+  move,
+  group,
+  selectedIds,
+}: {
+  open: boolean
+  count: number
+  locked: boolean
+  isSelectionMode: boolean
+  move?: SlotMove
+  group: ReminderGroup
+  selectedIds: Set<number | string>
+}) {
+  if (!open || count === 0 || locked || !isSelectionMode || !move) return null
+  return <CheckAllNote note={checkAllNote(group, selectedIds)} className="-mt-1 px-3 pb-1" />
+}
+
+/**
  * A period header's sweeps while something waits: Next period (the period's
  * waiting items to the next period, a hold for the others; none with no
  * later period) and Consider all, icon-only below `sm`. While selecting:
@@ -400,7 +427,6 @@ function SlotHeaderSweeps({
         checked={checkedCount(selectedIds, ids)}
         total={ids.length}
         all={allChecked(selectedIds, checkable)}
-        note={checkAllNote(group, selectedIds)}
         canCheck={checkable.length > 0}
         onToggle={() => move.onCheckAll(ids, checkable)}
       />

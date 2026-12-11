@@ -175,16 +175,12 @@ struct ChecklistState<Item: ChecklistItem>: Equatable {
         marks[key] = marks[key] == mark ? nil : mark
     }
 
-    /// RULE NCL-9: CHECK ALL. Once the list has loaded with two or more rows,
-    ///   the header carries a link right of its count ("1 of 7 checked ·
-    ///   Check all"). "Check all" marks every row on every page that has no
-    ///   mark yet with the circle (a task selected, a reminder or prompt
-    ///   considered); a row's square (did) is a per-row choice and stays.
-    ///   Once every row has a mark it reads "Uncheck all", which clears every
-    ///   mark, the held row's too. Then the ordinary actions act on the lot
-    ///   ("Done (7)", "Consider (7)", a time): no action of its own. It
-    ///   skips unmarked High/Urgent REMINDERS (overdue tasks: never), and
-    ///   with only those, no link (`bulkCheckable`, see below).
+    /// RULE NCL-9: CHECK ALL. Loaded with two or more rows, the header has a
+    ///   link right of its count ("1 of 7 checked · Check all"): it marks
+    ///   every unmarked row on every page with the circle (a square stays),
+    ///   but not a High/Urgent REMINDER (`bulkCheckable`; tasks: every row).
+    ///   Once those are all marked it reads "Uncheck all", which clears every
+    ///   mark. The ordinary actions then act on the lot ("Done (7)").
     /// Why: with 7 overdue over two pages, acting on all of them meant
     ///   checking each row by hand on each page.
     /// Ruling: Trent 2026-12-01 ("Why aren't there any buttons to just snooze
@@ -392,11 +388,26 @@ enum BulkConsider {
         )
     }
 
+    /// What the period push's Consider all did (`APIClient.completeSlotReminders`):
+    /// how many rows the server acted on, and what it left. `affected` 0 with
+    /// something left means only High and Urgent were waiting: nothing to
+    /// send, and the period banner is stale (`NotificationActionRunner.slotOutcome`).
+    struct SlotSweepResult: Equatable {
+        let affected: Int
+        let stays: Stays
+    }
+
     /// The long-press list's Consider all row: "Consider all" when nothing
-    /// stays, "Consider 10 · 2 High stay for you" when some do. The registered
-    /// banner button's title is fixed, so only this live menu can say it.
+    /// stays; when some do, the web's words shortened to fit an action row
+    /// ("Consider 12 · 2 High stay", "Consider 12 · 1 Urgent, 2 High stay";
+    /// the web's dialog says "… stay for you"). The registered banner
+    /// button's title is fixed, so only this live menu can say it.
     static func considerAllTitle(count: Int, stays: Stays) -> String {
-        guard let words = staysForYou(stays) else { return NotificationWords.considerAll }
-        return "\(NotificationWords.consider) \(count) \u{00B7} \(words)"
+        var parts: [String] = []
+        if stays.urgent > 0 { parts.append("\(stays.urgent) Urgent") }
+        if stays.high > 0 { parts.append("\(stays.high) High") }
+        guard !parts.isEmpty else { return NotificationWords.considerAll }
+        let verb = stays.total == 1 ? "stays" : "stay"
+        return "\(NotificationWords.consider) \(count) \u{00B7} \(parts.joined(separator: ", ")) \(verb)"
     }
 }

@@ -165,10 +165,10 @@ final class NotificationChecklistTests: XCTestCase {
         state.apply(fetched: PeriodChecklist.items(group(reminders: [1, 2, 3], prompts: ["qa", "qb"])))
         state.choose("qb", .did)
         state.checkAllOrNone()
-        XCTAssertEqual(titles(PeriodChecklist.actions(for: state, moveTo: nil)), ["Log (5)", "Consider all", "Cancel"])
+        XCTAssertEqual(titles(PeriodChecklist.actions(for: state, moveTo: nil)), ["Log (5)", "Cancel"], "Consider all would take just the marked rows")
         state.choose("qb", .did)  // the square off again
         state.checkAllOrNone()
-        XCTAssertEqual(titles(PeriodChecklist.actions(for: state, moveTo: nil)), ["Consider (5)", "Consider all", "Cancel"])
+        XCTAssertEqual(titles(PeriodChecklist.actions(for: state, moveTo: nil)), ["Consider (5)", "Cancel"])
     }
 
     // MARK: - REM-BULK-SKIPS-HIGH: Consider all and Check all leave High and Urgent reminders
@@ -206,7 +206,7 @@ final class NotificationChecklistTests: XCTestCase {
         XCTAssertEqual(BulkConsider.considerAllTitle(count: 10, stays: .init()), "Consider all")
         XCTAssertEqual(
             BulkConsider.considerAllTitle(count: 10, stays: .init(urgent: 0, high: 2)),
-            "Consider 10 \u{00B7} 2 High stay for you"
+            "Consider 10 \u{00B7} 2 High stay"
         )
     }
 
@@ -264,8 +264,23 @@ final class NotificationChecklistTests: XCTestCase {
         state.toggle("r:2")
         XCTAssertEqual(
             titles(PeriodChecklist.actions(for: state, moveTo: nil)),
-            ["Consider", "Consider 1 \u{00B7} 1 Urgent stays for you", "Cancel"],
-            "ticked by hand it commits, and Consider all would take it along"
+            ["Consider", "Cancel"],
+            "ticked by hand it commits; Consider all would take just it, so it is gone"
+        )
+    }
+
+    func testBulk_theNativeTitleIsTheShortForm() {
+        XCTAssertEqual(BulkConsider.considerAllTitle(count: 12, stays: .init(urgent: 1, high: 2)), "Consider 12 \u{00B7} 1 Urgent, 2 High stay")
+        XCTAssertEqual(BulkConsider.considerAllTitle(count: 4, stays: .init(urgent: 1, high: 0)), "Consider 4 \u{00B7} 1 Urgent stays")
+        XCTAssertEqual(BulkConsider.considerAllTitle(count: 4, stays: .init(urgent: 0, high: 1)), "Consider 4 \u{00B7} 1 High stays")
+    }
+
+    func testBulk_aTickedHighRidesAlongAndTheTitleCountsIt() {
+        var state = rankedState()
+        state.toggle("r:2")
+        XCTAssertEqual(
+            titles(PeriodChecklist.actions(for: state, moveTo: nil)),
+            ["Consider", "Consider 4 \u{00B7} 1 Urgent stays", "Cancel"]
         )
     }
 
@@ -273,7 +288,7 @@ final class NotificationChecklistTests: XCTestCase {
         let state = rankedState()
         XCTAssertEqual(
             titles(PeriodChecklist.actions(for: state, moveTo: nil)),
-            ["Consider 3 \u{00B7} 1 Urgent and 1 High stay for you", "Cancel"]
+            ["Consider 3 \u{00B7} 1 Urgent, 1 High stay", "Cancel"]
         )
         XCTAssertEqual(PeriodChecklist.ticked(state), [])
         let plain = rankedState([2, 1, 0])
@@ -325,8 +340,9 @@ final class NotificationChecklistTests: XCTestCase {
         XCTAssertEqual(titles(PeriodChecklist.actions(for: state, moveTo: nil)).first, "Consider (3)")
         state.choose("qb", .did)
         XCTAssertEqual(titles(PeriodChecklist.actions(for: state, moveTo: nil)).first, "Log (4)")
+        // Every row marked: Consider all would take just them, so it is gone.
         XCTAssertEqual(ids(PeriodChecklist.actions(for: state, moveTo: nil)), [
-            NotificationAction.completeChecked, NotificationAction.completeAll, NotificationAction.cancel,
+            NotificationAction.completeChecked, NotificationAction.cancel,
         ])
         var dids = PeriodChecklist.opening()
         dids.apply(fetched: PeriodChecklist.items(group(reminders: [], prompts: ["qa", "qb"])))

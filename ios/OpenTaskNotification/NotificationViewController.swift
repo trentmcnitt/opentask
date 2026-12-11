@@ -462,14 +462,17 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
                 })
                 let ticked = checklistModel.map { PeriodChecklist.ticked($0.state) } ?? []
                 do {
-                    let affected = try await APIClient.shared.completeSlotReminders(
+                    let result = try await APIClient.shared.completeSlotReminders(
                         slotId: slotId, didKeys: didKeys, ticked: ticked
                     )
-                    if affected > 0 {
+                    // Acted on something, or found only High and Urgent left
+                    // (`slotLeftForYou`: the banner is stale either way).
+                    let done = NotificationActionRunner.slotOutcome(result).needsReconcile
+                    if done {
                         forgetChecklist()
                         await afterCommit(response, removingOwnBanner: true)
                     }
-                    completion(affected > 0 ? .dismiss : .doNotDismiss)
+                    completion(done ? .dismiss : .doNotDismiss)
                 } catch {
                     print("[OpenTask] Consider all error: \(error)")
                     if case APIError.serverError(let code) = error, (400..<500).contains(code),

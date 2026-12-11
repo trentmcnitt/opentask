@@ -13,19 +13,20 @@ import {
 } from '@/components/ui/alert-dialog'
 import type { ReminderGroup } from '@/hooks/useReminders'
 import type { RemindersSummary } from '@/lib/reminders-summary'
-import { groupWaiting } from '@/lib/quota-prompts'
 import { considerAllWords, type ConsiderAllScope } from '@/lib/consider-all-words'
 import { bulkSweep, type StayCounts } from '@/lib/bulk-consider'
+
+const NO_PICKS: ReadonlySet<number | string> = new Set()
 
 /** What a "Considered all" tap is about to do, held until the user confirms. */
 export type ConsiderAllRequest =
   | { kind: 'so-far'; count: number; stays: StayCounts; labels: string[] }
-  | { kind: 'slot'; group: ReminderGroup; label: string }
+  | { kind: 'slot'; group: ReminderGroup; label: string; picked: ReadonlySet<number | string> }
 
 /** The request as the words see it: what the sweep takes and leaves, and where. */
 function scopeOf(request: ConsiderAllRequest): ConsiderAllScope {
   if (request.kind === 'slot') {
-    const sweep = bulkSweep([request.group])
+    const sweep = bulkSweep([request.group], request.picked)
     return { kind: 'slot', count: sweep.count, stays: sweep.stays, labels: [request.label] }
   }
   return { kind: 'so-far', count: request.count, stays: request.stays, labels: request.labels }
@@ -87,27 +88,30 @@ export function ConsiderAllDialog({
 export function useConsiderAll(
   actions: { considerSoFar: () => void; completeGroup: (group: ReminderGroup) => void },
   unslottedLabel: string,
+  /** The selection: a High or Urgent row picked by hand goes along (`bulkSweep`). */
+  picked: ReadonlySet<number | string> = NO_PICKS,
 ) {
   const [request, setRequest] = useState<ConsiderAllRequest | null>(null)
   const askSoFar = useCallback(
     (summary: RemindersSummary<ReminderGroup>) => {
-      // What the sweep takes, not every waiting row: High and Urgent stay.
-      const sweep = bulkSweep(summary.started)
+      // What the sweep takes, not every waiting row: High and Urgent stay
+      // (picked by hand, they go). Named: only the periods it takes from.
+      const sweep = bulkSweep(summary.started, picked)
       setRequest({
         kind: 'so-far',
         count: sweep.count,
         stays: sweep.stays,
         labels: summary.started
-          .filter((g) => groupWaiting(g) > 0)
+          .filter((g) => bulkSweep([g], picked).count > 0)
           .map((g) => g.slot?.label ?? unslottedLabel),
       })
     },
-    [unslottedLabel],
+    [unslottedLabel, picked],
   )
   const askSlot = useCallback(
     (group: ReminderGroup) =>
-      setRequest({ kind: 'slot', group, label: group.slot?.label ?? unslottedLabel }),
-    [unslottedLabel],
+      setRequest({ kind: 'slot', group, label: group.slot?.label ?? unslottedLabel, picked }),
+    [unslottedLabel, picked],
   )
   const cancel = useCallback(() => setRequest(null), [])
   const confirm = useCallback(() => {

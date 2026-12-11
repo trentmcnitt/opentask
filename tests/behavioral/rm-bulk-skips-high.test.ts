@@ -65,6 +65,20 @@ describe('REM-BULK-SKIPS-HIGH: Consider all and Check all leave High and Urgent 
     expect(sweep.stays).toEqual({ urgent: 1, high: 2 })
   })
 
+  test('a High picked by hand goes along with the sweep; the rest stay', () => {
+    const sweep = bulkSweep(
+      [
+        { reminders: [urgent, high, low], prompts: [] },
+        { reminders: [{ id: 9, priority: 3, title: 'Feed the cat' }], prompts: [] },
+      ],
+      new Set<number | string>([2, 'q:90:1']),
+    )
+    expect(sweep.reminders.map((r) => r.id)).toEqual([2, 4])
+    expect(sweep.stays).toEqual({ urgent: 1, high: 1 })
+    // Nothing picked: the default.
+    expect(bulkSweep([{ reminders: [high], prompts: [] }]).count).toBe(0)
+  })
+
   test('only High and Urgent waiting: nothing to sweep', () => {
     const sweep = bulkSweep([{ reminders: [urgent, high], prompts: [] }])
     expect(sweep.count).toBe(0)

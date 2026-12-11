@@ -23,6 +23,7 @@ import {
   expect,
   uniqueTitle,
   remindersCardOn,
+  holdUntil,
   mostRecent,
   pinClocks,
   trashOpenReminders,
@@ -52,13 +53,18 @@ async function morningSlot(page: Page): Promise<{ id: number }> {
   return list.find((s) => s.label === 'Morning')!
 }
 
+/** Every reminder the running test made, deleted by id after it (considered ones too). */
+let made: number[] = []
+
 /** A one-off reminder at 09:30 on the pinned day (Morning's), of this priority. */
 async function morningReminder(page: Page, title: string, priority: number): Promise<number> {
   const res = await page.request.post('/api/tasks', {
     data: { title, is_reminder: true, priority, due_at: pinnedAt(9, 30) },
   })
   expect(res.ok()).toBeTruthy()
-  return (await res.json()).data.id as number
+  const id = (await res.json()).data.id as number
+  made.push(id)
+  return id
 }
 
 interface Group {
@@ -95,11 +101,16 @@ test.beforeEach(async ({ page }) => {
   await signIn(page)
   // No reminder but the test's own: the counts below are exact.
   await trashOpenReminders(page)
+  made = []
 })
 
-// A High left waiting would count in the next spec's Morning (rm-day-move's Check all).
+// Deleted by id, considered or not: a considered one-off is done, and left on
+// the pinned day it would count in another spec's "N of M" (a High left
+// waiting, in rm-day-move's Check all; a considered one, in
+// tq-segments-always's "0 of 2 reminders").
 test.afterEach(async ({ page }) => {
-  await trashOpenReminders(page)
+  if (made.length) await page.request.post('/api/tasks/bulk/delete', { data: { ids: made } })
+  made = []
 })
 
 test.describe('REM-BULK-SKIPS-HIGH', () => {
@@ -166,11 +177,14 @@ test.describe('REM-BULK-SKIPS-HIGH', () => {
     const line = panel.locator('[data-check-all-line]:visible')
     await expect(line).toHaveText(`0 of ${n}·Check all`)
     await line.getByRole('button', { name: 'Check all' }).click()
-    await expect(line).toHaveText(`${n - 1} of ${n}·1 High left for you·Uncheck all`)
+    await expect(line).toHaveText(`${n - 1} of ${n}·Uncheck all`)
+    // What it left, on its own line under the header.
+    await expect(panel.locator('[data-check-all-note]')).toHaveText('1 High left for you')
     await expect(page.locator('[data-selection-sheet]')).toContainText(`${n - 1} selected`)
     // Picked by hand, the High joins; Uncheck all then clears every row.
     await panel.locator(`li[data-reminder-id="${high}"]`).click()
     await expect(line).toHaveText(`${n} of ${n}·Uncheck all`)
+    await expect(panel.locator('[data-check-all-note]')).toHaveCount(0)
     await line.getByRole('button', { name: 'Uncheck all' }).click()
     await expect(line).toHaveText(`0 of ${n}·Check all`)
     await panel.locator('[data-queue-select-toggle]:visible').click()
@@ -191,5 +205,56 @@ test.describe('REM-BULK-SKIPS-HIGH', () => {
     await expect(
       panel.getByRole('button', { name: 'Consider all in Morning' }).locator('visible=true'),
     ).toHaveCount(0)
+  })
+})
+
+test.describe('REM-BULK-SKIPS-HIGH on a phone', () => {
+  test.use({ viewport: { width: 375, height: 812 } })
+
+  test('/reminders: Check all’s note has its own line; Consider all so far takes a hand-picked High along', async ({
+    page,
+  }) => {
+    const morning = await morningSlot(page)
+    const urgent = await morningReminder(page, uniqueTitle('Call the vet back'), 4)
+    const picked = await morningReminder(page, uniqueTitle('Water the tomatoes'), 3)
+    const other = await morningReminder(page, uniqueTitle('Check the smoke alarm'), 3)
+    const low = await morningReminder(page, uniqueTitle('Tidy the potting bench'), 1)
+    await morningReminder(page, uniqueTitle('Refill the bird feeder'), 0)
+    const n = 5 + (await morningPrompts(page, morning.id))
+
+    await page.goto('/reminders')
+    const section = page.locator(`[data-slot-key="${morning.id}"]`)
+    const row = (id: number) => section.locator(`li[data-reminder-id="${id}"]`)
+    await row(low).evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await holdUntil(row(low), () => expect(row(low)).toHaveAttribute('aria-selected', 'true'))
+    const line = section.locator('[data-check-all-line]:visible')
+    await line.getByRole('button', { name: 'Check all' }).click()
+    await expect(line).toHaveText(`${n - 3} of ${n}·Uncheck all`)
+    const note = section.locator('[data-check-all-note]')
+    await expect(note).toHaveText('1 Urgent and 2 High left for you')
+    // Its own line, under the header row: the period's name keeps its room.
+    const header = await section.getByRole('button', { name: /^Morning\b/ }).boundingBox()
+    const noteBox = await note.boundingBox()
+    // Below the header row's middle: a line of its own, not beside the name.
+    expect(noteBox!.y).toBeGreaterThan(header!.y + header!.height / 2)
+    const widths = await page.evaluate(() => ({
+      scroll: document.documentElement.scrollWidth,
+      client: document.documentElement.clientWidth,
+    }))
+    expect(widths.scroll).toBeLessThanOrEqual(widths.client)
+
+    // One High picked by hand: Consider all so far takes it along.
+    await row(picked).click()
+    await expect(note).toHaveText('1 Urgent and 1 High left for you')
+    await page.getByRole('button', { name: /waiting so far/ }).click()
+    const dialog = page.getByRole('alertdialog')
+    await expect(dialog.locator('[data-consider-all-stays]')).toContainText(
+      '1 Urgent and 1 High stay for you',
+    )
+    await dialog.getByRole('button', { name: /^Consider \d+$/ }).click()
+    await expect.poll(() => periodOf(page, picked)).toBeNull()
+    await expect.poll(() => periodOf(page, low)).toBeNull()
+    expect(await periodOf(page, urgent)).toBe('Morning')
+    expect(await periodOf(page, other)).toBe('Morning')
   })
 })

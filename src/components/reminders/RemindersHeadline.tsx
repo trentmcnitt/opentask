@@ -16,7 +16,7 @@ import {
   type HeadlineCounts,
   type RemindersSummary,
 } from '@/lib/reminders-summary'
-import { bulkSweep } from '@/lib/bulk-consider'
+import { bulkSweep, staysForYou } from '@/lib/bulk-consider'
 import { groupConsidered, groupWaiting } from '@/lib/quota-prompts'
 import type { ReminderGroup } from '@/hooks/useReminders'
 import {
@@ -133,7 +133,9 @@ export function RemindersHeadline({
   const dayDone = counts.done
   // What "Consider all so far" would take: High and Urgent reminders stay
   // (RULE REM-BULK-SKIPS-HIGH), so with only those waiting it is not offered.
-  const soFar = bulkSweep(summary.started).count
+  const sweep = bulkSweep(summary.started)
+  const soFar = sweep.count
+  const stays = staysForYou(sweep.stays)
 
   return (
     <div className="mb-4 px-2" data-reminders-headline>
@@ -147,7 +149,13 @@ export function RemindersHeadline({
             onClick={onConsiderSoFar}
             // Reminders only (Consider-all for tasks is on hold): with a task
             // half it says so, as the line beside it counts both.
-            aria-label={`Consider all ${soFar}${counts.tasks ? ' reminders' : ''} waiting so far`}
+            // When High or Urgent stay, it says so: "Consider 3 reminders
+            // waiting so far · 1 High stays for you".
+            aria-label={
+              stays
+                ? `Consider ${soFar}${counts.tasks ? ' reminders' : ''} waiting so far · ${stays}`
+                : `Consider all ${soFar}${counts.tasks ? ' reminders' : ''} waiting so far`
+            }
             className="text-muted-foreground hover:bg-foreground/5 hover:text-foreground inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors"
           >
             <CheckCheck className="size-3.5" strokeWidth={2.5} />
