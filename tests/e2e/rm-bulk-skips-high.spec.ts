@@ -97,6 +97,11 @@ test.beforeEach(async ({ page }) => {
   await trashOpenReminders(page)
 })
 
+// A High left waiting would count in the next spec's Morning (rm-day-move's Check all).
+test.afterEach(async ({ page }) => {
+  await trashOpenReminders(page)
+})
+
 test.describe('REM-BULK-SKIPS-HIGH', () => {
   test.use({ viewport: { width: 1280, height: 800 } })
 
