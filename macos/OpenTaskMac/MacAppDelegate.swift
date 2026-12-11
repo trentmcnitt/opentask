@@ -292,9 +292,10 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationC
                     postLocalNotice(
                         NotificationActionRunner.staleDidMessage, identifier: "prompt-stale-\(promptKey)"
                     )
-                case .noPeriodLeft:
-                    // "→ Next period" after the last period opened: nothing sent.
-                    postLocalNotice(NotificationActionRunner.noPeriodLeftMessage, identifier: "no-period-left")
+                case .noPeriodLeft(let label):
+                    // "→ Next period" on an item already in the day's last
+                    // period: nothing sent, never past it (2026-12-10).
+                    postLocalNotice(NotificationActionRunner.alreadyInLastMessage(label), identifier: "no-period-left")
                 default:
                     break
                 }

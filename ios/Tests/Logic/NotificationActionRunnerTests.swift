@@ -23,6 +23,7 @@ final class NotificationActionRunnerTests: XCTestCase {
         case considerPrompts([String])
         case didPrompts([String], ProgressSource?)
         case move([Int], [String], Int)
+        case fetchGroups
     }
 
     private struct StubError: Error {}
@@ -93,6 +94,13 @@ final class NotificationActionRunnerTests: XCTestCase {
         func moveForToday(ids: [Int], promptKeys: [String], slotId: Int) async throws -> APIClient.MoveResult {
             try record(.move(ids, promptKeys, slotId))
             return APIClient.MoveResult(moved: ids, movedPrompts: promptKeys, slotId: slotId, slotLabel: "")
+        }
+
+        /// Today's groups, for "→ Next period" once only the last period is left.
+        var groups: [ReminderGroupDTO] = []
+        func fetchReminderGroups() async throws -> [ReminderGroupDTO] {
+            try record(.fetchGroups)
+            return groups
         }
     }
 
@@ -741,23 +749,76 @@ final class NotificationActionRunnerTests: XCTestCase {
         XCTAssertEqual(outcome, .movedForToday(label: "Bedtime"))
     }
 
-    /// After the last period has opened (Bedtime) there is nowhere to go:
-    /// nothing sent, and the device says so.
-    func testNoPeriodLeftSendsNothing() async throws {
+    // MARK: - After the last period has opened (Trent, 2026-12-10: "Only up to the last period")
+
+    private func waiting(_ reminderId: Int, in slot: TimeSlotDTO) -> ReminderGroupDTO {
+        ReminderGroupDTO(
+            slot: slot, reminders: [TaskDTO(id: reminderId, title: "Invented reminder", priority: 2, isReminder: true)],
+            prompts: []
+        )
+    }
+
+    private func waitingPrompt(_ key: String, in slot: TimeSlotDTO) -> ReminderGroupDTO {
+        let prompt = QuotaPromptDTO(
+            promptKey: key, taskId: 7, number: nil, numbers: nil, slotId: slot.id,
+            title: "Invented quota", current: 0, target: 3, period: "WEEKLY", stripeColor: nil,
+            considered: false, done: false, hasNotes: false
+        )
+        return ReminderGroupDTO(slot: slot, reminders: [], prompts: [prompt])
+    }
+
+    /// A Midday leftover after Bedtime (the last period) opened: into
+    /// Bedtime, its period read from the server first.
+    func testAfterTheLastPeriodOpensALeftoverMovesIntoIt() async throws {
+        api.groups = [waiting(42, in: dayPeriods[1])]
         let outcome = try await run(
             NotificationCategory.reminderNag, .button(NotificationAction.moveNextPeriod),
             userInfo: ["taskId": 42, ReminderNagKey.day: "2026-01-15"], now: today(21, 30), slots: dayPeriods
         )
-        XCTAssertEqual(api.calls, [])
-        XCTAssertEqual(outcome, .noPeriodLeft)
+        XCTAssertEqual(api.calls, [.fetchGroups, .move([42], [], 3)])
+        XCTAssertEqual(outcome, .movedForToday(label: "Bedtime"))
     }
 
-    func testTheFixedListOffersTheMoveOnlyWhileAPeriodIsLeft() {
-        let day = OpenTaskDay(dayStart: "03:00", timeZone: .current)
-        XCTAssertTrue(NagChecklist.laterPeriodRemains(slots: dayPeriods, now: today(20), day: day))
-        XCTAssertFalse(NagChecklist.laterPeriodRemains(slots: dayPeriods, now: today(21, 30), day: day))
-        XCTAssertFalse(NagChecklist.laterPeriodRemains(slots: dayPeriods, now: today(1, 30), day: day),
-                       "past midnight, before the 3:00 day start: still the same day, Bedtime long opened")
+    func testAfterTheLastPeriodOpensAPromptMovesIntoItByItsKey() async throws {
+        api.groups = [waitingPrompt("q:7:0:2026-01-15", in: dayPeriods[0])]
+        let outcome = try await run(
+            NotificationCategory.quotaNag, .button(NotificationAction.moveNextPeriod),
+            userInfo: ["taskId": 7, QuotaNagKey.promptKey: "q:7:0:2026-01-15"], now: today(22), slots: dayPeriods
+        )
+        XCTAssertEqual(api.calls, [.fetchGroups, .move([], ["q:7:0:2026-01-15"], 3)])
+        XCTAssertEqual(outcome, .movedForToday(label: "Bedtime"))
+    }
+
+    /// Already in the last period: nothing sent (never past it, never
+    /// tomorrow), and the device says so by name.
+    func testAnItemAlreadyInTheLastPeriodSendsNothing() async throws {
+        api.groups = [waiting(42, in: dayPeriods[2])]
+        let outcome = try await run(
+            NotificationCategory.reminderNag, .button(NotificationAction.moveNextPeriod),
+            userInfo: ["taskId": 42, ReminderNagKey.day: "2026-01-15"], now: today(21, 30), slots: dayPeriods
+        )
+        XCTAssertEqual(api.calls, [.fetchGroups])
+        XCTAssertEqual(outcome, .noPeriodLeft(label: "Bedtime"))
+        XCTAssertEqual(NotificationActionRunner.alreadyInLastMessage("Bedtime"), "Already in Bedtime, the last period")
+    }
+
+    /// Past midnight, before the 3:00 day start, is still the same day:
+    /// Bedtime is still the last period, and nothing goes to tomorrow.
+    func testPastMidnightIsStillTheSameDay() async throws {
+        api.groups = [waiting(42, in: dayPeriods[1])]
+        _ = try await run(
+            NotificationCategory.reminderNag, .button(NotificationAction.moveNextPeriod),
+            userInfo: ["taskId": 42, ReminderNagKey.day: "2026-01-15"], now: today(1, 30), slots: dayPeriods
+        )
+        XCTAssertEqual(api.calls, [.fetchGroups, .move([42], [], 3)])
+    }
+
+    /// The banner button is registered whenever the day has two periods or
+    /// more (until 2026-12-10, only while a period was left to open).
+    func testTheBannerOffersTheMoveWhileTheDayHasTwoPeriods() {
+        XCTAssertTrue(NagChecklist.offersMove(slots: dayPeriods))
+        XCTAssertFalse(NagChecklist.offersMove(slots: [dayPeriods[0]]))
+        XCTAssertFalse(NagChecklist.offersMove(slots: []))
     }
 
     // MARK: - The reconcile after an action (2026-12-08)
@@ -782,7 +843,7 @@ final class NotificationActionRunnerTests: XCTestCase {
         let unchanged: [NotificationActionRunner.Outcome] = [
             .ignored, .missingTaskId, .slotCompleted(affected: 0),
             .reminderConsidered(taskId: 1, considered: false), .promptDidStale(promptKey: "q:1:0:2026-12-07"),
-            .noPeriodLeft, .openPrompt(promptKey: "q:1:0:2026-12-08"), .openSlot(slotId: 3), .openDashboard,
+            .noPeriodLeft(label: "Bedtime"), .openPrompt(promptKey: "q:1:0:2026-12-08"), .openSlot(slotId: 3), .openDashboard,
             .openTask(taskId: 1), .openDeadlines,
         ]
         for outcome in unchanged {

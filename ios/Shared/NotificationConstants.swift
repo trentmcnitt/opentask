@@ -142,15 +142,14 @@ func registerNotificationCategories() {
         options: []
     )
 
-    // "→ Next period" (2026-11-21, the one-day move): only while a period
-    // is left to open today — a Bedtime push offers Consider alone. Worked
-    // out at registration (launch, foreground, a slot change; the Mac also
-    // at every period start), so a list registered earlier can still offer
-    // it after the last period opens: the press then sends nothing and says
-    // so (`NotificationActionRunner.noPeriodLeftMessage`).
-    let moveActions = NagChecklist.laterPeriodRemains(
-        slots: TimeSlotStore.cachedSlots, now: Date(), day: DayStartStore.current
-    )
+    // "→ Next period" (2026-11-21, the one-day move): offered whenever the
+    // day has two periods or more. After the day's last period opens it moves
+    // a leftover into the last period, never past it (Trent, 2026-12-10:
+    // "Only up to the last period"); on an item already there it sends
+    // nothing and says so (`NotificationActionRunner.alreadyInLastMessage`).
+    // Until 2026-12-10 it was registered only while a period was left to
+    // open, so a Bedtime push offered Consider alone.
+    let moveActions = NagChecklist.offersMove(slots: TimeSlotStore.cachedSlots)
         ? [UNNotificationAction(identifier: NotificationAction.moveNextPeriod, title: "\u{2192} Next period", options: [])]
         : []
 

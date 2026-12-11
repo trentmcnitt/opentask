@@ -116,9 +116,10 @@ enum NotificationActionRunner {
         /// (2026-11-21): moved to `label`'s period for today
         /// (`POST /api/reminders/move`).
         case movedForToday(label: String)
-        /// "→ Next period" with no period left to open today: nothing sent.
-        /// Each device says so (`noPeriodLeftMessage`).
-        case noPeriodLeft
+        /// "→ Next period" on an item already in the day's last period
+        /// (`label`): nothing sent — a move never goes past it (Trent,
+        /// 2026-12-10). Each device says so (`alreadyInLastMessage`).
+        case noPeriodLeft(label: String)
         /// Body tap on a named quota-prompt push: the phone and Mac load
         /// `DeepLinkRouter.notificationPromptPath` (`/?prompt=<key>`), the
         /// dashboard, whose Reminders card lifts that prompt to the top of its
@@ -150,8 +151,11 @@ enum NotificationActionRunner {
     /// server's 400): the web's words for the same case (`public/sw.js`).
     static let staleDidMessage = "That was yesterday's \u{2014} open OpenTask to log it"
 
-    /// What a device says when "→ Next period" found no period left today.
-    static let noPeriodLeftMessage = "No period left today to move it to"
+    /// What a device says when "→ Next period" was pressed on an item
+    /// already in the day's last period: "Already in Bedtime, the last period".
+    static func alreadyInLastMessage(_ label: String) -> String {
+        "Already in \(label), the last period"
+    }
 
 
     /// Make the server call for `action` on a notification of `category`.
@@ -292,14 +296,27 @@ enum NotificationActionRunner {
 
     /// "→ Next period" on a named push: its one reminder or prompt to the
     /// first period that opens after now (its own has opened — a named push
-    /// only comes in an opened period), for today only. None left: nothing
-    /// sent (`.noPeriodLeft`).
+    /// only comes in an opened period), for today only. Once none opens
+    /// later, into the day's last period (Trent, 2026-12-10: "Only up to the
+    /// last period"): the push carries no period, so where the item waits is
+    /// read from `GET /api/reminders` first, and one already in the last
+    /// period sends nothing (`.noPeriodLeft`). One not found waiting (handled
+    /// elsewhere) is sent anyway, and the server answers for it.
+    /// (restates RULE RM-MOVE-NEXT, home: src/lib/reminder-move.ts)
     private static func moveToNextPeriod(
         ids: [Int], promptKeys: [String], api: NotificationActionAPI, now: Date, slots: [TimeSlotDTO], day: OpenTaskDay
     ) async throws -> Outcome {
-        guard let target = NagChecklist.nextPeriod(slots: slots, now: now, day: day) else { return .noPeriodLeft }
-        _ = try await api.moveForToday(ids: ids, promptKeys: promptKeys, slotId: target.id)
-        return .movedForToday(label: target.label)
+        if let target = NagChecklist.nextPeriod(slots: slots, now: now, day: day) {
+            _ = try await api.moveForToday(ids: ids, promptKeys: promptKeys, slotId: target.id)
+            return .movedForToday(label: target.label)
+        }
+        guard let last = NagChecklist.lastPeriod(slots: slots, day: day) else { return .ignored }
+        let keys = ids.map(NagChecklist.reminderKey) + promptKeys
+        let waiting = NagChecklist.items(try await api.fetchReminderGroups(), now: now, day: day)
+        let own = waiting.filter { keys.contains($0.checklistKey) }.map(\.slot)
+        if !own.isEmpty, own.allSatisfy({ $0.id == last.id }) { return .noPeriodLeft(label: last.label) }
+        _ = try await api.moveForToday(ids: ids, promptKeys: promptKeys, slotId: last.id)
+        return .movedForToday(label: last.label)
     }
 
     /// Summary notifications: bulk actions only, never `include_task_ids`.
@@ -446,6 +463,9 @@ protocol NotificationActionAPI {
     func didPrompts(keys: [String], source: ProgressSource?) async throws -> APIClient.PromptActionResult
     /// `POST /api/reminders/move` (the pushes' "→ Next period", 2026-11-21).
     func moveForToday(ids: [Int], promptKeys: [String], slotId: Int) async throws -> APIClient.MoveResult
+    /// Today's period groups from `GET /api/reminders`: where a named push's
+    /// item waits, once "→ Next period" can only go to the day's last period.
+    func fetchReminderGroups() async throws -> [ReminderGroupDTO]
 }
 
 /// The three sweep requirements are spelled out because `APIClient`'s own

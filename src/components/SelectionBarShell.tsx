@@ -520,6 +520,7 @@ export function BarAction({
   onClick,
   tone,
   disabled = false,
+  dimmed = false,
   ariaLabel,
   describedBy,
   press,
@@ -530,6 +531,12 @@ export function BarAction({
   onClick?: () => void
   tone?: 'done' | 'danger'
   disabled?: boolean
+  /**
+   * Drawn as disabled but still pressable: a verb whose tap has nothing to do
+   * while its hold still does (the reminders bar's Next period with every
+   * item already in the day's last period, 2026-12-10). Its handlers decide.
+   */
+  dimmed?: boolean
   /** A fuller name than the word ("Move 3 to Trash"). */
   ariaLabel?: string
   describedBy?: string
@@ -558,12 +565,14 @@ export function BarAction({
           : undefined
       }
       disabled={disabled}
+      aria-disabled={dimmed || undefined}
       aria-label={ariaLabel}
       aria-describedby={describedBy}
       {...data}
       className={cn(
         'flex flex-auto flex-col items-center gap-1 rounded-lg px-px pt-1.5 pb-1 text-[11px] leading-none whitespace-nowrap transition-colors',
         'hover:bg-white/10 active:bg-white/10 disabled:pointer-events-none disabled:opacity-35',
+        dimmed && 'opacity-35',
         tone === 'done' && 'text-green-400',
         tone === 'danger' && 'hover:text-red-400',
         '[&_svg]:size-5 [&_svg]:shrink-0',

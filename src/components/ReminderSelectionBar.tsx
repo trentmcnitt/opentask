@@ -4,13 +4,9 @@ import { useMemo } from 'react'
 import { CheckCheck, ClockArrowDown, FileText, Trash2 } from 'lucide-react'
 import { BarAction, SELECTION_BAR_HINT_ID, SelectionBarShell } from '@/components/SelectionBarShell'
 import { CopyMoreVerb } from '@/components/SelectionBarVerbs'
-import {
-  NEXT_PERIOD_WORD,
-  NextPeriodMenu,
-  useNextPeriodMove,
-} from '@/components/reminders/NextPeriodMove'
+import { NextPeriodMenu, useNextPeriodMove } from '@/components/reminders/NextPeriodMove'
 import { useDayStart } from '@/components/PreferencesProvider'
-import { movePeriodsForAll, movePeriodsToday } from '@/lib/reminder-move'
+import { movePeriodsForAll, movePeriodsToday, nextPeriodMove } from '@/lib/reminder-move'
 import type { TimeSlot } from '@/lib/time-slot-assign'
 
 /**
@@ -44,7 +40,11 @@ import type { TimeSlot } from '@/lib/time-slot-assign'
  *   Trent allowed earlier periods, then "Today" to 2026-12-04) covers both:
  *   reminders and prompts move together. A tap goes to the next period, a
  *   hold opens the menu of every period all of them can go to (RULE
- *   RM-MOVE-NEXT).
+ *   RM-MOVE-NEXT). Once no period opens later today the tap goes to the
+ *   day's last period and the verb names it ("Next period · Bedtime"); with
+ *   all of them already there it is dimmed and does nothing on a tap, the
+ *   hint line says why, and the hold still opens the menu (Trent,
+ *   2026-12-10: "Only up to the last period").
  */
 interface ReminderSelectionBarProps {
   selectedCount: number
@@ -82,6 +82,13 @@ export const MIXED_DETAILS_HINT = 'Details: pick only reminders or only quotas'
  */
 export const LATER_NONE_HINT = 'Next period: no one period fits all of them'
 
+/**
+ * Why Next period's tap does nothing: every one of the selection is already
+ * in the day's last period, and a move never goes past it (RULE
+ * RM-MOVE-NEXT, Trent 2026-12-10). The hold still offers the earlier ones.
+ */
+export const lastPeriodHint = (label: string) => `Next period: already in ${label}, the last period`
+
 export function ReminderSelectionBar({
   selectedCount,
   reminderCount,
@@ -103,20 +110,28 @@ export function ReminderSelectionBar({
   const dayStart = useDayStart()
   // As of the selection's last change (`currents` is memoised on it and the
   // payload); Today's menu works its list out again when it opens.
-  const { later, laterBlocked } = useMemo(() => {
+  const { later, canTap, laterBlocked, atLast } = useMemo(() => {
     const now = new Date()
     const common = movePeriodsForAll(currents, timeSlots, now, timezone, dayStart)
+    const next = nextPeriodMove(currents, timeSlots, now, timezone, dayStart)
+    // Every one already in the day's last period: nowhere further to go.
+    const last = currents[0]
     return {
       later: common,
+      canTap: next !== null,
       laterBlocked:
+        !next &&
         common.length === 0 &&
         currents.length > 1 &&
         currents.some((c) => movePeriodsToday(c, timeSlots, now, timezone, dayStart).length > 0),
+      atLast: !next && common.length > 0 && last ? last.label : null,
     }
   }, [currents, timeSlots, timezone, dayStart])
-  const hints = [mixed && MIXED_DETAILS_HINT, laterBlocked && LATER_NONE_HINT].filter(
-    (h): h is string => !!h,
-  )
+  const hints = [
+    mixed && MIXED_DETAILS_HINT,
+    laterBlocked && LATER_NONE_HINT,
+    atLast !== null && lastPeriodHint(atLast),
+  ].filter((h): h is string => !!h)
   return (
     <SelectionBarShell
       count={selectedCount}
@@ -139,8 +154,11 @@ export function ReminderSelectionBar({
         currents={currents}
         timeSlots={timeSlots}
         timezone={timezone}
-        disabled={later.length === 0}
-        describedBy={laterBlocked ? SELECTION_BAR_HINT_ID : undefined}
+        // Off with nowhere to go at all (one in Anytime); a selection spanning
+        // every period still taps into the day's last one.
+        disabled={later.length === 0 && !canTap}
+        dimmed={atLast !== null}
+        describedBy={laterBlocked || atLast !== null ? SELECTION_BAR_HINT_ID : undefined}
         onPick={onMoveForToday}
       />
       <BarAction
@@ -160,7 +178,10 @@ export function ReminderSelectionBar({
  * the menu of the periods it can go to for today (`movePeriodsForAll`: every
  * period none of them is in, in day order), titled "Today" — the app's hold
  * menu (`OptionMenu`: a sheet on a phone, a dropdown at the verb on a wider
- * screen). With no later period left, the tap opens the menu.
+ * screen). With no later period left today the tap goes to the day's last
+ * period, named on the verb ("Next period · Bedtime"); with all of them
+ * already there the verb is dimmed (`dimmed`), its tap does nothing, and the
+ * hold still opens the menu (Trent, 2026-12-10).
  */
 function NextPeriodVerb({
   count,
@@ -168,6 +189,7 @@ function NextPeriodVerb({
   timeSlots,
   timezone,
   disabled,
+  dimmed,
   describedBy,
   onPick,
 }: {
@@ -176,6 +198,8 @@ function NextPeriodVerb({
   timeSlots: TimeSlot[]
   timezone: string
   disabled: boolean
+  /** Every one already in the day's last period: the tap does nothing, the hold still works. */
+  dimmed: boolean
   describedBy?: string
   onPick: (to: TimeSlot) => void
 }) {
@@ -188,14 +212,17 @@ function NextPeriodVerb({
     >
       <BarAction
         icon={<ClockArrowDown />}
-        label={NEXT_PERIOD_WORD}
+        label={move.word}
         press={move.press}
         disabled={disabled}
+        dimmed={dimmed}
         describedBy={describedBy}
         ariaLabel={
           move.next
-            ? `Move to ${move.next.label} for today (hold for other periods)`
-            : 'Move for today (choose a period)'
+            ? `Move to ${move.next.to.label} for today (hold for other periods)`
+            : dimmed
+              ? 'Already in the last period (hold for other periods)'
+              : 'Move for today (choose a period)'
         }
         data-bar-later
       />

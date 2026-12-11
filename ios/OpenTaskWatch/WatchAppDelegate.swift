@@ -289,9 +289,9 @@ class WatchAppDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCente
                     // card shows it in its new period.
                     playHaptic(.click)
                     WidgetCenter.shared.reloadAllTimelines()
-                case .noPeriodLeft:
+                case .noPeriodLeft(let label):
                     playHaptic(.failure)
-                    postLocalErrorNotification(NotificationActionRunner.noPeriodLeftMessage)
+                    postLocalErrorNotification(NotificationActionRunner.alreadyInLastMessage(label))
                 case .ignored, .missingTaskId, .openDashboard, .openSlot, .openTask, .openDeadlines, .openPrompt:
                     break
                 }

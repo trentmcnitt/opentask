@@ -6,7 +6,7 @@ import { OptionMenu } from '@/components/OptionMenu'
 import type { BarPress } from '@/components/SelectionBarShell'
 import { useDayStart } from '@/components/PreferencesProvider'
 import { useSimpleLongPress } from '@/hooks/useLongPress'
-import { movePeriodsForAll, nextPeriodForAll, periodSweep } from '@/lib/reminder-move'
+import { movePeriodsForAll, nextPeriodMove, nextPeriodWord, periodSweep } from '@/lib/reminder-move'
 import { formatClockTime } from '@/lib/time-utils'
 import { cn } from '@/lib/utils'
 import type { TimeSlot } from '@/lib/time-slot-assign'
@@ -18,19 +18,22 @@ import type { TimeSlot } from '@/lib/time-slot-assign'
  * go to (titled "Today", as the move's menu always was). The press timing is
  * the row buttons' (`useSimpleLongPress`, 400 ms, a move past 10 px abandons).
  *
+ * Once no period opens later today, it goes to the day's last period and says
+ * so ("Next period · Bedtime", `nextPeriodWord`; Trent, 2026-12-10: "Only up
+ * to the last period"). With every item already there, the tap does nothing.
+ *
  * Used by the reminders select bar's verb (`ReminderSelectionBar`), on
  * /reminders and the dashboard's Reminders card, and by the period sweep
  * (`NextPeriodSweep`, RULE RM-MOVE-SWEEP) on the card's actions line and each
  * /reminders period header.
  */
 
-/** The button's word. */
-export const NEXT_PERIOD_WORD = 'Next period'
-
 /**
  * The tap and hold of a Next period button, and its menu's state. `currents`:
- * where each item is now. The tap works the next period out when it lands; with
- * none left today it opens the menu instead.
+ * where each item is now. The tap works the next period out when it lands
+ * (the day's last period once none opens later); with none — every item
+ * already in the last period — it does nothing. The hold opens the menu
+ * whenever it has a period to offer.
  */
 export function useNextPeriodMove({
   currents,
@@ -45,21 +48,27 @@ export function useNextPeriodMove({
 }) {
   const dayStart = useDayStart()
   const [openedAt, setOpenedAt] = useState<Date | null>(null)
-  const openMenu = () => setOpenedAt(new Date())
+  const openMenu = () => {
+    const at = new Date()
+    // An empty menu is no menu (a selection spanning every period).
+    if (movePeriodsForAll(currents, timeSlots, at, timezone, dayStart).length > 0) setOpenedAt(at)
+  }
   const tap = () => {
-    const next = nextPeriodForAll(currents, timeSlots, new Date(), timezone, dayStart)
-    if (next) onMove(next)
-    else openMenu()
+    const next = nextPeriodMove(currents, timeSlots, new Date(), timezone, dayStart)
+    if (next) onMove(next.to)
   }
   const long = useSimpleLongPress({ onLongPress: openMenu, onShortPress: tap })
   const press: BarPress = { ...long, onContextMenu: openMenu }
   const periods = openedAt
     ? movePeriodsForAll(currents, timeSlots, openedAt, timezone, dayStart)
     : []
+  const next = nextPeriodMove(currents, timeSlots, new Date(), timezone, dayStart)
   return {
     press,
-    /** The next period now; null with none left today. */
-    next: nextPeriodForAll(currents, timeSlots, new Date(), timezone, dayStart),
+    /** Where a tap goes now; null with every item already in the day's last period. */
+    next,
+    /** The button's word: "Next period", or "Next period · Bedtime" into the day's last period. */
+    word: nextPeriodWord(next),
     menu: {
       open: openedAt !== null,
       onOpenChange: (open: boolean) => setOpenedAt(open ? new Date() : null),
@@ -112,8 +121,9 @@ export function NextPeriodMenu({
  * A period's Next period sweep (RULE RM-MOVE-SWEEP, `periodSweep`): every
  * waiting reminder and prompt in `slot` to the next period for today — a tap
  * — or to one picked from the menu — a hold or a right-click — in one
- * request and one Undo (`onMove`). Not drawn with no later period left
- * today. `variant`: the card's actions line (`PagerSweep`'s look, with its
+ * request and one Undo (`onMove`). After the day's last period has opened an
+ * earlier period's sweep goes into the last period, named ("Next period ·
+ * Bedtime"); the last period's own is not drawn. `variant`: the card's actions line (`PagerSweep`'s look, with its
  * word) or a /reminders period header (the header sweeps' look, the word
  * from `sm` up).
  */
@@ -178,7 +188,7 @@ export function NextPeriodSweep<T, P extends { considered: boolean; done: boolea
       >
         <ClockArrowDown className="size-3.5" strokeWidth={2.5} />
         <span className={variant === 'header' ? 'hidden sm:inline' : undefined}>
-          {NEXT_PERIOD_WORD}
+          {nextPeriodWord(sweep)}
         </span>
       </button>
     </NextPeriodMenu>
