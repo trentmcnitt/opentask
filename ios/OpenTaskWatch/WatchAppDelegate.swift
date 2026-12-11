@@ -280,6 +280,10 @@ class WatchAppDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCente
                     postLocalErrorNotification(NotificationActionRunner.staleDidMessage)
                 case .slotCompleted(let affected):
                     playHaptic(affected > 0 ? .click : .failure)
+                case .slotLeftForYou:
+                    // Only High and Urgent were waiting: nothing to send, and
+                    // no failure (RULE REM-BULK-SKIPS-HIGH).
+                    playHaptic(.click)
                 case .movedForToday:
                     // Moved to the next period for today: the Smart Stack
                     // card shows it in its new period.

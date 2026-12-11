@@ -44,6 +44,23 @@ final class NagChecklistTests: XCTestCase {
 
     private func titles(_ rows: [TaskNotificationList.Row]) -> [String] { rows.map(\.title) }
 
+    // MARK: - Check all leaves High and Urgent reminders (REM-BULK-SKIPS-HIGH)
+
+    func testCheckAllSkipsAnUnmarkedHighButTheHeldHighKeepsItsMark() {
+        let high = TaskDTO(id: 10, title: "Invented reminder 10", priority: 3, isReminder: true)
+        let urgent = TaskDTO(id: 11, title: "Invented reminder 11", priority: 4, isReminder: true)
+        let groups = [ReminderGroupDTO(slot: morning, reminders: [urgent, high, reminder(12)], prompts: [prompt("qm")])]
+        var state = NagChecklist.opening(heldKey: "r:10")
+        state.apply(fetched: NagChecklist.items(groups, now: today(10), day: day))
+        state.checkAllOrNone()
+        XCTAssertEqual(state.mark(of: "r:10"), .check, "the pushed High row stays marked")
+        XCTAssertNil(state.mark(of: "r:11"), "an unmarked Urgent is left")
+        XCTAssertEqual(state.mark(of: "r:12"), .check)
+        XCTAssertEqual(state.mark(of: "qm"), .check)
+        XCTAssertEqual(state.checkAllNote, "1 Urgent left for you")
+        XCTAssertEqual(titles(NagChecklist.actions(for: state, slots: slots, now: today(10), day: day)).first, "Consider (3)")
+    }
+
     // MARK: - Rows (NCL-3 held first, NCL-8 period names)
 
     func testRowsAreTheOpenedPeriodsInDayOrderHeldFirstNeverAnytime() {

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { DeleteQuotasRequest } from '@/components/DeleteQuotasDialog'
 import type { DeletedQuota } from '@/hooks/useReminders'
 import { slotGroupKey } from '@/lib/reminder-slots'
+import { bulkSweep, type StayCounts } from '@/lib/bulk-consider'
 import { promptWaiting, type QuotaPrompt } from '@/lib/quota-prompts'
 import type { ReminderGroup } from '@/hooks/useReminders'
 import type { useSelectionMode } from '@/hooks/useSelectionMode'
@@ -122,13 +123,13 @@ export function useReminderActions({
   selectedPrompts: QuotaPrompt[]
   startedGroups: ReminderGroup[]
   complete: (task: Task) => Promise<void>
-  completeMany: (tasks: Task[], prompts?: QuotaPrompt[]) => Promise<void>
-  completeGroup: (group: ReminderGroup) => Promise<void>
+  completeMany: (tasks: Task[], prompts?: QuotaPrompt[], stays?: StayCounts) => Promise<void>
+  completeGroup: (group: ReminderGroup, picked?: ReadonlySet<number | string>) => Promise<void>
   considerPrompt: (prompt: QuotaPrompt) => Promise<void>
   didPrompt: (prompt: QuotaPrompt) => Promise<void>
   remove: (tasks: Task[], quotas?: DeletedQuota[]) => Promise<void>
 }) {
-  const { isSelectionMode, toggle, rangeSelect, removeAll, clear } = selection
+  const { isSelectionMode, toggle, rangeSelect, removeAll, clear, selectedIds } = selection
 
   useEffect(() => {
     if (!isSelectionMode) return
@@ -181,12 +182,15 @@ export function useReminderActions({
     },
     [removeAll, didPrompt],
   )
+  // A High or Urgent reminder stays (RULE REM-BULK-SKIPS-HIGH) unless picked
+  // by hand, when it goes along; what the sweep takes leaves the selection.
   const completeSlot = useCallback(
     (group: ReminderGroup) => {
-      removeAll([...group.reminders.map((r) => r.id), ...group.prompts.map((p) => p.prompt_key)])
-      void completeGroup(group)
+      const sweep = bulkSweep([group], selectedIds)
+      removeAll([...sweep.reminders.map((r) => r.id), ...sweep.prompts.map((p) => p.prompt_key)])
+      void completeGroup(group, selectedIds)
     },
-    [removeAll, completeGroup],
+    [removeAll, completeGroup, selectedIds],
   )
   // Reminders and prompts together: ONE request (bulk/complete when it is a
   // mix), one Undo. Prompts are considered, never +1 — the bar's green
@@ -198,12 +202,13 @@ export function useReminderActions({
     void completeMany(tasks, prompts)
   }, [selectedTasks, selectedPrompts, clear, completeMany])
   const considerSoFar = useCallback(() => {
-    const tasks = startedGroups.flatMap((g) => g.reminders)
-    // Waiting quota prompts are part of "so far" — considered, never +1.
-    const prompts = startedGroups.flatMap((g) => g.prompts.filter(promptWaiting))
+    // Waiting quota prompts are part of "so far" — considered, never +1. High
+    // and Urgent reminders stay (RULE REM-BULK-SKIPS-HIGH), but one picked by
+    // hand goes along: the pick is not dropped by `clear()`.
+    const sweep = bulkSweep(startedGroups, selectedIds)
     clear()
-    void completeMany(tasks, prompts)
-  }, [startedGroups, clear, completeMany])
+    void completeMany(sweep.reminders, sweep.prompts, sweep.stays)
+  }, [startedGroups, selectedIds, clear, completeMany])
   /**
    * DELETE (Trent, 2026-11-12: a prompt row selected, and no Delete — "It's
    * confusing"; "I think we go with one confirmation").

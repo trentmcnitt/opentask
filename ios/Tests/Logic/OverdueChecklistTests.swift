@@ -103,6 +103,21 @@ final class OverdueChecklistTests: XCTestCase {
         XCTAssertEqual(actionIds(actions(state)).first, NotificationAction.done)
     }
 
+    /// RULE REM-BULK-SKIPS-HIGH is about reminders: overdue TASKS of any
+    /// priority are all taken by Check all.
+    func testCheckAllTakesHighAndUrgentTasks() {
+        var state = held()
+        state.apply(fetched: [
+            task(1, "Invented chore 1", due: local(8)),
+            task(2, "Invented chore 2", priority: 4, due: local(7)),
+            task(3, "Invented chore 3", priority: 3, due: local(7, 30)),
+        ])
+        state.checkAllOrNone()
+        XCTAssertEqual(state.checked, [1, 2, 3])
+        XCTAssertNil(state.list.checkAllNote)
+        XCTAssertEqual(state.list.checkAllWord, "Uncheck all")
+    }
+
     // MARK: - TNC-3 pages of six
 
     func testTNC3_oneRowIsOnePageWithNoLinks() {

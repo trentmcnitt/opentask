@@ -292,7 +292,9 @@ extension NotificationActionRunner {
     }
 
     /// The reconcile after a notification action (2026-12-08): when the
-    /// action changed something (`Outcome.changedServerState`), ask the
+    /// action changed something (`Outcome.changedServerState`), or was a
+    /// Consider all on a period with only High and Urgent left
+    /// (`slotLeftForYou`; `Outcome.needsReconcile`), ask the
     /// server which delivered banners no longer stand and remove them —
     /// handling one notification can leave another stale (a period it
     /// emptied), and the silent `dismiss` push that would trigger the
@@ -301,7 +303,7 @@ extension NotificationActionRunner {
     /// completion handler, after which the app can be suspended. Nil (the
     /// action threw) does nothing.
     static func reconcileAfter(_ outcome: Outcome?) async {
-        guard outcome?.changedServerState == true else { return }
+        guard outcome?.needsReconcile == true else { return }
         await reconcileDeliveredBanners()
     }
 }

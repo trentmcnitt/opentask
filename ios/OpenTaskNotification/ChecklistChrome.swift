@@ -40,7 +40,22 @@ struct ChecklistFrame<Item: ChecklistItem, RowView: View, SpacerRow: View>: View
         .fixedSize(horizontal: false, vertical: true)
     }
 
+    /// The header line, and under it, right-aligned, what a Check all left
+    /// (NCL-9, RULE REM-BULK-SKIPS-HIGH): "2 High left for you". Only while
+    /// there is something to say, so no empty line otherwise.
     private var header: some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            headerLine
+            if let note = state.checkAllNote {
+                Text(note)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var headerLine: some View {
         HStack(spacing: 6) {
             Image(systemName: "checklist")
                 .font(.subheadline)

@@ -361,18 +361,24 @@ function useConfirmedTarget(
  * The select line's count and Check all (RULE SEL-CHECK-ALL,
  * `src/lib/check-all.ts`): "2 of 7 · Check all", "7 of 7 · Uncheck all" —
  * beside the Select pill on both dashboard cards, in a /reminders period's
- * header while selecting.
+ * header while selecting. On a reminders period Check all skips High and
+ * Urgent reminders (RULE REM-BULK-SKIPS-HIGH): with nothing it could take
+ * (`canCheck` false) the link is gone and only the count stays, and what it
+ * left is said on its own line under the header (`CheckAllNote`), so this
+ * line stays short and never squeezes the period's name.
  */
 export function CheckAllLine({
   checked,
   total,
   all,
   onToggle,
+  canCheck = true,
 }: {
   checked: number
   total: number
   all: boolean
   onToggle: () => void
+  canCheck?: boolean
 }) {
   if (total === 0) return null
   return (
@@ -383,16 +389,35 @@ export function CheckAllLine({
       <span className="tabular-nums">
         {checked} of {total}
       </span>
-      <span aria-hidden>{'\u00b7'}</span>
-      <button
-        type="button"
-        onClick={onToggle}
-        data-check-all
-        className="hover:text-foreground rounded-md px-1 py-1 font-medium transition-colors"
-      >
-        {all ? 'Uncheck all' : 'Check all'}
-      </button>
+      {canCheck && (
+        <>
+          <span aria-hidden>{'\u00b7'}</span>
+          <button
+            type="button"
+            onClick={onToggle}
+            data-check-all
+            className="hover:text-foreground rounded-md px-1 py-1 font-medium transition-colors"
+          >
+            {all ? 'Uncheck all' : 'Check all'}
+          </button>
+        </>
+      )}
     </span>
+  )
+}
+
+/**
+ * What Check all left on a reminders period (RULE REM-BULK-SKIPS-HIGH): "1
+ * Urgent and 2 High left for you", on its own right-aligned line under the
+ * header (the notification checklist's place for it), free to wrap. Nothing
+ * when Check all left nothing (`checkAllNote`).
+ */
+export function CheckAllNote({ note, className }: { note: string | null; className?: string }) {
+  if (!note) return null
+  return (
+    <p data-check-all-note className={cn('text-muted-foreground text-right text-xs', className)}>
+      {note}
+    </p>
   )
 }
 

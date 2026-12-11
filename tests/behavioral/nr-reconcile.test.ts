@@ -166,6 +166,19 @@ describe('NR-05 period banners', () => {
     markDone({ userId: TEST_USER_ID, userTimezone: tz, taskId: task.id })
     expect(stale([opened])).toEqual(['slot-a'])
   })
+
+  // A Consider all leaves High and Urgent reminders (RULE REM-BULK-SKIPS-HIGH,
+  // 2026-12-10); with only those left the period banner goes all the same:
+  // they have their own named pushes, and the period counts None and Low.
+  test('stale once only High and Urgent reminders wait (what a Consider all leaves)', () => {
+    const low = make({ is_reminder: true, due_at: at('2026-10-20T07:00'), priority: 1 })
+    make({ is_reminder: true, due_at: at('2026-10-20T07:00'), priority: 3 })
+    make({ is_reminder: true, due_at: at('2026-10-20T07:00'), priority: 4 })
+    const opened = { id: 'slot-a', slot_id: slotId('06:30'), icon: 'period' }
+    expect(stale([opened])).toEqual([])
+    markDone({ userId: TEST_USER_ID, userTimezone: tz, taskId: low.id })
+    expect(stale([opened])).toEqual(['slot-a'])
+  })
 })
 
 describe('NR-06 the deadlines banner', () => {

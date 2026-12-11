@@ -20,7 +20,8 @@ import Foundation
 ///   only for its All rows, "All → Next period" and "All +1 hour" — always as
 ///   this category, from a task notification too: `OverdueChecklist`, TNC-10.)
 /// - `SLOT_REMINDER` (§6, the slot is the unit): "Complete all" completes the
-///   slot's pending reminders (and considers its waiting quota prompts). The
+///   slot's pending reminders but its High and Urgent ones (RULE
+///   REM-BULK-SKIPS-HIGH), and considers its waiting quota prompts. The
 ///   content extension's staged checklist commit is NOT here — it is its own
 ///   request (`commitSlotChecklist`) and never reaches this runner.
 /// - the deadlines-page nag (`kind: "deadlines"`, no category): a body tap
@@ -89,6 +90,12 @@ enum NotificationActionRunner {
         /// "Complete all" on a §6 slot; how many the server completed. Zero
         /// means the slot's reminders are still waiting, so its banner stays.
         case slotCompleted(affected: Int)
+        /// "Consider all" on a §6 slot with only High and Urgent reminders
+        /// waiting (RULE REM-BULK-SKIPS-HIGH): nothing to send, nothing
+        /// changed, but no failure either — the period counts None and Low
+        /// only, so its banner is stale and the reconcile takes it
+        /// (`needsReconcile`). The Watch clicks, as for a success.
+        case slotLeftForYou
         /// Considered on a named reminder push. `considered` is the server's
         /// answer: `false` means it changed nothing (another day's banner, or
         /// a reminder already considered elsewhere) — a success all the same.
@@ -184,10 +191,10 @@ enum NotificationActionRunner {
                 let slotId = userInfo[SlotReminderKey.slotId] as? Int ?? -1
                 // Its prompts are only considered (no progress), but the batch
                 // carries them, so it says where it came from.
-                let affected = try await api.completeSlotReminders(
+                let result = try await api.completeSlotReminders(
                     slotId: slotId, didKeys: [], source: ProgressSource.forNotificationActions
                 )
-                return .slotCompleted(affected: affected)
+                return slotOutcome(result)
             case .button:
                 return .ignored
             }
@@ -392,10 +399,29 @@ extension NotificationActionRunner.Outcome {
             return affected > 0
         case .reminderConsidered(_, let considered):
             return considered
-        case .promptDidStale, .ignored, .missingTaskId, .noPeriodLeft, .openPrompt, .openSlot, .openDashboard,
+        case .slotLeftForYou, .promptDidStale, .ignored, .missingTaskId, .noPeriodLeft, .openPrompt, .openSlot, .openDashboard,
              .openTask, .openDeadlines:
             return false
         }
+    }
+
+    /// Whether the device reconciles its delivered banners after this
+    /// outcome: whenever something changed, and after a Consider all that
+    /// found only High and Urgent reminders waiting (`slotLeftForYou`) —
+    /// nothing changed, but the period banner it was pressed on is stale.
+    var needsReconcile: Bool {
+        if case .slotLeftForYou = self { return true }
+        return changedServerState
+    }
+}
+
+extension NotificationActionRunner {
+    /// A period's Consider all, as an outcome: what the server acted on, or
+    /// — nothing sent while High or Urgent reminders stay (RULE
+    /// REM-BULK-SKIPS-HIGH) — `slotLeftForYou`, which is no failure.
+    static func slotOutcome(_ result: BulkConsider.SlotSweepResult) -> Outcome {
+        if result.affected == 0, !result.stays.isEmpty { return .slotLeftForYou }
+        return .slotCompleted(affected: result.affected)
     }
 }
 
@@ -413,7 +439,7 @@ protocol NotificationActionAPI {
     func snoozeOverdue(deltaMinutes: Int, includeTaskId: Int?) async throws -> APIClient.BulkSnoozeResult
     func snoozeOverdue(until: String, includeTaskId: Int?) async throws -> APIClient.BulkSnoozeResult
     func snoozeOverdue(slot: String, includeTaskId: Int?) async throws -> APIClient.BulkSnoozeResult
-    func completeSlotReminders(slotId: Int, didKeys: Set<String>, source: ProgressSource?) async throws -> Int
+    func completeSlotReminders(slotId: Int, didKeys: Set<String>, source: ProgressSource?) async throws -> BulkConsider.SlotSweepResult
     /// `POST /api/quota-prompts/consider` (the named quota-prompt push).
     func considerPrompts(keys: [String]) async throws -> APIClient.PromptActionResult
     /// `POST /api/quota-prompts/did` (the named quota-prompt push).
@@ -437,5 +463,11 @@ extension APIClient: NotificationActionAPI {
 
     func snoozeOverdue(slot: String, includeTaskId: Int?) async throws -> BulkSnoozeResult {
         try await snoozeOverdue(slot: slot, includeTaskId: includeTaskId, notify: nil)
+    }
+
+    /// The banner button's Consider all: nothing ticked (there is no list),
+    /// so High and Urgent reminders stay (RULE REM-BULK-SKIPS-HIGH).
+    func completeSlotReminders(slotId: Int, didKeys: Set<String>, source: ProgressSource?) async throws -> BulkConsider.SlotSweepResult {
+        try await completeSlotReminders(slotId: slotId, didKeys: didKeys, ticked: [], source: source)
     }
 }

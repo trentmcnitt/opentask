@@ -94,7 +94,7 @@ async function trash(page: Page, ids: number[]) {
 
 interface Group {
   slot: { id: number; label: string } | null
-  reminders: { id: number }[]
+  reminders: { id: number; priority?: number }[]
   prompts: { prompt_key: string; task_id: number; considered: boolean; done: boolean }[]
 }
 
@@ -536,15 +536,19 @@ test.describe('The period sweep and Check all', () => {
       const s = await slots(page)
       ids.push(await morningReminder(page, uniqueTitle('Wipe the hob')))
       const g = (await groups(page)).find((x) => x.slot?.id === s.Morning.id)!
-      const n = g.reminders.length + g.prompts.filter((p) => !p.considered && !p.done).length
+      const prompts = g.prompts.filter((p) => !p.considered && !p.done).length
+      const n = g.reminders.length + prompts
+      // Check all leaves a High or Urgent reminder (RULE REM-BULK-SKIPS-HIGH;
+      // another spec's, if one is left in Morning).
+      const take = g.reminders.filter((r) => (r.priority ?? 0) < 3).length + prompts
       await page.goto('/')
       await pageTo(page, s.Morning.id)
       await panel(page).locator('[data-queue-select-toggle]:visible').click()
       const line = panel(page).locator('[data-check-all-line]:visible')
       await expect(line).toHaveText(`0 of ${n}·Check all`)
       await line.getByRole('button', { name: 'Check all' }).click()
-      await expect(page.locator('[data-selection-sheet]')).toContainText(`${n} selected`)
-      await expect(line).toHaveText(`${n} of ${n}·Uncheck all`)
+      await expect(page.locator('[data-selection-sheet]')).toContainText(`${take} selected`)
+      await expect(line).toHaveText(`${take} of ${n}·Uncheck all`)
       await line.getByRole('button', { name: 'Uncheck all' }).click()
       await expect(page.locator('[data-selection-sheet]')).toHaveCount(0)
       await expect(line).toHaveText(`0 of ${n}·Check all`)
@@ -586,7 +590,10 @@ test.describe('The period sweep and Check all', () => {
       await line.getByRole('button', { name: 'Check all' }).click()
       await expect(line).toContainText('Uncheck all')
       const n = (await line.innerText()).match(/^(\d+) of (\d+)/)!
-      expect(n[1]).toBe(n[2])
+      // Every row but a High or Urgent reminder (RULE REM-BULK-SKIPS-HIGH).
+      const g = (await groups(page)).find((x) => x.slot?.id === s.Morning.id)!
+      const high = g.reminders.filter((r) => (r.priority ?? 0) >= 3).length
+      expect(Number(n[1])).toBe(Number(n[2]) - high)
       await expect(page.locator('[data-selection-sheet]')).toContainText(`${n[1]} selected`)
     } finally {
       await trash(page, ids)

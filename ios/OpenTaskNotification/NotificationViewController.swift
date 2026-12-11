@@ -451,20 +451,28 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
                 }
 
             case NotificationAction.completeAll:
-                // Consider all: every reminder considered for today, every
-                // waiting prompt considered — except any marked DID here
-                // first, which keep their +1 (`completeSlotReminders`' doc).
+                // Consider all: every reminder considered for today but the
+                // High and Urgent ones (RULE REM-BULK-SKIPS-HIGH) — those
+                // ticked here go too — and every waiting prompt considered,
+                // except any marked DID here first, which keep their +1
+                // (`completeSlotReminders`' doc).
                 let didKeys = Set((checklistModel?.state.marked ?? []).compactMap { entry -> String? in
                     if case .prompt(let prompt) = entry.item, entry.mark == .did { return prompt.promptKey }
                     return nil
                 })
+                let ticked = checklistModel.map { PeriodChecklist.ticked($0.state) } ?? []
                 do {
-                    let affected = try await APIClient.shared.completeSlotReminders(slotId: slotId, didKeys: didKeys)
-                    if affected > 0 {
+                    let result = try await APIClient.shared.completeSlotReminders(
+                        slotId: slotId, didKeys: didKeys, ticked: ticked
+                    )
+                    // Acted on something, or found only High and Urgent left
+                    // (`slotLeftForYou`: the banner is stale either way).
+                    let done = NotificationActionRunner.slotOutcome(result).needsReconcile
+                    if done {
                         forgetChecklist()
                         await afterCommit(response, removingOwnBanner: true)
                     }
-                    completion(affected > 0 ? .dismiss : .doNotDismiss)
+                    completion(done ? .dismiss : .doNotDismiss)
                 } catch {
                     print("[OpenTask] Consider all error: \(error)")
                     if case APIError.serverError(let code) = error, (400..<500).contains(code),

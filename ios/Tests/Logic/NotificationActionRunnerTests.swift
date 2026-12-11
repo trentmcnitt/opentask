@@ -34,6 +34,8 @@ final class NotificationActionRunnerTests: XCTestCase {
             tasksAffected: 3, skippedOnPriority: 1, skippedHigh: 1, snoozedHigh: 0
         )
         var slotAffected = 2
+        /// The High and Urgent reminders the sweep left (RULE REM-BULK-SKIPS-HIGH).
+        var slotStays = BulkConsider.Stays()
         /// The server's `considered` for a `done` with `day`.
         var considered = true
         /// What the prompt routes throw, when set (e.g. the 400 for another
@@ -81,9 +83,11 @@ final class NotificationActionRunnerTests: XCTestCase {
             return sweepResult
         }
 
-        func completeSlotReminders(slotId: Int, didKeys: Set<String>, source: ProgressSource?) async throws -> Int {
+        func completeSlotReminders(
+            slotId: Int, didKeys: Set<String>, source: ProgressSource?
+        ) async throws -> BulkConsider.SlotSweepResult {
             try record(.completeSlot(slotId, didKeys, source))
-            return slotAffected
+            return BulkConsider.SlotSweepResult(affected: slotAffected, stays: slotStays)
         }
 
         func moveForToday(ids: [Int], promptKeys: [String], slotId: Int) async throws -> APIClient.MoveResult {
@@ -201,6 +205,29 @@ final class NotificationActionRunnerTests: XCTestCase {
         api.slotAffected = 0
         let outcome = try await run(slot, .button(NotificationAction.completeAll), userInfo: [SlotReminderKey.slotId: 7])
         XCTAssertEqual(outcome, .slotCompleted(affected: 0))
+        XCTAssertFalse(outcome.needsReconcile)
+    }
+
+    // MARK: - REM-BULK-SKIPS-HIGH: a Consider all with only High and Urgent waiting
+
+    /// Nothing sent, nothing changed — and no failure: the period banner is
+    /// stale (the period counts None and Low only), so the reconcile runs.
+    func testSlotCompleteAllWithOnlyHighLeftIsNoFailureAndReconciles() async throws {
+        api.slotAffected = 0
+        api.slotStays = BulkConsider.Stays(urgent: 1, high: 1)
+        let outcome = try await run(slot, .button(NotificationAction.completeAll), userInfo: [SlotReminderKey.slotId: 7])
+        XCTAssertEqual(outcome, .slotLeftForYou)
+        XCTAssertFalse(outcome.changedServerState, "nothing changed on the server")
+        XCTAssertTrue(outcome.needsReconcile, "the banner is stale: the reconcile takes it")
+    }
+
+    func testSlotOutcomeDecision() {
+        let none = BulkConsider.Stays()
+        let high = BulkConsider.Stays(urgent: 0, high: 2)
+        XCTAssertEqual(NotificationActionRunner.slotOutcome(.init(affected: 3, stays: none)), .slotCompleted(affected: 3))
+        XCTAssertEqual(NotificationActionRunner.slotOutcome(.init(affected: 3, stays: high)), .slotCompleted(affected: 3))
+        XCTAssertEqual(NotificationActionRunner.slotOutcome(.init(affected: 0, stays: none)), .slotCompleted(affected: 0))
+        XCTAssertEqual(NotificationActionRunner.slotOutcome(.init(affected: 0, stays: high)), .slotLeftForYou)
     }
 
     /// A period push opens the dashboard paged to its period (`/?slot=<id>`,

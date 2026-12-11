@@ -165,10 +165,150 @@ final class NotificationChecklistTests: XCTestCase {
         state.apply(fetched: PeriodChecklist.items(group(reminders: [1, 2, 3], prompts: ["qa", "qb"])))
         state.choose("qb", .did)
         state.checkAllOrNone()
-        XCTAssertEqual(titles(PeriodChecklist.actions(for: state, moveTo: nil)), ["Log (5)", "Consider all", "Cancel"])
+        XCTAssertEqual(titles(PeriodChecklist.actions(for: state, moveTo: nil)), ["Log (5)", "Cancel"], "Consider all would take just the marked rows")
         state.choose("qb", .did)  // the square off again
         state.checkAllOrNone()
-        XCTAssertEqual(titles(PeriodChecklist.actions(for: state, moveTo: nil)), ["Consider (5)", "Consider all", "Cancel"])
+        XCTAssertEqual(titles(PeriodChecklist.actions(for: state, moveTo: nil)), ["Consider (5)", "Cancel"])
+    }
+
+    // MARK: - REM-BULK-SKIPS-HIGH: Consider all and Check all leave High and Urgent reminders
+
+    private func ranked(_ id: Int, _ priority: Int) -> TaskDTO {
+        TaskDTO(id: id, title: "Invented reminder \(id)", priority: priority, isReminder: true)
+    }
+
+    /// Urgent 1, High 2, Medium 3, Low 4 (the server's order: priority first), then prompts.
+    private func rankedGroup(_ priorities: [Int] = [4, 3, 2, 1], prompts: [String] = ["qa"]) -> ReminderGroupDTO {
+        ReminderGroupDTO(
+            slot: nil,
+            reminders: priorities.enumerated().map { ranked($0.offset + 1, $0.element) },
+            prompts: prompts.map { prompt($0) }
+        )
+    }
+
+    private func rankedState(_ priorities: [Int] = [4, 3, 2, 1], prompts: [String] = ["qa"]) -> PeriodChecklist.State {
+        var state = PeriodChecklist.opening()
+        state.apply(fetched: PeriodChecklist.items(rankedGroup(priorities, prompts: prompts)))
+        return state
+    }
+
+    func testBulk_highAndUrgentStayMediumAndBelowGo() {
+        XCTAssertEqual([0, 1, 2, 3, 4].map(BulkConsider.takes(priority:)), [true, true, true, false, false])
+        XCTAssertEqual(BulkConsider.Stays.of([4, 3, 3, 2, 0]), BulkConsider.Stays(urgent: 1, high: 2))
+    }
+
+    func testBulk_theWordsAreTheWebs() {
+        XCTAssertEqual(BulkConsider.staysForYou(.init(urgent: 0, high: 2)), "2 High stay for you")
+        XCTAssertEqual(BulkConsider.staysForYou(.init(urgent: 0, high: 1)), "1 High stays for you")
+        XCTAssertEqual(BulkConsider.staysForYou(.init(urgent: 1, high: 2)), "1 Urgent and 2 High stay for you")
+        XCTAssertNil(BulkConsider.staysForYou(.init()))
+        XCTAssertEqual(BulkConsider.leftForYou(.init(urgent: 0, high: 2)), "2 High left for you")
+        XCTAssertEqual(BulkConsider.considerAllTitle(count: 10, stays: .init()), "Consider all")
+        XCTAssertEqual(
+            BulkConsider.considerAllTitle(count: 10, stays: .init(urgent: 0, high: 2)),
+            "Consider 10 \u{00B7} 2 High stay"
+        )
+    }
+
+    func testBulk_theBannerSweepLeavesHighAndUrgentAndTakesEveryPrompt() {
+        let sweep = BulkConsider.slotSweep(rankedGroup(prompts: ["qa", "qb"]), didKeys: ["qb"])
+        XCTAssertEqual(sweep.ids, [3, 4])
+        XCTAssertEqual(sweep.prompts, [
+            APIClient.PromptCommit(key: "qa", did: false), APIClient.PromptCommit(key: "qb", did: true),
+        ])
+        XCTAssertEqual(sweep.stays, BulkConsider.Stays(urgent: 1, high: 1))
+    }
+
+    func testBulk_aHighTickedByHandGoesWithConsiderAll() {
+        let sweep = BulkConsider.slotSweep(rankedGroup(), ticked: [2])
+        XCTAssertEqual(sweep.ids, [2, 3, 4])
+        XCTAssertEqual(sweep.stays, BulkConsider.Stays(urgent: 1, high: 0))
+    }
+
+    func testBulk_onlyHighAndUrgentWaitingSendsNothing() {
+        let sweep = BulkConsider.slotSweep(rankedGroup([4, 3], prompts: []))
+        XCTAssertTrue(sweep.isEmpty)
+        XCTAssertEqual(sweep.stays, BulkConsider.Stays(urgent: 1, high: 1))
+    }
+
+    func testBulk_periodCheckAllLeavesHighAndUrgentUnmarked() {
+        var state = rankedState()
+        XCTAssertEqual(state.checkAllWord, "Check all")
+        XCTAssertNil(state.checkAllNote)
+        state.checkAllOrNone()
+        XCTAssertNil(state.mark(of: "r:1"), "Urgent stays")
+        XCTAssertNil(state.mark(of: "r:2"), "High stays")
+        XCTAssertEqual(state.mark(of: "r:3"), .check)
+        XCTAssertEqual(state.mark(of: "r:4"), .check)
+        XCTAssertEqual(state.mark(of: "qa"), .check, "a prompt is never left out")
+        XCTAssertEqual(state.headerCount(noun: "waiting"), "3 of 5 checked")
+        XCTAssertEqual(state.checkAllNote, "1 Urgent and 1 High left for you")
+        XCTAssertEqual(state.checkAllWord, "Uncheck all", "everything Check all takes is marked")
+        XCTAssertEqual(state.rows.prefix(2).map(\.checklistKey), ["r:1", "r:2"], "the leftovers stay at the top")
+    }
+
+    func testBulk_aHighTickedByHandKeepsItsMarkAndUncheckAllClearsIt() {
+        var state = rankedState()
+        state.toggle("r:2")
+        state.checkAllOrNone()
+        XCTAssertEqual(state.mark(of: "r:2"), .check)
+        XCTAssertEqual(state.checkAllNote, "1 Urgent left for you")
+        state.checkAllOrNone()
+        XCTAssertEqual(state.markedCount, 0)
+    }
+
+    func testBulk_onlyHighAndUrgentWaiting_noCheckAllAndNoConsiderAll() {
+        var state = rankedState([4, 3], prompts: [])
+        XCTAssertNil(state.checkAllWord)
+        XCTAssertEqual(titles(PeriodChecklist.actions(for: state, moveTo: nil)), ["Cancel"])
+        state.toggle("r:2")
+        XCTAssertEqual(
+            titles(PeriodChecklist.actions(for: state, moveTo: nil)),
+            ["Consider", "Cancel"],
+            "ticked by hand it commits; Consider all would take just it, so it is gone"
+        )
+    }
+
+    func testBulk_theNativeTitleIsTheShortForm() {
+        XCTAssertEqual(BulkConsider.considerAllTitle(count: 12, stays: .init(urgent: 1, high: 2)), "Consider 12 \u{00B7} 1 Urgent, 2 High stay")
+        XCTAssertEqual(BulkConsider.considerAllTitle(count: 4, stays: .init(urgent: 1, high: 0)), "Consider 4 \u{00B7} 1 Urgent stays")
+        XCTAssertEqual(BulkConsider.considerAllTitle(count: 4, stays: .init(urgent: 0, high: 1)), "Consider 4 \u{00B7} 1 High stays")
+    }
+
+    func testBulk_aTickedHighRidesAlongAndTheTitleCountsIt() {
+        var state = rankedState()
+        state.toggle("r:2")
+        XCTAssertEqual(
+            titles(PeriodChecklist.actions(for: state, moveTo: nil)),
+            ["Consider", "Consider 4 \u{00B7} 1 Urgent stays", "Cancel"]
+        )
+    }
+
+    func testBulk_considerAllSaysWhatStays() {
+        let state = rankedState()
+        XCTAssertEqual(
+            titles(PeriodChecklist.actions(for: state, moveTo: nil)),
+            ["Consider 3 \u{00B7} 1 Urgent, 1 High stay", "Cancel"]
+        )
+        XCTAssertEqual(PeriodChecklist.ticked(state), [])
+        let plain = rankedState([2, 1, 0])
+        XCTAssertEqual(titles(PeriodChecklist.actions(for: plain, moveTo: nil)), ["Consider all", "Cancel"])
+        XCTAssertEqual(
+            titles(PeriodChecklist.actions(for: PeriodChecklist.opening(), moveTo: nil)),
+            ["Consider all", "Cancel"],
+            "before the list lands: the plain row"
+        )
+    }
+
+    func testBulk_anIndividuallyTickedHighRowCommits() async throws {
+        let api = StubAPI()
+        api.group = rankedGroup()
+        var state = rankedState()
+        state.toggle("r:2")
+        XCTAssertEqual(PeriodChecklist.ticked(state), [2])
+        let outcome = try await PeriodChecklist.commit(.commit, state: state, slotId: 4, slots: [], now: Date(), day: day, api: api)
+        XCTAssertEqual(api.sent.map(\.ids), [[2]])
+        guard case .sent = outcome else { return XCTFail("\(outcome)") }
     }
 
     // MARK: - Words (Trent, 2026-11-21: imperative)
@@ -200,8 +340,9 @@ final class NotificationChecklistTests: XCTestCase {
         XCTAssertEqual(titles(PeriodChecklist.actions(for: state, moveTo: nil)).first, "Consider (3)")
         state.choose("qb", .did)
         XCTAssertEqual(titles(PeriodChecklist.actions(for: state, moveTo: nil)).first, "Log (4)")
+        // Every row marked: Consider all would take just them, so it is gone.
         XCTAssertEqual(ids(PeriodChecklist.actions(for: state, moveTo: nil)), [
-            NotificationAction.completeChecked, NotificationAction.completeAll, NotificationAction.cancel,
+            NotificationAction.completeChecked, NotificationAction.cancel,
         ])
         var dids = PeriodChecklist.opening()
         dids.apply(fetched: PeriodChecklist.items(group(reminders: [], prompts: ["qa", "qb"])))

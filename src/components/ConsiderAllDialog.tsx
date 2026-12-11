@@ -13,12 +13,24 @@ import {
 } from '@/components/ui/alert-dialog'
 import type { ReminderGroup } from '@/hooks/useReminders'
 import type { RemindersSummary } from '@/lib/reminders-summary'
-import { groupWaiting } from '@/lib/quota-prompts'
+import { considerAllWords, type ConsiderAllScope } from '@/lib/consider-all-words'
+import { bulkSweep, type StayCounts } from '@/lib/bulk-consider'
+
+const NO_PICKS: ReadonlySet<number | string> = new Set()
 
 /** What a "Considered all" tap is about to do, held until the user confirms. */
 export type ConsiderAllRequest =
-  | { kind: 'so-far'; count: number; labels: string[] }
-  | { kind: 'slot'; group: ReminderGroup; label: string }
+  | { kind: 'so-far'; count: number; stays: StayCounts; labels: string[] }
+  | { kind: 'slot'; group: ReminderGroup; label: string; picked: ReadonlySet<number | string> }
+
+/** The request as the words see it: what the sweep takes and leaves, and where. */
+function scopeOf(request: ConsiderAllRequest): ConsiderAllScope {
+  if (request.kind === 'slot') {
+    const sweep = bulkSweep([request.group], request.picked)
+    return { kind: 'slot', count: sweep.count, stays: sweep.stays, labels: [request.label] }
+  }
+  return { kind: 'so-far', count: request.count, stays: request.stays, labels: request.labels }
+}
 
 /**
  * Confirmation for the two sweep buttons on the Reminders surface — the
@@ -29,7 +41,9 @@ export type ConsiderAllRequest =
  * already said exactly which ones.
  *
  * One line, two buttons. The confirm button carries the number so the scope
- * is in the sentence you agree to, not just the title.
+ * is in the sentence you agree to, not just the title. Since 2026-12-10 the
+ * number is what the sweep takes: High and Urgent reminders stay, and the
+ * dialog says so (RULE REM-BULK-SKIPS-HIGH, `considerAllWords`).
  */
 export function ConsiderAllDialog({
   request,
@@ -40,27 +54,26 @@ export function ConsiderAllDialog({
   onConfirm: () => void
   onCancel: () => void
 }) {
-  const count = request?.kind === 'slot' ? groupWaiting(request.group) : (request?.count ?? 0)
-  const title =
-    request?.kind === 'slot'
-      ? `Consider all ${count} in ${request.label}?`
-      : `Consider all ${count} waiting so far?`
-  const description =
-    request?.kind === 'slot'
-      ? `Every thought still waiting in ${request.label} is marked considered.`
-      : `Every thought still waiting in ${listLabels(request?.labels ?? [])} is marked considered.`
+  const words = request ? considerAllWords(scopeOf(request)) : null
 
   return (
     <AlertDialog open={request !== null} onOpenChange={(open) => !open && onCancel()}>
       <AlertDialogContent className="max-w-sm">
         <AlertDialogHeader>
-          <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{description} You can undo afterward.</AlertDialogDescription>
+          <AlertDialogTitle>{words?.title}</AlertDialogTitle>
+          {words?.stays && (
+            <p className="text-sm font-medium" data-consider-all-stays>
+              {words.stays}
+            </p>
+          )}
+          <AlertDialogDescription>
+            {words?.description} You can undo afterward.
+          </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel onClick={onCancel}>Cancel</AlertDialogCancel>
           <AlertDialogAction onClick={onConfirm} data-consider-all-confirm>
-            Consider all {count}
+            {words?.confirm}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -75,23 +88,30 @@ export function ConsiderAllDialog({
 export function useConsiderAll(
   actions: { considerSoFar: () => void; completeGroup: (group: ReminderGroup) => void },
   unslottedLabel: string,
+  /** The selection: a High or Urgent row picked by hand goes along (`bulkSweep`). */
+  picked: ReadonlySet<number | string> = NO_PICKS,
 ) {
   const [request, setRequest] = useState<ConsiderAllRequest | null>(null)
   const askSoFar = useCallback(
-    (summary: RemindersSummary<ReminderGroup>) =>
+    (summary: RemindersSummary<ReminderGroup>) => {
+      // What the sweep takes, not every waiting row: High and Urgent stay
+      // (picked by hand, they go). Named: only the periods it takes from.
+      const sweep = bulkSweep(summary.started, picked)
       setRequest({
         kind: 'so-far',
-        count: summary.waitingSoFar,
+        count: sweep.count,
+        stays: sweep.stays,
         labels: summary.started
-          .filter((g) => groupWaiting(g) > 0)
+          .filter((g) => bulkSweep([g], picked).count > 0)
           .map((g) => g.slot?.label ?? unslottedLabel),
-      }),
-    [unslottedLabel],
+      })
+    },
+    [unslottedLabel, picked],
   )
   const askSlot = useCallback(
     (group: ReminderGroup) =>
-      setRequest({ kind: 'slot', group, label: group.slot?.label ?? unslottedLabel }),
-    [unslottedLabel],
+      setRequest({ kind: 'slot', group, label: group.slot?.label ?? unslottedLabel, picked }),
+    [unslottedLabel, picked],
   )
   const cancel = useCallback(() => setRequest(null), [])
   const confirm = useCallback(() => {
@@ -101,11 +121,4 @@ export function useConsiderAll(
     else actions.considerSoFar()
   }, [request, actions])
   return { request, askSoFar, askSlot, confirm, cancel }
-}
-
-/** "Before work", "Before work and Midday", "Before work, Midday, and Afternoon". */
-function listLabels(labels: string[]): string {
-  if (labels.length <= 1) return labels[0] ?? 'the slots that have started'
-  if (labels.length === 2) return `${labels[0]} and ${labels[1]}`
-  return `${labels.slice(0, -1).join(', ')}, and ${labels[labels.length - 1]}`
 }

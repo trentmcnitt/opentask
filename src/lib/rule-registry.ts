@@ -1111,6 +1111,14 @@ export const RULE_REGISTRY = {
     symbol: 'export function checkAllNext',
     pins: ['tests/behavioral/sel-check-all.test.ts#SEL-CHECK-ALL'],
   },
+  'REM-BULK-SKIPS-HIGH': {
+    home: 'src/lib/bulk-consider.ts',
+    symbol: 'export function bulkTakesReminder',
+    pins: [
+      'tests/behavioral/rm-bulk-skips-high.test.ts#REM-BULK-SKIPS-HIGH',
+      'ios/Tests/Logic/NotificationChecklistTests.swift#REM-BULK-SKIPS-HIGH',
+    ],
+  },
   'RM-MOVE-COMMIT': {
     home: 'src/core/tasks/reminder-move.ts',
     symbol: 'dismissNotificationsForTasks(userId, ids)',
