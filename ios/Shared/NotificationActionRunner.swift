@@ -120,6 +120,10 @@ enum NotificationActionRunner {
         /// (`label`): nothing sent — a move never goes past it (Trent,
         /// 2026-12-10). Each device says so (`alreadyInLastMessage`).
         case noPeriodLeft(label: String)
+        /// "→ Next period" once only the last period is left, on an item no
+        /// longer waiting today (considered elsewhere, another day's key):
+        /// nothing sent, quietly — like Consider's `considered: false`.
+        case nothingToMove
         /// Body tap on a named quota-prompt push: the phone and Mac load
         /// `DeepLinkRouter.notificationPromptPath` (`/?prompt=<key>`), the
         /// dashboard, whose Reminders card lifts that prompt to the top of its
@@ -301,7 +305,9 @@ enum NotificationActionRunner {
     /// last period"): the push carries no period, so where the item waits is
     /// read from `GET /api/reminders` first, and one already in the last
     /// period sends nothing (`.noPeriodLeft`). One not found waiting (handled
-    /// elsewhere) is sent anyway, and the server answers for it.
+    /// elsewhere, another day's key) sends nothing either, quietly
+    /// (`.nothingToMove`): the server would only refuse it. A failed read
+    /// throws, as any failed call does.
     /// (restates RULE RM-MOVE-NEXT, home: src/lib/reminder-move.ts)
     private static func moveToNextPeriod(
         ids: [Int], promptKeys: [String], api: NotificationActionAPI, now: Date, slots: [TimeSlotDTO], day: OpenTaskDay
@@ -314,7 +320,8 @@ enum NotificationActionRunner {
         let keys = ids.map(NagChecklist.reminderKey) + promptKeys
         let waiting = NagChecklist.items(try await api.fetchReminderGroups(), now: now, day: day)
         let own = waiting.filter { keys.contains($0.checklistKey) }.map(\.slot)
-        if !own.isEmpty, own.allSatisfy({ $0.id == last.id }) { return .noPeriodLeft(label: last.label) }
+        if own.isEmpty { return .nothingToMove }
+        if own.allSatisfy({ $0.id == last.id }) { return .noPeriodLeft(label: last.label) }
         _ = try await api.moveForToday(ids: ids, promptKeys: promptKeys, slotId: last.id)
         return .movedForToday(label: last.label)
     }
@@ -416,7 +423,8 @@ extension NotificationActionRunner.Outcome {
             return affected > 0
         case .reminderConsidered(_, let considered):
             return considered
-        case .slotLeftForYou, .promptDidStale, .ignored, .missingTaskId, .noPeriodLeft, .openPrompt, .openSlot, .openDashboard,
+        case .slotLeftForYou, .promptDidStale, .ignored, .missingTaskId, .noPeriodLeft, .nothingToMove, .openPrompt,
+             .openSlot, .openDashboard,
              .openTask, .openDeadlines:
             return false
         }

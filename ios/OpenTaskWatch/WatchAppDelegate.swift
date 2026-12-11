@@ -290,8 +290,13 @@ class WatchAppDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCente
                     playHaptic(.click)
                     WidgetCenter.shared.reloadAllTimelines()
                 case .noPeriodLeft(let label):
-                    playHaptic(.failure)
-                    postLocalErrorNotification(NotificationActionRunner.alreadyInLastMessage(label))
+                    // Already in the last period: information, not a failure
+                    // (2026-12-10) — the tap's click and a silent notice.
+                    playHaptic(.click)
+                    postLocalErrorNotification(NotificationActionRunner.alreadyInLastMessage(label), sound: false)
+                case .nothingToMove:
+                    // No longer waiting (handled elsewhere): nothing to do, quietly.
+                    playHaptic(.click)
                 case .ignored, .missingTaskId, .openDashboard, .openSlot, .openTask, .openDeadlines, .openPrompt:
                     break
                 }
@@ -326,11 +331,13 @@ class WatchAppDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCente
 
     /// Post a local notification so the user knows an action failed.
     /// Replaces the iPhone app's silent print() failures with visible feedback.
-    private func postLocalErrorNotification(_ message: String) {
+    /// `sound: false` for a notice that is information, not a failure
+    /// ("Already in Bedtime, the last period").
+    private func postLocalErrorNotification(_ message: String, sound: Bool = true) {
         let content = UNMutableNotificationContent()
         content.title = "OpenTask"
         content.body = message
-        content.sound = .default
+        if sound { content.sound = .default }
 
         let request = UNNotificationRequest(
             identifier: "opentask-watch-error-\(Date().timeIntervalSince1970)",

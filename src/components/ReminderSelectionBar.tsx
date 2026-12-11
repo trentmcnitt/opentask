@@ -6,7 +6,12 @@ import { BarAction, SELECTION_BAR_HINT_ID, SelectionBarShell } from '@/component
 import { CopyMoreVerb } from '@/components/SelectionBarVerbs'
 import { NextPeriodMenu, useNextPeriodMove } from '@/components/reminders/NextPeriodMove'
 import { useDayStart } from '@/components/PreferencesProvider'
-import { movePeriodsForAll, movePeriodsToday, nextPeriodMove } from '@/lib/reminder-move'
+import {
+  lastPeriodReached,
+  movePeriodsForAll,
+  movePeriodsToday,
+  nextPeriodMove,
+} from '@/lib/reminder-move'
 import type { TimeSlot } from '@/lib/time-slot-assign'
 
 /**
@@ -40,8 +45,8 @@ import type { TimeSlot } from '@/lib/time-slot-assign'
  *   Trent allowed earlier periods, then "Today" to 2026-12-04) covers both:
  *   reminders and prompts move together. A tap goes to the next period, a
  *   hold opens the menu of every period all of them can go to (RULE
- *   RM-MOVE-NEXT). Once no period opens later today the tap goes to the
- *   day's last period and the verb names it ("Next period · Bedtime"); with
+ *   RM-MOVE-NEXT). Once the day's last period has opened and none opens
+ *   later, the tap goes to the last period and the verb names it ("Next period · Bedtime"); with
  *   all of them already there it is dimmed and does nothing on a tap, the
  *   hint line says why, and the hold still opens the menu (Trent,
  *   2026-12-10: "Only up to the last period").
@@ -75,10 +80,10 @@ interface ReminderSelectionBarProps {
 export const MIXED_DETAILS_HINT = 'Details: pick only reminders or only quotas'
 
 /**
- * Why Today is off when some of the selection could move, but no one period
- * fits all of it (one in Anytime, or the selection already spans every
- * period). Not shown when none of it could move: there the disabled verb
- * says enough.
+ * Why Next period is off when some of the selection could move, but no one
+ * period fits all of it and a tap has nowhere to go: one in Anytime, or —
+ * before the day's last period opens — a selection spanning every period.
+ * Not shown when none of it could move: there the disabled verb says enough.
  */
 export const LATER_NONE_HINT = 'Next period: no one period fits all of them'
 
@@ -114,8 +119,8 @@ export function ReminderSelectionBar({
     const now = new Date()
     const common = movePeriodsForAll(currents, timeSlots, now, timezone, dayStart)
     const next = nextPeriodMove(currents, timeSlots, now, timezone, dayStart)
-    // Every one already in the day's last period: nowhere further to go.
-    const last = currents[0]
+    // Every one already in the opened last period: nowhere further to go.
+    const reached = lastPeriodReached(currents, timeSlots, now, timezone, dayStart)
     return {
       later: common,
       canTap: next !== null,
@@ -124,7 +129,7 @@ export function ReminderSelectionBar({
         common.length === 0 &&
         currents.length > 1 &&
         currents.some((c) => movePeriodsToday(c, timeSlots, now, timezone, dayStart).length > 0),
-      atLast: !next && common.length > 0 && last ? last.label : null,
+      atLast: reached ? reached.label : null,
     }
   }, [currents, timeSlots, timezone, dayStart])
   const hints = [
@@ -178,8 +183,8 @@ export function ReminderSelectionBar({
  * the menu of the periods it can go to for today (`movePeriodsForAll`: every
  * period none of them is in, in day order), titled "Today" — the app's hold
  * menu (`OptionMenu`: a sheet on a phone, a dropdown at the verb on a wider
- * screen). With no later period left today the tap goes to the day's last
- * period, named on the verb ("Next period · Bedtime"); with all of them
+ * screen). Once the day's last period has opened and none opens later the
+ * tap goes to the last period, named on the verb ("Next period · Bedtime"); with all of them
  * already there the verb is dimmed (`dimmed`), its tap does nothing, and the
  * hold still opens the menu (Trent, 2026-12-10).
  */
@@ -213,6 +218,7 @@ function NextPeriodVerb({
       <BarAction
         icon={<ClockArrowDown />}
         label={move.word}
+        wrap={move.next?.last ?? false}
         press={move.press}
         disabled={disabled}
         dimmed={dimmed}

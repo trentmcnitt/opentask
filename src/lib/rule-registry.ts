@@ -1089,7 +1089,7 @@ export const RULE_REGISTRY = {
   },
   'RM-MOVE-NEXT': {
     home: 'src/lib/reminder-move.ts',
-    symbol: 'export function nextPeriodForAll',
+    symbol: 'export function nextPeriodMove',
     pins: [
       'tests/behavioral/rm-move-later.test.ts#RM-ML-06',
       'tests/behavioral/rm-move-later.test.ts#RM-ML-08',

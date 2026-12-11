@@ -6,7 +6,13 @@ import { OptionMenu } from '@/components/OptionMenu'
 import type { BarPress } from '@/components/SelectionBarShell'
 import { useDayStart } from '@/components/PreferencesProvider'
 import { useSimpleLongPress } from '@/hooks/useLongPress'
-import { movePeriodsForAll, nextPeriodMove, nextPeriodWord, periodSweep } from '@/lib/reminder-move'
+import {
+  lastPeriodReached,
+  movePeriodsForAll,
+  nextPeriodMove,
+  nextPeriodWord,
+  periodSweep,
+} from '@/lib/reminder-move'
 import { formatClockTime } from '@/lib/time-utils'
 import { cn } from '@/lib/utils'
 import type { TimeSlot } from '@/lib/time-slot-assign'
@@ -18,9 +24,10 @@ import type { TimeSlot } from '@/lib/time-slot-assign'
  * go to (titled "Today", as the move's menu always was). The press timing is
  * the row buttons' (`useSimpleLongPress`, 400 ms, a move past 10 px abandons).
  *
- * Once no period opens later today, it goes to the day's last period and says
- * so ("Next period · Bedtime", `nextPeriodWord`; Trent, 2026-12-10: "Only up
- * to the last period"). With every item already there, the tap does nothing.
+ * Once the day's last period has opened and none opens later, it goes to the
+ * last period and says so ("Next period · Bedtime", `nextPeriodWord`; Trent,
+ * 2026-12-10: "Only up to the last period"). With every item already there,
+ * the tap does nothing.
  *
  * Used by the reminders select bar's verb (`ReminderSelectionBar`), on
  * /reminders and the dashboard's Reminders card, and by the period sweep
@@ -31,8 +38,9 @@ import type { TimeSlot } from '@/lib/time-slot-assign'
 /**
  * The tap and hold of a Next period button, and its menu's state. `currents`:
  * where each item is now. The tap works the next period out when it lands
- * (the day's last period once none opens later); with none — every item
- * already in the last period — it does nothing. The hold opens the menu
+ * (the day's last period once it has opened and none opens later). With none
+ * it opens the menu, as before 2026-12-10 — except with every item already in
+ * the opened last period, where it does nothing. The hold opens the menu
  * whenever it has a period to offer.
  */
 export function useNextPeriodMove({
@@ -54,8 +62,10 @@ export function useNextPeriodMove({
     if (movePeriodsForAll(currents, timeSlots, at, timezone, dayStart).length > 0) setOpenedAt(at)
   }
   const tap = () => {
-    const next = nextPeriodMove(currents, timeSlots, new Date(), timezone, dayStart)
+    const now = new Date()
+    const next = nextPeriodMove(currents, timeSlots, now, timezone, dayStart)
     if (next) onMove(next.to)
+    else if (!lastPeriodReached(currents, timeSlots, now, timezone, dayStart)) openMenu()
   }
   const long = useSimpleLongPress({ onLongPress: openMenu, onShortPress: tap })
   const press: BarPress = { ...long, onContextMenu: openMenu }
@@ -65,7 +75,7 @@ export function useNextPeriodMove({
   const next = nextPeriodMove(currents, timeSlots, new Date(), timezone, dayStart)
   return {
     press,
-    /** Where a tap goes now; null with every item already in the day's last period. */
+    /** Where a tap goes now; null with none (the tap opens the menu, or does nothing in the last period). */
     next,
     /** The button's word: "Next period", or "Next period · Bedtime" into the day's last period. */
     word: nextPeriodWord(next),

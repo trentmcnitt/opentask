@@ -86,9 +86,9 @@ enum NagChecklist {
     }
 
     /// The first period that opens after now and after each of `own`, within
-    /// the OpenTask day; with none, the day's LAST period (the latest to open
-    /// within the OpenTask day), unless every one of `own` is in it already —
-    /// never past it, never tomorrow (Trent, 2026-12-10: "You can't move
+    /// the OpenTask day; with none, once the day's LAST period (the latest to
+    /// open within the OpenTask day) has opened, that last period, unless
+    /// every one of `own` is in it already — never past it, never tomorrow (Trent, 2026-12-10: "You can't move
     /// things past the last period. Only up to the last period."). The one
     /// rule behind this list's move row, the period checklist's
     /// (`PeriodChecklist.moveTarget`, 2026-12-05) and the banner button's
@@ -105,6 +105,7 @@ enum NagChecklist {
             return next.0
         }
         guard let last = lastPeriod(slots: slots, day: day),
+              let lastInto = last.startMinutes.map(day.minutesIntoDay), nowInto >= lastInto,
               !own.isEmpty, !own.allSatisfy({ $0.id == last.id })
         else { return nil }
         return last

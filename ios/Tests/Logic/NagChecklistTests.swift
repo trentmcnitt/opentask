@@ -141,15 +141,19 @@ final class NagChecklistTests: XCTestCase {
         XCTAssertTrue(own)
     }
 
-    /// Earlier in the day, a row moved into Bedtime: the others join it, no further.
-    func testARowAlreadyInTheLastPeriodEarlierInTheDay() {
+    /// Before Bedtime (the last period) opens there is no last-period
+    /// fallback: a Morning row with one already in Bedtime has no move row,
+    /// rather than skipping Midday into Bedtime. Once Bedtime has opened the
+    /// Morning row goes there.
+    func testTheLastPeriodFallbackWaitsForTheLastPeriodToOpen() {
         let bedtimeRow = NagChecklist.Item(item: .reminder(reminder(30)), slot: bedtime)
         let morningRow = NagChecklist.Item(item: .reminder(reminder(10)), slot: morning)
+        XCTAssertNil(NagChecklist.moveTarget(marked: [morningRow, bedtimeRow], slots: slots, now: today(10), day: day))
+        XCTAssertNil(NagChecklist.moveTarget(marked: [bedtimeRow], slots: slots, now: today(10), day: day))
         XCTAssertEqual(
-            NagChecklist.moveTarget(marked: [morningRow, bedtimeRow], slots: slots, now: today(10), day: day)?.label,
+            NagChecklist.moveTarget(marked: [morningRow, bedtimeRow], slots: slots, now: today(21), day: day)?.label,
             "Bedtime"
         )
-        XCTAssertNil(NagChecklist.moveTarget(marked: [bedtimeRow], slots: slots, now: today(10), day: day))
     }
 
     func testNothingCheckedLeavesOnlyCancel() {

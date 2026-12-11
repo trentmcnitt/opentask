@@ -802,6 +802,35 @@ final class NotificationActionRunnerTests: XCTestCase {
         XCTAssertEqual(NotificationActionRunner.alreadyInLastMessage("Bedtime"), "Already in Bedtime, the last period")
     }
 
+    /// Not waiting any more (considered elsewhere, another day's key): nothing
+    /// sent and no failure — the server would only refuse it.
+    func testAfterTheLastPeriodOpensAnItemNoLongerWaitingSendsNothingQuietly() async throws {
+        api.groups = [waiting(7, in: dayPeriods[1])]
+        let outcome = try await run(
+            NotificationCategory.reminderNag, .button(NotificationAction.moveNextPeriod),
+            userInfo: ["taskId": 42, ReminderNagKey.day: "2026-01-15"], now: today(21, 30), slots: dayPeriods
+        )
+        XCTAssertEqual(api.calls, [.fetchGroups])
+        XCTAssertEqual(outcome, .nothingToMove)
+        XCTAssertFalse(outcome.changedServerState)
+    }
+
+    /// The read fails: the error propagates (the device's failure handling)
+    /// and nothing is moved.
+    func testAfterTheLastPeriodOpensAFailedReadThrowsAndMovesNothing() async {
+        api.shouldThrow = true
+        do {
+            _ = try await run(
+                NotificationCategory.quotaNag, .button(NotificationAction.moveNextPeriod),
+                userInfo: ["taskId": 7, QuotaNagKey.promptKey: "q:7:0:2026-01-15"], now: today(21, 30), slots: dayPeriods
+            )
+            XCTFail("expected the read's error to propagate")
+        } catch {
+            XCTAssertTrue(error is StubError)
+        }
+        XCTAssertEqual(api.calls, [.fetchGroups])
+    }
+
     /// Past midnight, before the 3:00 day start, is still the same day:
     /// Bedtime is still the last period, and nothing goes to tomorrow.
     func testPastMidnightIsStillTheSameDay() async throws {
@@ -843,7 +872,7 @@ final class NotificationActionRunnerTests: XCTestCase {
         let unchanged: [NotificationActionRunner.Outcome] = [
             .ignored, .missingTaskId, .slotCompleted(affected: 0),
             .reminderConsidered(taskId: 1, considered: false), .promptDidStale(promptKey: "q:1:0:2026-12-07"),
-            .noPeriodLeft(label: "Bedtime"), .openPrompt(promptKey: "q:1:0:2026-12-08"), .openSlot(slotId: 3), .openDashboard,
+            .noPeriodLeft(label: "Bedtime"), .nothingToMove, .openPrompt(promptKey: "q:1:0:2026-12-08"), .openSlot(slotId: 3), .openDashboard,
             .openTask(taskId: 1), .openDeadlines,
         ]
         for outcome in unchanged {

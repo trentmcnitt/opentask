@@ -79,48 +79,45 @@ export function movePeriodsForAll(
 
 /**
  * Where a Next period press goes (RULE RM-MOVE-NEXT): `to`, and `last` when it
- * goes there only because no period opens later — the day's last period, which
- * the button then names ("Next period · Bedtime", `nextPeriodWord`).
+ * goes there only because the day's last period has OPENED and no period opens
+ * later — the button then names it ("Next period · Bedtime",
+ * `nextPeriodWord`). Before the last period opens `last` is always false.
  */
 export interface NextPeriodMove {
   to: TimeSlot
   last: boolean
 }
 
+/** Today's periods with a start, in opening order (instants, so a 01:00 after a 03:00 day start is last). */
+function dayPeriods(slots: readonly TimeSlot[], date: string, timezone: string, dayStart: string) {
+  return slots
+    .map((slot) => ({ slot, at: opensAt(slot, date, timezone, dayStart) }))
+    .filter((x): x is { slot: TimeSlot; at: Date } => x.at !== null)
+    .sort((a, b) => a.at.getTime() - b.at.getTime())
+}
+
 /**
  * RULE RM-MOVE-NEXT: "Next period" is the first period of today that opens
- *   after now AND after each item's own; with none, the day's LAST period,
- *   named ("Next period · Bedtime"), never past it. A tap moves the selection
- *   there in one request and one Undo (RM-MOVE-COMMIT), items already in it
- *   staying put; all already there, the tap does nothing (the bar's verb
- *   dimmed, `lastPeriodHint`). A hold or right-click opens the "Today" menu.
- * Why: a tap opened the menu every time; after the last period opened it
- *   still did, instead of moving anything (Trent hit it 2026-12-10).
+ *   after now AND after each item's own. Once the day's LAST period has
+ *   opened and none opens later, it is that last period, named ("Next period
+ *   · Bedtime"), never past it; items already in it stay put, and with all of
+ *   them there the tap does nothing (`lastPeriodReached`). Before then, with
+ *   none, the tap opens the "Today" menu, as a hold or right-click always does.
+ * Why: after the last period opened a tap opened the menu instead of moving
+ *   anything (Trent hit it 2026-12-10).
  * Ruling: Trent 2026-12-04: "If I just tap that clock with the arrow, it
  *   should go to the next period. If I press and hold it, that would let me
  *   choose which period it belongs in." Trent 2026-12-10: "You can't move
  *   things past the last period. Only up to the last period."
  *
- * Where: the reminders select bar (/reminders and the dashboard's Reminders
- * card); the native push checklist's "→" row is the same rule
- * (`NagChecklist.firstPeriod`). Items already in the last period are left out
- * of the request by `useMoveForToday` (the server refuses the whole move for
- * one already in its target). One in Anytime: none.
- */
-export function nextPeriodForAll(
-  currents: readonly (TimeSlot | null)[],
-  slots: readonly TimeSlot[],
-  now: Date,
-  timezone: string,
-  dayStart: string,
-): TimeSlot | null {
-  return nextPeriodMove(currents, slots, now, timezone, dayStart)?.to ?? null
-}
-
-/**
- * `nextPeriodForAll`, saying whether it is the day's last period because none
- * opens later (`last`). Null with nothing selected, one in Anytime (or a
- * period with no start), or every one already in the day's last period.
+ * Returns where a tap goes, `last` saying it is the last period because none
+ * opens later. Null with nothing selected, one in Anytime (or a period with no
+ * start), none later before the last period opens, or every one already in
+ * the opened last period. Where: the reminders select bar (/reminders and the
+ * dashboard's Reminders card) and RULE RM-MOVE-SWEEP; the native "→" rows are
+ * the same rule (`NagChecklist.firstPeriod`). Items already in the last period
+ * are left out of the request by `useMoveForToday` (the server refuses the
+ * whole move for one already in its target).
  */
 export function nextPeriodMove(
   currents: readonly (TimeSlot | null)[],
@@ -138,16 +135,33 @@ export function nextPeriodMove(
     if (!own) return null
     floor = Math.max(floor, own.getTime())
   }
-  const day = slots
-    .map((slot) => ({ slot, at: opensAt(slot, date, timezone, dayStart) }))
-    .filter((x): x is { slot: TimeSlot; at: Date } => x.at !== null)
-    .sort((a, b) => a.at.getTime() - b.at.getTime())
+  const day = dayPeriods(slots, date, timezone, dayStart)
   const next = day.find((x) => x.at.getTime() > floor)
   if (next) return { to: next.slot, last: false }
-  // Only up to the last period (Trent, 2026-12-10).
-  const last = day.at(-1)?.slot
-  if (!last || currents.every((current) => current?.id === last.id)) return null
-  return { to: last, last: true }
+  // Only up to the last period, once it has opened (Trent, 2026-12-10).
+  const last = day.at(-1)
+  if (!last || now.getTime() < last.at.getTime()) return null
+  if (currents.every((current) => current?.id === last.slot.id)) return null
+  return { to: last.slot, last: true }
+}
+
+/**
+ * The day's last period when it has opened and every one of `currents` is
+ * already in it: nowhere further to go (RULE RM-MOVE-NEXT), so the select
+ * bar's tap does nothing and its hint says why. Null otherwise.
+ */
+export function lastPeriodReached(
+  currents: readonly (TimeSlot | null)[],
+  slots: readonly TimeSlot[],
+  now: Date,
+  timezone: string,
+  dayStart: string,
+): TimeSlot | null {
+  if (currents.length === 0) return null
+  const date = openTaskDayOf(now, timezone, dayStart)
+  const last = dayPeriods(slots, date, timezone, dayStart).at(-1)
+  if (!last || now.getTime() < last.at.getTime()) return null
+  return currents.every((current) => current?.id === last.slot.id) ? last.slot : null
 }
 
 /** The verb's word: "Next period", or "Next period · Bedtime" when it goes to the day's last period because none opens later. */

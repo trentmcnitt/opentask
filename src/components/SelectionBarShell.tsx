@@ -521,6 +521,7 @@ export function BarAction({
   tone,
   disabled = false,
   dimmed = false,
+  wrap = false,
   ariaLabel,
   describedBy,
   press,
@@ -537,6 +538,13 @@ export function BarAction({
    * item already in the day's last period, 2026-12-10). Its handlers decide.
    */
   dimmed?: boolean
+  /**
+   * A label that may run long (the Next period verb naming the day's last
+   * period, "Next period · After Dinner Wind-down", 2026-12-10): it wraps,
+   * centred, at a width a phone's bar can spare, instead of squeezing the
+   * other verbs. A short one still reads on one line.
+   */
+  wrap?: boolean
   /** A fuller name than the word ("Move 3 to Trash"). */
   ariaLabel?: string
   describedBy?: string
@@ -579,7 +587,11 @@ export function BarAction({
       )}
     >
       {icon}
-      <span>{label}</span>
+      <span
+        className={wrap ? 'max-w-[9rem] text-center leading-tight whitespace-normal' : undefined}
+      >
+        {label}
+      </span>
     </button>
   )
 }
