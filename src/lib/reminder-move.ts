@@ -78,53 +78,111 @@ export function movePeriodsForAll(
 }
 
 /**
+ * Where a Next period press goes (RULE RM-MOVE-NEXT): `to`, and `last` when it
+ * goes there only because the day's last period has OPENED and no period opens
+ * later — the button then names it ("Next period · Bedtime",
+ * `nextPeriodWord`). Before the last period opens `last` is always false.
+ */
+export interface NextPeriodMove {
+  to: TimeSlot
+  last: boolean
+}
+
+/** Today's periods with a start, in opening order (instants, so a 01:00 after a 03:00 day start is last). */
+function dayPeriods(slots: readonly TimeSlot[], date: string, timezone: string, dayStart: string) {
+  return slots
+    .map((slot) => ({ slot, at: opensAt(slot, date, timezone, dayStart) }))
+    .filter((x): x is { slot: TimeSlot; at: Date } => x.at !== null)
+    .sort((a, b) => a.at.getTime() - b.at.getTime())
+}
+
+/**
  * RULE RM-MOVE-NEXT: "Next period" is the first period of today that opens
- *   after now AND after the period each item is in now (the native push
- *   checklist's "→" row, `NagChecklist.moveTarget`). On the reminders select
- *   bar (/reminders and the dashboard's Reminders card) a TAP on Next period
- *   moves the selection there, in one request and one Undo (RULE
- *   RM-MOVE-COMMIT); a HOLD, or a right-click on a desktop, opens the menu of
- *   every period it can go to, titled "Today". With no such period left today
- *   the tap opens the menu.
- * Why: the verb opened the menu on every tap, and the next period is the
- *   usual pick.
+ *   after now AND after each item's own. Once the day's LAST period has
+ *   opened and none opens later, it is that last period, named ("Next period
+ *   · Bedtime"), never past it; items already in it stay put, and with all of
+ *   them there the tap does nothing (`lastPeriodReached`). Before then, with
+ *   none, the tap opens the "Today" menu, as a hold or right-click always does.
+ * Why: after the last period opened a tap opened the menu instead of moving
+ *   anything (Trent hit it 2026-12-10).
  * Ruling: Trent 2026-12-04: "If I just tap that clock with the arrow, it
  *   should go to the next period. If I press and hold it, that would let me
- *   choose which period it belongs in."
+ *   choose which period it belongs in." Trent 2026-12-10: "You can't move
+ *   things past the last period. Only up to the last period."
+ *
+ * Returns where a tap goes, `last` saying it is the last period because none
+ * opens later. Null with nothing selected, one in Anytime (or a period with no
+ * start), none later before the last period opens, or every one already in
+ * the opened last period. Where: the reminders select bar (/reminders and the
+ * dashboard's Reminders card) and RULE RM-MOVE-SWEEP; the native "→" rows are
+ * the same rule (`NagChecklist.firstPeriod`). Items already in the last period
+ * are left out of the request by `useMoveForToday` (the server refuses the
+ * whole move for one already in its target).
  */
-export function nextPeriodForAll(
+export function nextPeriodMove(
+  currents: readonly (TimeSlot | null)[],
+  slots: readonly TimeSlot[],
+  now: Date,
+  timezone: string,
+  dayStart: string,
+): NextPeriodMove | null {
+  if (currents.length === 0) return null
+  const date = openTaskDayOf(now, timezone, dayStart)
+  let floor = now.getTime()
+  for (const current of currents) {
+    const own = current ? opensAt(current, date, timezone, dayStart) : null
+    // Anytime (or a period with no start) has no period to move from.
+    if (!own) return null
+    floor = Math.max(floor, own.getTime())
+  }
+  const day = dayPeriods(slots, date, timezone, dayStart)
+  const next = day.find((x) => x.at.getTime() > floor)
+  if (next) return { to: next.slot, last: false }
+  // Only up to the last period, once it has opened (Trent, 2026-12-10).
+  const last = day.at(-1)
+  if (!last || now.getTime() < last.at.getTime()) return null
+  if (currents.every((current) => current?.id === last.slot.id)) return null
+  return { to: last.slot, last: true }
+}
+
+/**
+ * The day's last period when it has opened and every one of `currents` is
+ * already in it: nowhere further to go (RULE RM-MOVE-NEXT), so the select
+ * bar's tap does nothing and its hint says why. Null otherwise.
+ */
+export function lastPeriodReached(
   currents: readonly (TimeSlot | null)[],
   slots: readonly TimeSlot[],
   now: Date,
   timezone: string,
   dayStart: string,
 ): TimeSlot | null {
+  if (currents.length === 0) return null
   const date = openTaskDayOf(now, timezone, dayStart)
-  let floor = now.getTime()
-  for (const current of currents) {
-    const own = current ? opensAt(current, date, timezone, dayStart) : null
-    if (own) floor = Math.max(floor, own.getTime())
-  }
-  for (const slot of movePeriodsForAll(currents, slots, now, timezone, dayStart)) {
-    const at = opensAt(slot, date, timezone, dayStart)
-    if (at && at.getTime() > floor) return slot
-  }
-  return null
+  const last = dayPeriods(slots, date, timezone, dayStart).at(-1)
+  if (!last || now.getTime() < last.at.getTime()) return null
+  return currents.every((current) => current?.id === last.slot.id) ? last.slot : null
+}
+
+/** The verb's word: "Next period", or "Next period · Bedtime" when it goes to the day's last period because none opens later. */
+export function nextPeriodWord(move: NextPeriodMove | null): string {
+  return move?.last ? `Next period \u00b7 ${move.to.label}` : 'Next period'
 }
 
 /**
- * RULE RM-MOVE-SWEEP: A period's "Next period" sweep — on the dashboard's
- *   Reminders card's actions line, left of Consider all, and on each
- *   /reminders period header — moves every reminder and quota prompt waiting
- *   in that period to the next period (RULE RM-MOVE-NEXT's target), in one
- *   request and one Undo (RULE RM-MOVE-COMMIT); a hold (a right-click on a
- *   desktop) opens the period menu for them all. With no later period left
- *   today the sweep is not shown.
- * Why: after a period ended with leftovers, moving them meant Select, each
- *   row, then a period; the card stays on the current period, so the
- *   leftovers only came back once the current page was done.
+ * RULE RM-MOVE-SWEEP: A period's "Next period" sweep (the dashboard Reminders
+ *   card's actions line, left of Consider all; each /reminders period header)
+ *   moves every reminder and quota prompt waiting in that period to RULE
+ *   RM-MOVE-NEXT's target, in one request and one Undo; a hold (right-click)
+ *   opens the period menu for them all. Once the day's last period has opened
+ *   an earlier period's sweep goes into it, named ("→ Bedtime" on a phone's
+ *   line, "Next period · Bedtime" where it fits); the last period's own sweep
+ *   is not shown. Never past the last period.
+ * Why: moving leftovers meant Select, each row, then a period; after the last
+ *   period opened the card hid the sweep, leftovers and all (2026-12-10).
  * Ruling: Trent 2026-12-04 ("Any thoughts about moving all the items, maybe a
- *   button or something?"), the mockup approved the same day.
+ *   button or something?"), mockup approved that day. Trent 2026-12-10: "You
+ *   can't move things past the last period. Only up to the last period."
  */
 export function periodSweep<T, P extends { considered: boolean; done: boolean }>(
   group: { slot: TimeSlot | null; reminders: readonly T[]; prompts?: readonly P[] },
@@ -132,11 +190,11 @@ export function periodSweep<T, P extends { considered: boolean; done: boolean }>
   now: Date,
   timezone: string,
   dayStart: string,
-): { to: TimeSlot; reminders: T[]; prompts: P[] } | null {
+): { to: TimeSlot; last: boolean; reminders: T[]; prompts: P[] } | null {
   const prompts = (group.prompts ?? []).filter(promptWaiting)
   if (group.reminders.length + prompts.length === 0) return null
-  const to = nextPeriodForAll([group.slot], slots, now, timezone, dayStart)
-  return to ? { to, reminders: [...group.reminders], prompts } : null
+  const move = nextPeriodMove([group.slot], slots, now, timezone, dayStart)
+  return move ? { ...move, reminders: [...group.reminders], prompts } : null
 }
 
 /** The part of a reminder group a move touches (`ReminderGroup`'s). */

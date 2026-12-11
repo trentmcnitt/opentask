@@ -1118,17 +1118,27 @@ function useMoveForToday({
 }) {
   const { writeGroups, groupsRef, refresh, callbacksRef } = deps
   return useCallback(
-    async (tasks: Task[], prompts: QuotaPrompt[], to: TimeSlot) => {
-      const ids = tasks.map((t) => t.id)
-      const keys = prompts.map((p) => p.prompt_key)
+    async (allTasks: Task[], allPrompts: QuotaPrompt[], to: TimeSlot) => {
       // Where each one is now: Undo's (and a failure's) way back.
       const from = new Map<number | string, number>()
       for (const g of groupsRef.current) {
         if (!g.slot) continue
-        for (const r of g.reminders) if (ids.includes(r.id)) from.set(r.id, g.slot.id)
+        for (const r of g.reminders)
+          if (allTasks.some((t) => t.id === r.id)) from.set(r.id, g.slot.id)
         for (const p of g.prompts)
-          if (keys.includes(p.prompt_key)) from.set(p.prompt_key, g.slot.id)
+          if (allPrompts.some((x) => x.prompt_key === p.prompt_key))
+            from.set(p.prompt_key, g.slot.id)
       }
+      // One already in `to` stays where it is, left out of the request (the
+      // server refuses the whole move for it): Next period into the day's
+      // last period with some of the selection there already (RULE
+      // RM-MOVE-NEXT, 2026-12-10).
+      const stay = new Set([...from].filter(([, slotId]) => slotId === to.id).map(([item]) => item))
+      for (const item of stay) from.delete(item)
+      const tasks = allTasks.filter((t) => !stay.has(t.id))
+      const prompts = allPrompts.filter((p) => !stay.has(p.prompt_key))
+      const ids = tasks.map((t) => t.id)
+      const keys = prompts.map((p) => p.prompt_key)
       const items = [...from.keys()]
       if (items.length === 0) return
       const back = () => {

@@ -110,6 +110,52 @@ final class NagChecklistTests: XCTestCase {
         ])
     }
 
+    /// After Bedtime (the last period) opened, a leftover's move row goes
+    /// into Bedtime, named; never past it (Trent, 2026-12-10: "Only up to the
+    /// last period").
+    func testAfterTheLastPeriodOpensTheMoveGoesIntoIt() {
+        let state = loaded(held: "r:20", at: today(21, 30))
+        XCTAssertEqual(titles(NagChecklist.actions(for: state, slots: slots, now: today(21, 30), day: day)), [
+            "Consider", "\u{2192} Bedtime \u{00B7} \(NagChecklist.clock(bedtime))", "Cancel",
+        ])
+        XCTAssertEqual(NagChecklist.lastPeriod(slots: slots, day: day)?.label, "Bedtime")
+    }
+
+    /// A Bedtime row checked with a leftover stays put: the move row counts
+    /// the one that goes, and the request carries only it.
+    func testAfterTheLastPeriodOpensRowsAlreadyThereStayPut() async throws {
+        var state = loaded(held: "r:20", at: today(21, 30))
+        state.toggle("r:10")
+        state.toggle("r:30")
+        XCTAssertEqual(titles(NagChecklist.actions(for: state, slots: slots, now: today(21, 30), day: day)), [
+            "Consider (3)", "\u{2192} Bedtime \u{00B7} \(NagChecklist.clock(bedtime)) (2)", "Cancel",
+        ])
+        let api = StubAPI()
+        api.groups = groups()
+        let outcome = try await NagChecklist.commit(
+            .move, state: state, slots: slots, now: today(21, 30), day: day, api: api
+        )
+        XCTAssertEqual(api.calls, [.fetch, .move([20, 10], [], bedtime.id)])
+        guard case let .sent(ids, _, own) = outcome else { return XCTFail("\(outcome)") }
+        XCTAssertEqual(ids, [20, 10], "the Bedtime row's banner stays: it was not moved")
+        XCTAssertTrue(own)
+    }
+
+    /// Before Bedtime (the last period) opens there is no last-period
+    /// fallback: a Morning row with one already in Bedtime has no move row,
+    /// rather than skipping Midday into Bedtime. Once Bedtime has opened the
+    /// Morning row goes there.
+    func testTheLastPeriodFallbackWaitsForTheLastPeriodToOpen() {
+        let bedtimeRow = NagChecklist.Item(item: .reminder(reminder(30)), slot: bedtime)
+        let morningRow = NagChecklist.Item(item: .reminder(reminder(10)), slot: morning)
+        XCTAssertNil(NagChecklist.moveTarget(marked: [morningRow, bedtimeRow], slots: slots, now: today(10), day: day))
+        XCTAssertNil(NagChecklist.moveTarget(marked: [bedtimeRow], slots: slots, now: today(10), day: day))
+        XCTAssertEqual(
+            NagChecklist.moveTarget(marked: [morningRow, bedtimeRow], slots: slots, now: today(21), day: day)?.label,
+            "Bedtime"
+        )
+    }
+
     func testNothingCheckedLeavesOnlyCancel() {
         var state = loaded(held: "r:10", at: today(10))
         state.toggle("r:10")

@@ -15,9 +15,11 @@ import Foundation
 /// (`NotificationWords.commitVerb`). Under it, while something is marked,
 /// the one-day move — "→ Afternoon · 4:00 PM (N)", the push checklist's row
 /// (`NagChecklist`), to the first period that opens after now and after this
-/// one (RM-MOVE-TARGET on the server), absent when none is left today
-/// (2026-12-05: Trent's 11-21 "anything that's currently not done or nagging
-/// has the ability to defer", applied to the period push). "Consider all"
+/// one (RM-MOVE-TARGET on the server), or once none opens later the day's last
+/// period; absent only for the last period's own push (2026-12-05: Trent's
+/// 11-21 "anything that's currently not done or nagging has the ability to
+/// defer", applied to the period push; 2026-12-10: "Only up to the last
+/// period"). "Consider all"
 /// takes the whole period; Cancel is last.
 ///
 /// Since 2026-11-21 the view CLOSES after a commit, like every checklist
@@ -66,10 +68,11 @@ enum PeriodChecklist {
     // MARK: - The move's period (RM-MOVE-TARGET)
 
     /// Where the move row sends the marked rows: the first period that opens
-    /// after now and after this one (`NagChecklist.firstPeriod`, the push
-    /// checklist's rule — every row here shares the period). Nil when none is
-    /// left today. A period missing from the cache counts as opened (its push
-    /// came, so it has).
+    /// after now and after this one, else the day's last period
+    /// (`NagChecklist.firstPeriod`, the push checklist's rule — every row here
+    /// shares the period). Nil when this is the last period. A period missing
+    /// from the cache counts as opened (its push came, so it has), and gets
+    /// no last-period fallback (where it sits is unknown).
     static func moveTarget(slotId: Int, slots: [TimeSlotDTO], now: Date, day: OpenTaskDay) -> TimeSlotDTO? {
         let own = slots.filter { $0.id == slotId }
         return NagChecklist.firstPeriod(after: own, slots: slots, now: now, day: day)

@@ -266,7 +266,8 @@ interface SlotPage {
 /**
  * The card's actions line. At rest: Select, Next period (RULE
  * RM-MOVE-SWEEP: the whole page to the next period, a hold for the others;
- * none with no later period) and Consider all, while the page has something
+ * after the day's last period has opened, into it — "Next period · Bedtime" —
+ * and none on the last period's own page) and Consider all, while the page has something
  * waiting. Selecting: "2 of 7 · Check all" (RULE SEL-CHECK-ALL) and the
  * Select pill, to turn it off — the bar has the verbs, as on the Task queue
  * card. Nothing when the page is done. The line sits in the header row on a

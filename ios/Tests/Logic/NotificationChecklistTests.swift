@@ -507,6 +507,16 @@ final class NotificationChecklistTests: XCTestCase {
             "Bedtime", "a Morning push long-pressed after Afternoon opened skips past it"
         )
         XCTAssertNil(PeriodChecklist.moveTarget(slotId: bedtime.id, slots: periods, now: today(21, 30), day: day))
+        // After Bedtime (the last period) opened, an earlier period's push
+        // moves into Bedtime, never past it (Trent, 2026-12-10).
+        XCTAssertEqual(
+            PeriodChecklist.moveTarget(slotId: morning.id, slots: periods, now: today(21, 30), day: day)?.label,
+            "Bedtime"
+        )
+        XCTAssertEqual(
+            PeriodChecklist.moveTarget(slotId: afternoon.id, slots: periods, now: today(1, 30), day: day)?.label,
+            "Bedtime", "past midnight, before the 3:00 day start: still today, nothing goes to tomorrow"
+        )
         let state = marked { $0.toggle("r:1") }
         XCTAssertEqual(titles(PeriodChecklist.actions(for: state, moveTo: nil)), ["Consider", "Consider all", "Cancel"])
     }

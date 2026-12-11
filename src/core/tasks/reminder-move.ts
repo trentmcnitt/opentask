@@ -14,7 +14,8 @@
  * - RM-MOVE-STORE (here): the move is stored for ONE OpenTask day.
  * - RM-MOVE-PLACE (src/lib/time-slot-assign.ts): every reader that groups
  *   reminders honours it, through `assignSlot`.
- * - RM-MOVE-TARGET (here): only to a later period that opens after now.
+ * - RM-MOVE-TARGET (here): any other period of today, earlier or later, open
+ *   or not (later only until 2026-11-27); never Anytime.
  * - RM-MOVE-COMMIT (here): one transaction, one undo entry, the moved items'
  *   named banners dismissed.
  */
@@ -165,7 +166,7 @@ export function moveForToday(input: MoveForTodayInput): MoveForTodayResult {
 /**
  * Where each item is today (moves included) and that the move is allowed
  * (RM-MOVE-TARGET): every reminder and prompt is waiting today, in a period
- * that opens before the target. Throws `ValidationError` otherwise.
+ * (never Anytime) other than the target. Throws `ValidationError` otherwise.
  */
 function assertMovable(args: {
   userId: number

@@ -1089,13 +1089,19 @@ export const RULE_REGISTRY = {
   },
   'RM-MOVE-NEXT': {
     home: 'src/lib/reminder-move.ts',
-    symbol: 'export function nextPeriodForAll',
-    pins: ['tests/behavioral/rm-move-later.test.ts#RM-ML-06'],
+    symbol: 'export function nextPeriodMove',
+    pins: [
+      'tests/behavioral/rm-move-later.test.ts#RM-ML-06',
+      'tests/behavioral/rm-move-later.test.ts#RM-ML-08',
+    ],
   },
   'RM-MOVE-SWEEP': {
     home: 'src/lib/reminder-move.ts',
     symbol: 'export function periodSweep',
-    pins: ['tests/behavioral/rm-move-later.test.ts#RM-ML-07'],
+    pins: [
+      'tests/behavioral/rm-move-later.test.ts#RM-ML-07',
+      'tests/behavioral/rm-move-later.test.ts#RM-ML-08',
+    ],
   },
   'SEL-MOVE-ASK': {
     home: 'src/lib/defer-selection.ts',

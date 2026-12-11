@@ -9,7 +9,17 @@
  * The shared test user, quota reminders on; unique titles, every item trashed
  * in `finally`.
  */
-import { test, expect, uniqueTitle, backdateCreated, remindersCardOn, pageUntil } from './fixtures'
+import {
+  test,
+  expect,
+  uniqueTitle,
+  backdateCreated,
+  remindersCardOn,
+  pageUntil,
+  mostRecent,
+  pinClocks,
+  E2E_TZ,
+} from './fixtures'
 import type { Page } from '@playwright/test'
 
 interface Slot {
@@ -151,54 +161,69 @@ test('Select turns off when the card changes period; a quota prompt in the pick 
   }
 })
 
-for (const [name, viewport, fontSize] of [
-  ['phone-402-119', { width: 402, height: 874 }, '19.04px'],
-  ['desktop', { width: 1280, height: 800 }, null],
-] as const) {
-  test(`${name}: Select sits left of Consider all; the header stays one line`, async ({
-    authenticatedPage: page,
-  }) => {
-    await page.setViewportSize(viewport)
-    const [first] = await slots(page)
-    const ids = [
-      await reminderIn(page, uniqueTitle('Card select layout one'), first),
-      await reminderIn(page, uniqueTitle('Card select layout two'), first),
-    ]
-    try {
-      await page.goto('/')
-      // An iPhone 16 Pro at the app's 119% text (ios/OpenTask/WebView.swift).
-      if (fontSize)
-        await page.evaluate((f) => (document.documentElement.style.fontSize = f), fontSize)
-      const card = await remindersCardOn(page, first.id)
-      const title = card.locator('[data-slot-header-toggle] > span')
-      const lines = await title.evaluate((el) => {
-        const range = document.createRange()
-        range.selectNodeContents(el)
-        return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size
-      })
-      expect(lines).toBe(1)
-      const pill = card.locator('[data-queue-select-toggle]:visible')
-      const sweep = card.getByRole('button', { name: /^Consider all in / }).locator('visible=true')
-      await expect(pill).toBeVisible()
-      const [p, s] = [(await pill.boundingBox())!, (await sweep.boundingBox())!]
-      expect(p.x + p.width).toBeLessThanOrEqual(s.x)
-      expect(Math.abs(p.y + p.height / 2 - (s.y + s.height / 2))).toBeLessThan(4)
-      await card.evaluate((el) => el.scrollIntoView({ block: 'center' }))
-      await page.screenshot({
-        path: `.tmp/screens/card-select-line-${name}.png`,
-        animations: 'disabled',
-      })
-      await pill.click()
-      await card.locator(`li[data-reminder-id="${ids[0]}"]`).click()
-      await page.screenshot({
-        path: `.tmp/screens/card-select-picked-${name}.png`,
-        animations: 'disabled',
-      })
-    } finally {
-      await trash(page, ids)
-    }
-  })
-}
+/**
+ * The actions line's Next period reads differently by the time of day: "Next
+ * period" while a period is still to open, "→ Evening" once the day's last
+ * period has opened (RULE RM-MOVE-SWEEP, 2026-12-10). Both clocks are pinned
+ * to one of each — 10:00 and 21:30, the most recent at or before real now —
+ * so the layout is checked in both and CI can't flip by the hour it runs.
+ */
+for (const [when, hour, minute] of [
+  ['10:00', 10, 0],
+  ['21:30, after the last period opened', 21, 30],
+] as const)
+  for (const [name, viewport, fontSize] of [
+    ['phone-402-119', { width: 402, height: 874 }, '19.04px'],
+    ['desktop', { width: 1280, height: 800 }, null],
+  ] as const) {
+    test(`${name} at ${when}: Select sits left of Consider all; the header stays one line`, async ({
+      authenticatedPage: page,
+    }) => {
+      await page.setViewportSize(viewport)
+      await pinClocks(page, mostRecent(hour, minute, E2E_TZ))
+      const [first] = await slots(page)
+      const ids = [
+        await reminderIn(page, uniqueTitle('Card select layout one'), first),
+        await reminderIn(page, uniqueTitle('Card select layout two'), first),
+      ]
+      try {
+        await page.goto('/')
+        // An iPhone 16 Pro at the app's 119% text (ios/OpenTask/WebView.swift).
+        if (fontSize)
+          await page.evaluate((f) => (document.documentElement.style.fontSize = f), fontSize)
+        const card = await remindersCardOn(page, first.id)
+        const title = card.locator('[data-slot-header-toggle] > span')
+        const lines = await title.evaluate((el) => {
+          const range = document.createRange()
+          range.selectNodeContents(el)
+          return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size
+        })
+        expect(lines).toBe(1)
+        const pill = card.locator('[data-queue-select-toggle]:visible')
+        const sweep = card
+          .getByRole('button', { name: /^Consider all in / })
+          .locator('visible=true')
+        await expect(pill).toBeVisible()
+        const [p, s] = [(await pill.boundingBox())!, (await sweep.boundingBox())!]
+        expect(p.x + p.width).toBeLessThanOrEqual(s.x)
+        expect(Math.abs(p.y + p.height / 2 - (s.y + s.height / 2))).toBeLessThan(4)
+        await card.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+        const at = `${hour}${String(minute).padStart(2, '0')}`
+        await page.screenshot({
+          path: `.tmp/screens/card-select-line-${name}-${at}.png`,
+          animations: 'disabled',
+        })
+        await pill.click()
+        await card.locator(`li[data-reminder-id="${ids[0]}"]`).click()
+        await page.screenshot({
+          path: `.tmp/screens/card-select-picked-${name}-${at}.png`,
+          animations: 'disabled',
+        })
+      } finally {
+        await trash(page, ids)
+      }
+    })
+  }
 
 test('the Task queue card: Select on its actions line too, at 402 and 119% text', async ({
   authenticatedPage: page,

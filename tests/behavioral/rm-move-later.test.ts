@@ -29,7 +29,9 @@ import {
   movePeriodsForAll,
   movePeriodsToday,
   moveMessage,
-  nextPeriodForAll,
+  lastPeriodReached,
+  nextPeriodMove,
+  nextPeriodWord,
   periodSweep,
 } from '@/lib/reminder-move'
 import type { TimeSlot } from '@/lib/time-slot-assign'
@@ -128,22 +130,108 @@ describe('RM-ML-02 movePeriodsForAll: the periods every selected item can go to'
   })
 })
 
-describe('RM-ML-06 nextPeriodForAll: the select bar’s tap (RULE RM-MOVE-NEXT)', () => {
+/** Where a Next period tap goes (`nextPeriodMove`'s period), or null. */
+const nextTo = (...args: Parameters<typeof nextPeriodMove>) => nextPeriodMove(...args)?.to ?? null
+
+describe('RM-ML-06 nextPeriodMove: the select bar’s tap (RULE RM-MOVE-NEXT)', () => {
   test('after now and after every item’s own period', () => {
-    expect(nextPeriodForAll([MORNING], SLOTS, at(10), tz, '00:00')?.label).toBe('Midday')
+    expect(nextTo([MORNING], SLOTS, at(10), tz, '00:00')?.label).toBe('Midday')
     // Before Morning opens, an item already in Morning still goes forward from it.
-    expect(nextPeriodForAll([MORNING], SLOTS, at(8), tz, '00:00')?.label).toBe('Midday')
+    expect(nextTo([MORNING], SLOTS, at(8), tz, '00:00')?.label).toBe('Midday')
     // A selection spanning periods: after the latest one, never into either.
-    expect(nextPeriodForAll([MORNING, MIDDAY], SLOTS, at(10), tz, '00:00')?.label).toBe('Afternoon')
+    expect(nextTo([MORNING, MIDDAY], SLOTS, at(10), tz, '00:00')?.label).toBe('Afternoon')
     // Now past Midday's start: Afternoon, even for a Morning item.
-    expect(nextPeriodForAll([MORNING], SLOTS, at(13), tz, '00:00')?.label).toBe('Afternoon')
+    expect(nextTo([MORNING], SLOTS, at(13), tz, '00:00')?.label).toBe('Afternoon')
   })
 
-  test('none left today, or one in Anytime: null (the tap opens the menu)', () => {
-    expect(nextPeriodForAll([EVENING], SLOTS, at(21), tz, '00:00')).toBeNull()
-    expect(nextPeriodForAll([AFTERNOON], SLOTS, at(21), tz, '00:00')).toBeNull()
-    expect(nextPeriodForAll([MORNING, null], SLOTS, at(10), tz, '00:00')).toBeNull()
-    expect(nextPeriodForAll([], SLOTS, at(10), tz, '00:00')).toBeNull()
+  test('earlier in the day it is the next period to open, unnamed (unchanged by 2026-12-10)', () => {
+    // At 19:00 the next to open is Evening, the day's last: a plain next period.
+    const move = nextPeriodMove([AFTERNOON], SLOTS, at(19), tz, '00:00')
+    expect(move).toEqual({ to: EVENING, last: false })
+    expect(nextPeriodWord(move)).toBe('Next period')
+    expect(nextPeriodWord(nextPeriodMove([MORNING], SLOTS, at(10), tz, '00:00'))).toBe(
+      'Next period',
+    )
+  })
+
+  test('none before the last period opens: null, the tap opens the menu (unchanged by 2026-12-10)', () => {
+    // Moved into Evening at 10:00: nothing opens after it, and Evening hasn't opened.
+    expect(nextTo([EVENING], SLOTS, at(10), tz, '00:00')).toBeNull()
+    // A Morning item with one moved into Evening: no skipping Midday and
+    // Afternoon into Evening before Evening opens.
+    expect(nextTo([MORNING, EVENING], SLOTS, at(10), tz, '00:00')).toBeNull()
+    expect(lastPeriodReached([MORNING, EVENING], SLOTS, at(10), tz, '00:00')).toBeNull()
+    expect(lastPeriodReached([EVENING], SLOTS, at(10), tz, '00:00')).toBeNull()
+  })
+
+  test('all in the opened last period, or one in Anytime: null', () => {
+    expect(nextTo([EVENING], SLOTS, at(21), tz, '00:00')).toBeNull()
+    expect(nextTo([EVENING, EVENING], SLOTS, at(21), tz, '00:00')).toBeNull()
+    expect(nextTo([MORNING, null], SLOTS, at(10), tz, '00:00')).toBeNull()
+    expect(nextTo([AFTERNOON, null], SLOTS, at(21), tz, '00:00')).toBeNull()
+    expect(nextTo([], SLOTS, at(10), tz, '00:00')).toBeNull()
+  })
+})
+
+/**
+ * Trent 2026-12-10: "You can't move things past the last period. Only up to
+ * the last period." After the day's last period (Evening, 20:30) has opened,
+ * Next period and the sweep move into it, named; never into tomorrow.
+ */
+describe('RM-ML-08 after the last period opens: into the last period, named (RULE RM-MOVE-NEXT, RULE RM-MOVE-SWEEP)', () => {
+  test('the select bar’s tap: into Evening, "Next period · Evening"', () => {
+    const move = nextPeriodMove([AFTERNOON], SLOTS, at(21), tz, '00:00')
+    expect(move).toEqual({ to: EVENING, last: true })
+    expect(nextPeriodWord(move)).toBe('Next period \u00b7 Evening')
+    expect(nextTo([MORNING, AFTERNOON], SLOTS, at(23, 59), tz, '00:00')).toBe(EVENING)
+  })
+
+  test('some already in Evening: still Evening (the others go; those stay)', () => {
+    expect(nextPeriodMove([AFTERNOON, EVENING], SLOTS, at(21), tz, '00:00')).toEqual({
+      to: EVENING,
+      last: true,
+    })
+  })
+
+  test('every one already in the opened last period: the tap does nothing (lastPeriodReached)', () => {
+    expect(lastPeriodReached([EVENING, EVENING], SLOTS, at(21), tz, '00:00')).toBe(EVENING)
+    expect(lastPeriodReached([EVENING], SLOTS, at(20, 30), tz, '00:00')).toBe(EVENING)
+    expect(lastPeriodReached([AFTERNOON, EVENING], SLOTS, at(21), tz, '00:00')).toBeNull()
+    expect(lastPeriodReached([EVENING, null], SLOTS, at(21), tz, '00:00')).toBeNull()
+    expect(lastPeriodReached([], SLOTS, at(21), tz, '00:00')).toBeNull()
+  })
+
+  test('the last period is the latest to OPEN: a 01:00 period after a 03:00 day start', () => {
+    const late = slot(6, 'Late night', '01:00')
+    const slots = [...SLOTS, late]
+    // 22:00: Late night opens at 01:00 tomorrow, still today's OpenTask day.
+    expect(nextPeriodMove([EVENING], slots, at(22), tz, '03:00')).toEqual({
+      to: late,
+      last: false,
+    })
+    // 01:30 (still the 15th's OpenTask day): Late night is open and the last.
+    expect(nextPeriodMove([EVENING], slots, at(1, 30, 16), tz, '03:00')).toEqual({
+      to: late,
+      last: true,
+    })
+    expect(nextPeriodMove([late], slots, at(1, 30, 16), tz, '03:00')).toBeNull()
+  })
+
+  test('the sweep: an earlier period’s leftovers into Evening; Evening’s own has none', () => {
+    const waiting = { considered: false, done: false }
+    const sweep = periodSweep(
+      { slot: MIDDAY, reminders: [{ id: 1 }], prompts: [waiting] },
+      SLOTS,
+      at(21),
+      tz,
+      '00:00',
+    )
+    expect(sweep?.to).toBe(EVENING)
+    expect(sweep?.last).toBe(true)
+    expect(nextPeriodWord(sweep)).toBe('Next period \u00b7 Evening')
+    expect(
+      periodSweep({ slot: EVENING, reminders: [{ id: 1 }] }, SLOTS, at(21), tz, '00:00'),
+    ).toBeNull()
   })
 })
 
@@ -159,11 +247,12 @@ describe('RM-ML-07 periodSweep: a period’s waiting items, to the next period (
       '00:00',
     )
     expect(sweep?.to.label).toBe('Midday')
+    expect(sweep?.last).toBe(false)
     expect(sweep?.reminders).toHaveLength(2)
     expect(sweep?.prompts).toEqual([waiting])
   })
 
-  test('none: nothing waiting, no later period, or Anytime', () => {
+  test('none: nothing waiting, already in the last period, or Anytime', () => {
     expect(
       periodSweep({ slot: MORNING, reminders: [], prompts: [handled] }, SLOTS, at(10), tz, '00:00'),
     ).toBeNull()
@@ -293,6 +382,8 @@ describe('RM-ML-05 parity: the web offers exactly the periods the server accepts
     [9, 13],
     [16, 17],
     [7, 21],
+    // After the last period opened: the server takes a move into it (RM-ML-08).
+    [12, 21],
   ] as const) {
     test(`a ${hour}:30 reminder at ${nowHour}:00`, () => {
       const now = at(nowHour)
