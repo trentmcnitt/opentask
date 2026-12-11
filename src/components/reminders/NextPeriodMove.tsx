@@ -188,7 +188,7 @@ export function NextPeriodSweep<T, P extends { considered: boolean; done: boolea
           press.onContextMenu()
         }}
         aria-label={`Move ${count === 1 ? 'the one' : `all ${count}`} in ${label} to ${sweep.to.label} for today (hold for other periods)`}
-        title={`To ${sweep.to.label} \u00b7 hold for other periods`}
+        title={`${sweep.last ? nextPeriodWord(sweep) : `To ${sweep.to.label}`} \u00b7 hold for other periods`}
         className={cn(
           'touch-manipulation select-none [-webkit-touch-callout:none]',
           variant === 'card' &&
@@ -197,10 +197,32 @@ export function NextPeriodSweep<T, P extends { considered: boolean; done: boolea
         )}
       >
         <ClockArrowDown className="size-3.5" strokeWidth={2.5} />
-        <span className={variant === 'header' ? 'hidden sm:inline' : undefined}>
-          {nextPeriodWord(sweep)}
-        </span>
+        <SweepWord
+          to={sweep.to.label}
+          last={sweep.last}
+          className={variant === 'header' ? 'hidden sm:inline' : undefined}
+        />
       </button>
     </NextPeriodMenu>
+  )
+}
+
+/**
+ * The sweep's word. Earlier in the day "Next period". Into the day's last
+ * period (RULE RM-MOVE-SWEEP, 2026-12-10) it names where it goes, short where
+ * room is short: "→ Evening" on the card's actions line under its header and
+ * on a /reminders period header, where the full words pushed the line onto
+ * two at a 402 phone with the app's 119% text; "Next period · Evening" only
+ * where the card's header row holds it (`@xl`, the header's own container,
+ * `SlotPagerHeader`'s inline place). The full words are always in the
+ * button's accessible name and title.
+ */
+function SweepWord({ to, last, className }: { to: string; last: boolean; className?: string }) {
+  if (!last) return <span className={className}>Next period</span>
+  return (
+    <span className={className}>
+      <span className="@xl:hidden">{`\u2192 ${to}`}</span>
+      <span className="hidden @xl:inline">{`Next period \u00b7 ${to}`}</span>
+    </span>
   )
 }

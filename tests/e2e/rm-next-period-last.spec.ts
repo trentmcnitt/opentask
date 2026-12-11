@@ -205,7 +205,9 @@ test.describe('the dashboard’s Reminders card', () => {
     await page.goto('/')
     const card = await remindersCardOn(page, s.Afternoon.id, { showMore: false })
     const sweep = card.locator('[data-next-period-sweep]:visible')
-    await expect(sweep).toHaveText('Next period · Evening')
+    // Short on a phone's actions line, the full words in its name and title.
+    await expect(sweep).toHaveText('→ Evening', { useInnerText: true })
+    await expect(sweep).toHaveAttribute('title', 'Next period · Evening · hold for other periods')
     await expect(sweep).toHaveAccessibleName(
       /^Move (all \d+|the one) in Afternoon to Evening for today/,
     )

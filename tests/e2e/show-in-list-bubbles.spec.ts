@@ -13,7 +13,16 @@
  * The shared test user, quota reminders on; unique titles, every item trashed
  * in `finally`.
  */
-import { test, expect, holdUntil, uniqueTitle, remindersCardOn } from './fixtures'
+import {
+  test,
+  expect,
+  holdUntil,
+  uniqueTitle,
+  remindersCardOn,
+  mostRecent,
+  pinClocks,
+  E2E_TZ,
+} from './fixtures'
 import type { Locator, Page } from '@playwright/test'
 
 interface Slot {
@@ -131,26 +140,36 @@ test("a quota prompt's bubble: Show in list lands on its chip on the Quotas tab"
   }
 })
 
-test("the card's header keeps EARLY MORNING · 7:00 AM on one line at 402 and 119% text", async ({
-  authenticatedPage: page,
-}) => {
-  const [early] = await slots(page)
-  const id = await reminderIn(page, uniqueTitle('SIL header'), early)
-  try {
-    await page.goto('/')
-    // An iPhone 16 Pro at the app's 119% text (ios/OpenTask/WebView.swift).
-    await page.evaluate(() => (document.documentElement.style.fontSize = '19.04px'))
-    const card = await remindersCardOn(page, early.id)
-    const title = card.locator('[data-slot-header-toggle] > span')
-    await expect(title).toContainText(early.label)
-    const lines = await title.evaluate((el) => {
-      const range = document.createRange()
-      range.selectNodeContents(el)
-      return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size
-    })
-    expect(lines).toBe(1)
-    await page.screenshot({ path: '.tmp/screens/sil-header-402.png', animations: 'disabled' })
-  } finally {
-    await trash(page, [id])
-  }
-})
+// Pinned before and after the day's last period opens: after, the actions
+// line's Next period names the last period (RULE RM-MOVE-SWEEP, 2026-12-10).
+for (const [when, hour, minute] of [
+  ['10:00', 10, 0],
+  ['21:30', 21, 30],
+] as const)
+  test(`the card's header keeps EARLY MORNING · 7:00 AM on one line at 402 and 119% text (${when})`, async ({
+    authenticatedPage: page,
+  }) => {
+    await pinClocks(page, mostRecent(hour, minute, E2E_TZ))
+    const [early] = await slots(page)
+    const id = await reminderIn(page, uniqueTitle('SIL header'), early)
+    try {
+      await page.goto('/')
+      // An iPhone 16 Pro at the app's 119% text (ios/OpenTask/WebView.swift).
+      await page.evaluate(() => (document.documentElement.style.fontSize = '19.04px'))
+      const card = await remindersCardOn(page, early.id)
+      const title = card.locator('[data-slot-header-toggle] > span')
+      await expect(title).toContainText(early.label)
+      const lines = await title.evaluate((el) => {
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size
+      })
+      expect(lines).toBe(1)
+      await page.screenshot({
+        path: `.tmp/screens/sil-header-402-${hour}${String(minute).padStart(2, '0')}.png`,
+        animations: 'disabled',
+      })
+    } finally {
+      await trash(page, [id])
+    }
+  })

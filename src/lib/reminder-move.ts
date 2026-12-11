@@ -175,8 +175,9 @@ export function nextPeriodWord(move: NextPeriodMove | null): string {
  *   moves every reminder and quota prompt waiting in that period to RULE
  *   RM-MOVE-NEXT's target, in one request and one Undo; a hold (right-click)
  *   opens the period menu for them all. Once the day's last period has opened
- *   an earlier period's sweep goes into it, named ("Next period · Bedtime");
- *   the last period's own sweep is not shown. Never past the last period.
+ *   an earlier period's sweep goes into it, named ("→ Bedtime" on a phone's
+ *   line, "Next period · Bedtime" where it fits); the last period's own sweep
+ *   is not shown. Never past the last period.
  * Why: moving leftovers meant Select, each row, then a period; after the last
  *   period opened the card hid the sweep, leftovers and all (2026-12-10).
  * Ruling: Trent 2026-12-04 ("Any thoughts about moving all the items, maybe a
