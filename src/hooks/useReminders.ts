@@ -5,14 +5,10 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { groupBySlot, parseHHMM, type TimeSlot } from '@/lib/time-slot-assign'
 import type { Task } from '@/types'
 import { showToast } from '@/lib/toast'
+import { bulkSweep, NO_STAYS, staysForYou, type StayCounts } from '@/lib/bulk-consider'
 import { summarizeReminders, type RemindersSummary } from '@/lib/reminders-summary'
 import { useDayStart } from '@/components/PreferencesProvider'
-import {
-  applyPromptMoves,
-  groupWaiting,
-  promptWaiting,
-  type QuotaPrompt,
-} from '@/lib/quota-prompts'
+import { applyPromptMoves, groupWaiting, type QuotaPrompt } from '@/lib/quota-prompts'
 import { createLatestRequestGuard } from '@/lib/refresh-guards'
 import { PinnedUndone, SettlingConsiders, restoreInPlace } from '@/lib/reminder-undo'
 import { applyPromptIntents, completionRequest, type PromptIntent } from '@/lib/prompt-intents'
@@ -134,10 +130,11 @@ export interface UseRemindersReturn {
    * Complete ("consider") a set of reminders at once — a selection made on the
    * surface, or a whole slot. One bulk call, one undo entry.
    */
-  completeMany: (tasks: Task[], prompts?: QuotaPrompt[]) => Promise<void>
+  completeMany: (tasks: Task[], prompts?: QuotaPrompt[], stays?: StayCounts) => Promise<void>
   /**
    * Complete every reminder in one slot with a single tap — the container-level
-   * gesture the design record calls "my task is to do my reminders".
+   * gesture the design record calls "my task is to do my reminders" — but its
+   * High and Urgent ones, which stay (RULE REM-BULK-SKIPS-HIGH).
    */
   completeGroup: (group: ReminderGroup) => Promise<void>
   /** A quota prompt's circle: handled for today, no progress (2026-09-24). */
@@ -780,8 +777,11 @@ export function useReminders({
   )
 
   const completeMany = useCallback(
-    (tasks: Task[], prompts: QuotaPrompt[] = []) =>
-      completeIds(tasks, (n) => `Considered ${n}`, prompts),
+    (tasks: Task[], prompts: QuotaPrompt[] = [], stays: StayCounts = NO_STAYS) => {
+      // A Consider all's toast says what it left (RULE REM-BULK-SKIPS-HIGH).
+      const note = staysForYou(stays)
+      return completeIds(tasks, (n) => `Considered ${n}${note ? ` \u00b7 ${note}` : ''}`, prompts)
+    },
     [completeIds],
   )
 
@@ -889,9 +889,13 @@ export function useReminders({
   )
 
   // A slot's "Considered all" sweeps its waiting prompts too — as considered,
-  // never as done (Trent's rule: consider-all is never +1).
+  // never as done (Trent's rule: consider-all is never +1) — and leaves its
+  // High and Urgent reminders waiting (RULE REM-BULK-SKIPS-HIGH).
   const completeGroup = useCallback(
-    (group: ReminderGroup) => completeMany(group.reminders, group.prompts.filter(promptWaiting)),
+    (group: ReminderGroup) => {
+      const sweep = bulkSweep([group])
+      return completeMany(sweep.reminders, sweep.prompts, sweep.stays)
+    },
     [completeMany],
   )
 

@@ -451,15 +451,20 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
                 }
 
             case NotificationAction.completeAll:
-                // Consider all: every reminder considered for today, every
-                // waiting prompt considered — except any marked DID here
-                // first, which keep their +1 (`completeSlotReminders`' doc).
+                // Consider all: every reminder considered for today but the
+                // High and Urgent ones (RULE REM-BULK-SKIPS-HIGH) — those
+                // ticked here go too — and every waiting prompt considered,
+                // except any marked DID here first, which keep their +1
+                // (`completeSlotReminders`' doc).
                 let didKeys = Set((checklistModel?.state.marked ?? []).compactMap { entry -> String? in
                     if case .prompt(let prompt) = entry.item, entry.mark == .did { return prompt.promptKey }
                     return nil
                 })
+                let ticked = checklistModel.map { PeriodChecklist.ticked($0.state) } ?? []
                 do {
-                    let affected = try await APIClient.shared.completeSlotReminders(slotId: slotId, didKeys: didKeys)
+                    let affected = try await APIClient.shared.completeSlotReminders(
+                        slotId: slotId, didKeys: didKeys, ticked: ticked
+                    )
                     if affected > 0 {
                         forgetChecklist()
                         await afterCommit(response, removingOwnBanner: true)

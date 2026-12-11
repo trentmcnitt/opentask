@@ -20,7 +20,8 @@ import Foundation
 ///   only for its All rows, "All → Next period" and "All +1 hour" — always as
 ///   this category, from a task notification too: `OverdueChecklist`, TNC-10.)
 /// - `SLOT_REMINDER` (§6, the slot is the unit): "Complete all" completes the
-///   slot's pending reminders (and considers its waiting quota prompts). The
+///   slot's pending reminders but its High and Urgent ones (RULE
+///   REM-BULK-SKIPS-HIGH), and considers its waiting quota prompts. The
 ///   content extension's staged checklist commit is NOT here — it is its own
 ///   request (`commitSlotChecklist`) and never reaches this runner.
 /// - the deadlines-page nag (`kind: "deadlines"`, no category): a body tap
@@ -437,5 +438,11 @@ extension APIClient: NotificationActionAPI {
 
     func snoozeOverdue(slot: String, includeTaskId: Int?) async throws -> BulkSnoozeResult {
         try await snoozeOverdue(slot: slot, includeTaskId: includeTaskId, notify: nil)
+    }
+
+    /// The banner button's Consider all: nothing ticked (there is no list),
+    /// so High and Urgent reminders stay (RULE REM-BULK-SKIPS-HIGH).
+    func completeSlotReminders(slotId: Int, didKeys: Set<String>, source: ProgressSource?) async throws -> Int {
+        try await completeSlotReminders(slotId: slotId, didKeys: didKeys, ticked: [], source: source)
     }
 }

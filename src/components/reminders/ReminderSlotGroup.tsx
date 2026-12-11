@@ -16,6 +16,7 @@ import type { TimeSlot } from '@/lib/time-slot-assign'
 import { NextPeriodSweep } from '@/components/reminders/NextPeriodMove'
 import { CheckAllLine } from '@/components/QueueSelect'
 import { allChecked, checkedCount } from '@/lib/check-all'
+import { bulkSweep, checkAllIds, checkAllNote } from '@/lib/bulk-consider'
 import { retapStopAttrs } from '@/lib/retap-walk'
 
 /** A section's header sweep: a slot's "Considered all", a task segment's "Defer all". */
@@ -263,7 +264,6 @@ export function ReminderSlotGroup({
           <SlotHeaderSweeps
             group={group}
             label={label}
-            count={count}
             move={move}
             selecting={isSelectionMode}
             selectedIds={selectedIds}
@@ -363,8 +363,9 @@ function SlotPromptList({
  */
 export interface SlotMove {
   onMove: (reminders: Task[], prompts: QuotaPrompt[], to: TimeSlot) => void
-  /** Check all / Uncheck all over the period's waiting rows (`checkAllNext`). */
-  onCheckAll: (ids: (number | string)[]) => void
+  /** Check all / Uncheck all over the period's waiting rows (`checkAllNext`):
+   *  `checkable` is what Check all takes (RULE REM-BULK-SKIPS-HIGH). */
+  onCheckAll: (ids: (number | string)[], checkable: (number | string)[]) => void
   timeSlots: readonly TimeSlot[]
   timezone: string
 }
@@ -378,7 +379,6 @@ export interface SlotMove {
 function SlotHeaderSweeps({
   group,
   label,
-  count,
   move,
   selecting,
   selectedIds,
@@ -386,7 +386,6 @@ function SlotHeaderSweeps({
 }: {
   group: ReminderGroup
   label: string
-  count: number
   move?: SlotMove
   selecting: boolean
   selectedIds: Set<number | string>
@@ -394,19 +393,22 @@ function SlotHeaderSweeps({
 }) {
   if (selecting) {
     if (!move) return null
-    const ids: (number | string)[] = [
-      ...group.reminders.map((r) => r.id),
-      ...group.prompts.filter(promptWaiting).map((p) => p.prompt_key),
-    ]
+    // Check all leaves High and Urgent reminders (RULE REM-BULK-SKIPS-HIGH).
+    const { all: ids, checkable } = checkAllIds(group)
     return (
       <CheckAllLine
         checked={checkedCount(selectedIds, ids)}
         total={ids.length}
-        all={allChecked(selectedIds, ids)}
-        onToggle={() => move.onCheckAll(ids)}
+        all={allChecked(selectedIds, checkable)}
+        note={checkAllNote(group, selectedIds)}
+        canCheck={checkable.length > 0}
+        onToggle={() => move.onCheckAll(ids, checkable)}
       />
     )
   }
+  // Nothing but High and Urgent waiting: no Consider all (RULE
+  // REM-BULK-SKIPS-HIGH). The count it names is what it takes.
+  const sweep = bulkSweep([group])
   return (
     <>
       {move && (
@@ -420,15 +422,17 @@ function SlotHeaderSweeps({
           className={SLOT_SWEEP_CLASS}
         />
       )}
-      <button
-        type="button"
-        onClick={() => onCompleteGroup(group)}
-        aria-label={`Consider all ${count} in ${label}`}
-        className={SLOT_SWEEP_CLASS}
-      >
-        <CheckCheck className="size-3.5" strokeWidth={2.5} />
-        <span className="hidden sm:inline">Consider all</span>
-      </button>
+      {sweep.count > 0 && (
+        <button
+          type="button"
+          onClick={() => onCompleteGroup(group)}
+          aria-label={`Consider all ${sweep.count} in ${label}`}
+          className={SLOT_SWEEP_CLASS}
+        >
+          <CheckCheck className="size-3.5" strokeWidth={2.5} />
+          <span className="hidden sm:inline">Consider all</span>
+        </button>
+      )}
     </>
   )
 }

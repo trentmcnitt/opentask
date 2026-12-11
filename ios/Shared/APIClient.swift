@@ -667,18 +667,19 @@ final class APIClient {
     /// +1 (dropping a staged did-it silently would be a lie); every other
     /// waiting prompt is considered. Empty from the lock-screen action paths,
     /// which have no staging.
+    ///
+    /// High and Urgent reminders stay waiting (RULE REM-BULK-SKIPS-HIGH,
+    /// `BulkConsider.slotSweep`) unless ticked in the expanded checklist
+    /// (`ticked`): a row checked by hand goes. Nothing left to take: no
+    /// request, 0 — so the banner stays, as for any no-op.
     @discardableResult
     func completeSlotReminders(
-        slotId: Int, didKeys: Set<String> = [], source: ProgressSource? = nil
+        slotId: Int, didKeys: Set<String> = [], ticked: Set<Int> = [], source: ProgressSource? = nil
     ) async throws -> Int {
         guard let group = try await fetchSlotGroup(slotId: slotId) else { return 0 }
-        return try await completeTasks(
-            ids: group.reminders.map(\.id),
-            prompts: group.waitingPrompts.map {
-                PromptCommit(key: $0.promptKey, did: didKeys.contains($0.promptKey))
-            },
-            source: source
-        ).total
+        let sweep = BulkConsider.slotSweep(group, didKeys: didKeys, ticked: ticked)
+        guard !sweep.isEmpty else { return 0 }
+        return try await completeTasks(ids: sweep.ids, prompts: sweep.prompts, source: source).total
     }
 
     /// Log progress on a tracked task (§5). Deliberately NOT a completion —

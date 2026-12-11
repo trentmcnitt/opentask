@@ -44,6 +44,13 @@ enum PeriodChecklist {
             if case .prompt = self { return true }
             return false
         }
+
+        /// A reminder's priority, which Check all reads (RULE
+        /// REM-BULK-SKIPS-HIGH); a prompt has none, whatever its quota's.
+        var reminderPriority: Int? {
+            if case .reminder(let task) = self { return task.priority }
+            return nil
+        }
     }
 
     typealias State = ChecklistState<Item>
@@ -73,7 +80,9 @@ enum PeriodChecklist {
     /// Marked: the commit ("Consider (3)", "Did", "Log (2)"), the move
     /// ("→ Afternoon · 4:00 PM (3)", when `moveTo` names a period), Consider
     /// all, Cancel. Nothing marked: Consider all, Cancel. Nothing waiting:
-    /// Cancel.
+    /// Cancel. Consider all reads "Consider 10 · 2 High stay for you" when it
+    /// leaves High or Urgent reminders, and is absent when nothing else is
+    /// left to take (RULE REM-BULK-SKIPS-HIGH).
     static func actions(for state: State, moveTo target: TimeSlotDTO?) -> [TaskNotificationList.Row] {
         let cancel = TaskNotificationList.Row(identifier: NotificationAction.cancel, title: NotificationWords.cancel)
         if state.isEmpty { return [cancel] }
@@ -90,10 +99,38 @@ enum PeriodChecklist {
                 ))
             }
         }
-        rows.append(TaskNotificationList.Row(
-            identifier: NotificationAction.completeAll, title: NotificationWords.considerAll
-        ))
+        // Consider all leaves High and Urgent reminders (RULE
+        // REM-BULK-SKIPS-HIGH): it says so once the list has loaded, and is
+        // gone when they are all that waits. Before the list lands it is the
+        // plain row (the press re-reads the period anyway).
+        let sweep = considerAllSweep(state)
+        if sweep.map({ $0.count > 0 }) ?? true {
+            rows.append(TaskNotificationList.Row(
+                identifier: NotificationAction.completeAll,
+                title: sweep.map { BulkConsider.considerAllTitle(count: $0.count, stays: $0.stays) }
+                    ?? NotificationWords.considerAll
+            ))
+        }
         return rows + [cancel]
+    }
+
+    /// What the Consider all row takes, from the list as loaded (nil before):
+    /// every row but a High or Urgent reminder — and those too when ticked
+    /// here by hand, which `ticked(_:)` sends along — and what stays.
+    static func considerAllSweep(_ state: State) -> (count: Int, stays: BulkConsider.Stays)? {
+        guard state.load == .loaded else { return nil }
+        let staying = state.rows.filter { !$0.bulkCheckable && state.mark(of: $0.checklistKey) == nil }
+        return (state.rows.count - staying.count, BulkConsider.Stays.of(staying.compactMap(\.reminderPriority)))
+    }
+
+    /// The reminders ticked here, which Consider all sends whatever their
+    /// priority (`APIClient.completeSlotReminders`' `ticked`): a row the user
+    /// checked by hand is never left behind.
+    static func ticked(_ state: State) -> Set<Int> {
+        Set(state.marked.compactMap { entry -> Int? in
+            if case .reminder(let task) = entry.item { return task.id }
+            return nil
+        })
     }
 
     // MARK: - The commit (NCL-4, NCL-5, NCL-7)

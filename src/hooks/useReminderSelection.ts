@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { DeleteQuotasRequest } from '@/components/DeleteQuotasDialog'
 import type { DeletedQuota } from '@/hooks/useReminders'
 import { slotGroupKey } from '@/lib/reminder-slots'
+import { bulkSweep, type StayCounts } from '@/lib/bulk-consider'
 import { promptWaiting, type QuotaPrompt } from '@/lib/quota-prompts'
 import type { ReminderGroup } from '@/hooks/useReminders'
 import type { useSelectionMode } from '@/hooks/useSelectionMode'
@@ -122,7 +123,7 @@ export function useReminderActions({
   selectedPrompts: QuotaPrompt[]
   startedGroups: ReminderGroup[]
   complete: (task: Task) => Promise<void>
-  completeMany: (tasks: Task[], prompts?: QuotaPrompt[]) => Promise<void>
+  completeMany: (tasks: Task[], prompts?: QuotaPrompt[], stays?: StayCounts) => Promise<void>
   completeGroup: (group: ReminderGroup) => Promise<void>
   considerPrompt: (prompt: QuotaPrompt) => Promise<void>
   didPrompt: (prompt: QuotaPrompt) => Promise<void>
@@ -181,9 +182,12 @@ export function useReminderActions({
     },
     [removeAll, didPrompt],
   )
+  // Only what the sweep takes leaves the selection: a High or Urgent
+  // reminder stays, and so does its pick (RULE REM-BULK-SKIPS-HIGH).
   const completeSlot = useCallback(
     (group: ReminderGroup) => {
-      removeAll([...group.reminders.map((r) => r.id), ...group.prompts.map((p) => p.prompt_key)])
+      const sweep = bulkSweep([group])
+      removeAll([...sweep.reminders.map((r) => r.id), ...sweep.prompts.map((p) => p.prompt_key)])
       void completeGroup(group)
     },
     [removeAll, completeGroup],
@@ -198,11 +202,11 @@ export function useReminderActions({
     void completeMany(tasks, prompts)
   }, [selectedTasks, selectedPrompts, clear, completeMany])
   const considerSoFar = useCallback(() => {
-    const tasks = startedGroups.flatMap((g) => g.reminders)
-    // Waiting quota prompts are part of "so far" — considered, never +1.
-    const prompts = startedGroups.flatMap((g) => g.prompts.filter(promptWaiting))
+    // Waiting quota prompts are part of "so far" — considered, never +1. High
+    // and Urgent reminders stay (RULE REM-BULK-SKIPS-HIGH).
+    const sweep = bulkSweep(startedGroups)
     clear()
-    void completeMany(tasks, prompts)
+    void completeMany(sweep.reminders, sweep.prompts, sweep.stays)
   }, [startedGroups, clear, completeMany])
   /**
    * DELETE (Trent, 2026-11-12: a prompt row selected, and no Delete — "It's

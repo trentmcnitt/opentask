@@ -29,6 +29,7 @@ enum NagChecklist {
 
         var checklistKey: String { item.checklistKey }
         var isPrompt: Bool { item.isPrompt }
+        var reminderPriority: Int? { item.reminderPriority }
     }
 
     typealias State = ChecklistState<Item>

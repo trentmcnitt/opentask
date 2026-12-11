@@ -200,7 +200,8 @@ export function RemindersView({
   // Each period header's Next period (RULE RM-MOVE-SWEEP) and, selecting, Check all.
   const slotMove: SlotMove = {
     onMove: (reminders, prompts, to) => void moveForToday(reminders, prompts, to),
-    onCheckAll: (ids) => selection.selectAll([...checkAllNext(selection.selectedIds, ids)]),
+    onCheckAll: (ids, checkable) =>
+      selection.selectAll([...checkAllNext(selection.selectedIds, ids, checkable)]),
     timeSlots,
     timezone,
   }

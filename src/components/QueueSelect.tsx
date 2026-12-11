@@ -361,18 +361,25 @@ function useConfirmedTarget(
  * The select line's count and Check all (RULE SEL-CHECK-ALL,
  * `src/lib/check-all.ts`): "2 of 7 · Check all", "7 of 7 · Uncheck all" —
  * beside the Select pill on both dashboard cards, in a /reminders period's
- * header while selecting.
+ * header while selecting. On a reminders period Check all skips High and
+ * Urgent reminders (RULE REM-BULK-SKIPS-HIGH): `note` then says what it left
+ * ("9 of 11 · 2 High left for you · Uncheck all"), and with nothing it could
+ * take (`canCheck` false) the link is gone and only the count stays.
  */
 export function CheckAllLine({
   checked,
   total,
   all,
   onToggle,
+  note = null,
+  canCheck = true,
 }: {
   checked: number
   total: number
   all: boolean
   onToggle: () => void
+  note?: string | null
+  canCheck?: boolean
 }) {
   if (total === 0) return null
   return (
@@ -383,15 +390,25 @@ export function CheckAllLine({
       <span className="tabular-nums">
         {checked} of {total}
       </span>
-      <span aria-hidden>{'\u00b7'}</span>
-      <button
-        type="button"
-        onClick={onToggle}
-        data-check-all
-        className="hover:text-foreground rounded-md px-1 py-1 font-medium transition-colors"
-      >
-        {all ? 'Uncheck all' : 'Check all'}
-      </button>
+      {note && (
+        <>
+          <span aria-hidden>{'\u00b7'}</span>
+          <span data-check-all-note>{note}</span>
+        </>
+      )}
+      {canCheck && (
+        <>
+          <span aria-hidden>{'\u00b7'}</span>
+          <button
+            type="button"
+            onClick={onToggle}
+            data-check-all
+            className="hover:text-foreground rounded-md px-1 py-1 font-medium transition-colors"
+          >
+            {all ? 'Uncheck all' : 'Check all'}
+          </button>
+        </>
+      )}
     </span>
   )
 }

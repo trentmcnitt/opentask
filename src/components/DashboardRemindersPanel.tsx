@@ -35,6 +35,7 @@ import type { QuickActionPanelChanges } from '@/components/QuickActionPanel'
 import { saveReminderDetail, saveReminderDetailMany } from '@/lib/save-reminder-detail'
 import { CheckAllLine, QueueSelectToggle } from '@/components/QueueSelect'
 import { NextPeriodSweep } from '@/components/reminders/NextPeriodMove'
+import { bulkSweep, checkAllIds, checkAllNote } from '@/lib/bulk-consider'
 import { allChecked, checkAllNext, checkedCount } from '@/lib/check-all'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -287,23 +288,28 @@ function CardSweepLine({
   onConsiderAll: () => void
 }) {
   if (select.selecting) {
-    const ids: (number | string)[] = [
-      ...page.group.reminders.map((r) => r.id),
-      ...(page.group.prompts ?? []).filter(promptWaiting).map((p) => p.prompt_key),
-    ]
+    // Check all leaves High and Urgent reminders (RULE REM-BULK-SKIPS-HIGH).
+    const { all: ids, checkable } = checkAllIds(page.group)
     return (
       <>
         <CheckAllLine
           checked={checkedCount(select.selectedIds, ids)}
           total={ids.length}
-          all={allChecked(select.selectedIds, ids)}
-          onToggle={() => select.selection.selectAll([...checkAllNext(select.selectedIds, ids)])}
+          all={allChecked(select.selectedIds, checkable)}
+          note={checkAllNote(page.group, select.selectedIds)}
+          canCheck={checkable.length > 0}
+          onToggle={() =>
+            select.selection.selectAll([...checkAllNext(select.selectedIds, ids, checkable)])
+          }
         />
         <QueueSelectToggle on onToggle={select.toggleMode} />
       </>
     )
   }
   if (page.waiting === 0) return null
+  // Nothing but High and Urgent waiting: no Consider all to offer (RULE
+  // REM-BULK-SKIPS-HIGH); Select and Next period stay.
+  const sweepable = bulkSweep([page.group]).count > 0
   return (
     <>
       <span className="mr-1 flex items-center">
@@ -317,11 +323,13 @@ function CardSweepLine({
         timezone={timezone}
         onMove={onMove}
       />
-      <PagerSweep
-        kind="consider"
-        ariaLabel={`Consider all in ${page.label}`}
-        onClick={onConsiderAll}
-      />
+      {sweepable && (
+        <PagerSweep
+          kind="consider"
+          ariaLabel={`Consider all in ${page.label}`}
+          onClick={onConsiderAll}
+        />
+      )}
     </>
   )
 }
