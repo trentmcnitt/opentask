@@ -130,6 +130,31 @@ enum NagChecklist {
         slots.filter { $0.startMinutes != nil }.count > 1
     }
 
+    /// The registered buttons of a named push's category (the banner's
+    /// fixed list, not this checklist): a reminder's Consider (the `DONE`
+    /// identifier), a prompt's Consider and Did, then "→ Next period" while
+    /// `offersMove` — except on the last-period twins (`REMINDER_NAG_LAST`,
+    /// `QUOTA_NAG_LAST`, 2026-12-14, RULE NAMED-PUSH-LAST in
+    /// `src/core/notifications/apns.ts`), which never carry it: the server
+    /// sends them only for an item already in the day's last period. Empty
+    /// for any other category. Foundation-only, so the logic tests pin it;
+    /// `registerNotificationCategories` turns it into actions.
+    static func registeredActions(category: String, offersMove: Bool) -> [TaskNotificationList.Row] {
+        let move = TaskNotificationList.Row(identifier: moveIdentifier, title: "\u{2192} Next period")
+        let consider = TaskNotificationList.Row(identifier: NotificationAction.done, title: NotificationWords.consider)
+        let promptRows = [
+            TaskNotificationList.Row(identifier: NotificationAction.considered, title: NotificationWords.consider),
+            TaskNotificationList.Row(identifier: NotificationAction.didIt, title: NotificationWords.did),
+        ]
+        switch category {
+        case NotificationCategory.reminderNag: return [consider] + (offersMove ? [move] : [])
+        case NotificationCategory.quotaNag: return promptRows + (offersMove ? [move] : [])
+        case NotificationCategory.reminderNagLast: return [consider]
+        case NotificationCategory.quotaNagLast: return promptRows
+        default: return []
+        }
+    }
+
     /// The first period opening after now — where a fixed list's "→ Next
     /// period" sends its one item before the day's last period has opened
     /// (its own period has opened: a push only comes in an opened period).

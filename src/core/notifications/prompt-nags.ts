@@ -35,9 +35,15 @@
  * reminder rows (`reminder-<taskId>`, no date): a prompt key already carries
  * its OpenTask date (`q:<taskId>:<k>:<date>`), so each day's prompt is a
  * fresh row — never sent is the first push, and no `since` floor is needed.
+ * A prompt moved today (`moved_at`) is floored at its new period's open, and
+ * moved into one that had already opened it is paced as if pushed at the
+ * move (`restFrom`, RULE RM-MOVE-NAG), as a reminder is.
  * The claim is the same compare-and-swap, under the tick's per-minute claim
  * (`tick-prompt-nags`). The weekly purge drops rows two days old or more:
  * their day is over (`purgeOldPromptNags`).
+ *
+ * CATEGORY: `QUOTA_NAG`, or `QUOTA_NAG_LAST` when the prompt waits in the
+ * day's last period (`inLastPeriod`, RULE NAMED-PUSH-LAST in apns.ts).
  *
  * THE CHEAP GATE (`mayBeDue`, like the reminders'): before a user's prompts
  * are computed, one query lists their Medium+ live quotas with today's
@@ -98,7 +104,9 @@ import { NAMED_REMINDER_MIN_PRIORITY } from '@/core/notifications/reminder-nag-r
 import { CONSIDERED_ACTION } from '@/core/notifications/reminder-nags'
 import {
   PROMPT_NAG_KEY_PREFIX,
+  inLastPeriod,
   movedFloor,
+  type MovePacing,
   openedPeriods,
   stampsFor,
   standingNamedPrompts,
@@ -139,8 +147,10 @@ export interface PendingPromptNag {
   label: string
   /** The slot nag's rung for its quota's priority (minutes). */
   intervalMinutes: number
-  /** A moved prompt's pacing floor (RULE RM-MOVE-NAG); absent when not moved. */
-  floor?: Date
+  /** A moved prompt's pacing (RULE RM-MOVE-NAG); empty when not moved. */
+  pacing: MovePacing
+  /** It waits in the day's last period: sent as `QUOTA_NAG_LAST` (RULE NAMED-PUSH-LAST). */
+  lastPeriod: boolean
   /** The user's zone, whose clock marks the repeats land on. */
   timezone: string
 }
@@ -214,14 +224,14 @@ function promptSettings(userId: number): { enabled: boolean; defaultSlotId: numb
   }
 }
 
-/** A standing prompt's pacing floor: its move's time, if it moved today into its open period. */
+/** A standing prompt's pacing: from its move today, if it moved (RULE RM-MOVE-NAG). */
 function promptFloor(
   opened: Date | undefined,
   candidate: NamedPromptCandidate | undefined,
   key: string,
   date: string,
-): Date | undefined {
-  if (!opened || !candidate) return undefined
+): MovePacing {
+  if (!opened || !candidate) return {}
   const day = dayStateFor(parseJsonColumn<QuotaDayState>(candidate.quota_day_state), date)
   return movedFloor(opened, day.moved_at?.[key])
 }
@@ -265,8 +275,9 @@ function mayBeDue(
       const slotId = day.moved[key] ?? slots[row.slotIndex]?.id
       const opened = slotId === undefined ? undefined : ctx.opened.get(slotId)
       if (!opened) continue
-      const floor = movedFloor(opened, day.moved_at?.[key])
-      if (dueAfter(stamps.get(key) ?? null, interval, ctx.now, ctx.timezone, floor)) return true
+      const { since, restFrom } = movedFloor(opened, day.moved_at?.[key])
+      const last = stamps.get(key) ?? null
+      if (dueAfter(last, interval, ctx.now, ctx.timezone, since, restFrom)) return true
     }
   }
   return false
@@ -308,9 +319,11 @@ export function pendingPromptNags(
       const priority = p.priority ?? 0
       const interval = nagIntervalMinutes('slot_nag', priority, tiers)
       if (interval <= 0 || p.slot_id === null) continue
-      // A moved prompt's floor is its move (RULE RM-MOVE-NAG): first push now.
-      const floor = promptFloor(periods.opened.get(p.slot_id), candidate, p.prompt_key, date)
-      if (!dueAfter(stamps.get(p.prompt_key) ?? null, interval, now, user.timezone, floor)) continue
+      // Moved here after it opened: paced from the move (RULE RM-MOVE-NAG).
+      const pacing = promptFloor(periods.opened.get(p.slot_id), candidate, p.prompt_key, date)
+      const last = stamps.get(p.prompt_key) ?? null
+      if (!dueAfter(last, interval, now, user.timezone, pacing.since, pacing.restFrom)) continue
+      const slot = periods.slots.find((s) => s.id === p.slot_id)
       pending.push({
         userId: user.id,
         taskId: p.task_id,
@@ -325,7 +338,8 @@ export function pendingPromptNags(
         ),
         intervalMinutes: interval,
         timezone: user.timezone,
-        floor,
+        pacing,
+        lastPeriod: slot ? inLastPeriod(slot, periods, now, user.timezone) : false,
       })
     }
   }
@@ -379,6 +393,7 @@ async function sendPromptNag(
           body,
           sound: promptSounds(nag.priority),
           passive: delivery.passive,
+          lastPeriod: nag.lastPeriod,
         }),
     },
     'Prompt push error:',
@@ -403,7 +418,8 @@ export function planPromptNagSends(now: Date, channels: Channels): SourcePlan {
           nag.intervalMinutes,
           now,
           nag.timezone,
-          nag.floor,
+          nag.pacing.since,
+          nag.pacing.restFrom,
         )
         if (won) {
           log.info(

@@ -28,6 +28,7 @@ import {
   periodOpensAt,
   type OpenTaskDaySpan,
 } from '@/lib/opentask-day'
+import { lastPeriodReached } from '@/lib/reminder-move'
 import { listTimeSlots } from '@/core/time-slots'
 import { getRemindersBySlot, getTodaysReminders } from '@/core/tasks/reminders'
 import { getQuotaPromptsBySlot } from '@/core/tasks/quota-prompts'
@@ -39,7 +40,8 @@ import { getsNamedPush, promptGetsNamedPush } from '@/core/notifications/reminde
  * RULE NAMED-PUSH-TIMING: A named push fires first when its period opens, then repeats at the
  *   slot_nag rung on clock marks. It stops once the item is considered, done or met, or the
  *   OpenTask day ends. "Its period" is the one it is in TODAY: a reminder moved for the day
- *   (RM-MOVE-PLACE) starts fresh at the new period's open, its earlier sends being before it.
+ *   (RM-MOVE-PLACE) starts fresh at the new period's open, its earlier sends being before it;
+ *   moved into one that had already opened, it is paced from the move (RM-MOVE-NAG).
  * Why: No extra state: the roster and the end of the OpenTask day stop it.
  * Ruling: Trent 2026-10-26 (src/core/notifications/reminder-nags.ts:1).
  */
@@ -51,7 +53,13 @@ export function openedPeriods(
   userId: number,
   timezone: string,
   now: Date,
-): { day: OpenTaskDaySpan; slots: TimeSlot[]; opened: Map<number, Date> } {
+): {
+  day: OpenTaskDaySpan
+  slots: TimeSlot[]
+  opened: Map<number, Date>
+  /** The user's day start (HH:MM), which the day and every open were read with. */
+  dayStart: string
+} {
   const dayStart = dayBoundaryForUser(userId)
   const day = openTaskDaySpan(now, timezone, dayStart)
   const slots = sortSlotsByStart(listTimeSlots(userId))
@@ -61,7 +69,23 @@ export function openedPeriods(
     const at = periodOpensAt(day.date, slot.start_time, timezone, dayStart)
     if (at.getTime() <= now.getTime()) opened.set(slot.id, at)
   }
-  return { day, slots, opened }
+  return { day, slots, opened, dayStart }
+}
+
+/**
+ * Whether `slot` — where a named push's item waits today — is the day's LAST
+ * period, opened: no period of the OpenTask day opens after it, so "→ Next
+ * period" has nowhere to go (RULE NAMED-PUSH-LAST, apns.ts). The web's own
+ * test (`lastPeriodReached`, RULE RM-MOVE-NEXT): periods in opening order as
+ * instants, so a 01:00 period after a 03:00 day start is the last.
+ */
+export function inLastPeriod(
+  slot: TimeSlot,
+  periods: Pick<ReturnType<typeof openedPeriods>, 'slots' | 'dayStart'>,
+  now: Date,
+  timezone: string,
+): boolean {
+  return lastPeriodReached([slot], periods.slots, now, timezone, periods.dayStart) !== null
 }
 
 // --- A named reminder push ---
@@ -290,37 +314,55 @@ export function promptPushEndCheckForEdit(
 // --- The move floors (RULE RM-MOVE-NAG) ---
 
 /**
- * RULE RM-MOVE-NAG: A named push's pacing floor is its period's open, or the move that put it
- *   there today, whichever is later. So an item moved into a period that has opened (earlier or
- *   later than its own, RM-MOVE-TARGET) gets its first push at the next minute's tick, then its
- *   cadence; moved into a period still ahead, the period's open is the floor as before. An undo
- *   puts the old move (or none) back, and with it the old floor.
- * Why: A move into an open period is a deliberate "now"; the last push from its old period
- *   must not hold the new one back for a whole cadence.
- * Ruling: Trent 2026-11-27 (via the design session): "the named nag starts at once for Medium+
- *   (first push now, then its cadence)".
+ * How a named push is paced today (`dueAfter` / `claimNagSend`, nag-sends.ts):
+ *  - `since`: a send from before it does not count, so the push is due at
+ *    once — each day (and each period moved into) starts afresh at its open;
+ *  - `restFrom`: paced as if a push had gone out then (RULE RM-MOVE-NAG).
+ */
+export interface MovePacing {
+  since?: Date
+  restFrom?: Date
+}
+
+/**
+ * RULE RM-MOVE-NAG: An item moved today into a period that had ALREADY OPENED (earlier or later
+ *   than its own, RM-MOVE-TARGET, the day's last period included) is paced as if its named push
+ *   had been sent at the move: the next one waits one considering interval at its priority from
+ *   the move (the slot_nag rung, NAG-LADDER), landing on the clock mark nearest move + interval
+ *   (MARKS-GRID), then its cadence. A send after the move paces from that send. Moved into a
+ *   period still ahead, the push starts at that period's open, as before (NAMED-PUSH-TIMING). The
+ *   same for a quota prompt's move. An undo puts the old move (or none) back, and with it the
+ *   old pacing.
+ * Why: A move into an open period said "not now, later"; re-nagging within a minute (the
+ *   2026-11-27 rule) made the move an extra push instead of a breather.
+ * Ruling: Trent 2026-12-14, "Both" (approving the recommendation: a move into an opened period
+ *   waits one considering interval at its priority). Replaces Trent 2026-11-27 ("the named nag
+ *   starts at once for Medium+").
  */
 export function moveFloor(
   opened: Date,
   move: { date: string; at?: string } | null | undefined,
   date: string,
-): Date {
-  if (!move || move.date !== date || !move.at) return opened
-  const at = new Date(move.at)
-  return Number.isNaN(at.getTime()) || at <= opened ? opened : at
+): MovePacing {
+  if (!move || move.date !== date || !move.at) return { since: opened }
+  return { since: opened, ...restAfter(opened, move.at) }
+}
+
+/** `restFrom` for a move at `movedAt`: only when it is after the period opened. */
+function restAfter(opened: Date, movedAt: string): { restFrom?: Date } {
+  const at = new Date(movedAt)
+  return Number.isNaN(at.getTime()) || at <= opened ? {} : { restFrom: at }
 }
 
 // THE TWO MOVE FLOORS, side by side and deliberately apart. A reminder's
-// floor (`moveFloor`, above) is its period's open when it has not moved
-// today; a prompt's (`movedFloor`, below) is undefined then — no floor —
-// since a prompt key already names its day and each day's `nag_sends` row
-// starts fresh (a reminder's row carries no date). Moved today, both are the
-// later of the move and the period's open. Do not merge them (cleanup audit,
-// CORE-6).
-/** The pacing floor of a prompt moved at `movedAt` into a period opened at `opened` (RULE RM-MOVE-NAG, above). */
-export function movedFloor(opened: Date, movedAt: string | undefined): Date | undefined {
-  if (!movedAt) return undefined
-  const at = new Date(movedAt)
-  if (Number.isNaN(at.getTime())) return undefined
-  return at > opened ? at : opened
+// `since` (`moveFloor`, above) is its period's open whether or not it moved
+// today; a prompt's (`movedFloor`, below) is undefined when it has not moved —
+// no floor — since a prompt key already names its day and each day's
+// `nag_sends` row starts fresh (a reminder's row carries no date). Moved
+// today, both rest from the move when the period had already opened. Do not
+// merge them (cleanup audit, CORE-6).
+/** The pacing of a prompt moved at `movedAt` into a period opened at `opened` (RULE RM-MOVE-NAG, above). */
+export function movedFloor(opened: Date, movedAt: string | undefined): MovePacing {
+  if (!movedAt || Number.isNaN(new Date(movedAt).getTime())) return {}
+  return { since: opened, ...restAfter(opened, movedAt) }
 }

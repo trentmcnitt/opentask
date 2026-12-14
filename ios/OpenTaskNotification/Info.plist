@@ -27,6 +27,8 @@
 				<string>SLOT_REMINDER</string>
 				<string>REMINDER_NAG</string>
 				<string>QUOTA_NAG</string>
+				<string>REMINDER_NAG_LAST</string>
+				<string>QUOTA_NAG_LAST</string>
 			</array>
 			<key>UNNotificationExtensionUserInteractionEnabled</key>
 			<true/>

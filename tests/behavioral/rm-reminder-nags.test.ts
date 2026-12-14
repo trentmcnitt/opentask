@@ -17,7 +17,8 @@
  *  - RR-08 an edit that ends a reminder's named push dismisses its banner;
  *  - RR-09 the weekly purge;
  *  - RR-10 a double tick sends once;
- *  - RR-11 the cheap gate never skips a due push.
+ *  - RR-11 the cheap gate never skips a due push;
+ *  - RR-LAST the day's last period pushes with `REMINDER_NAG_LAST` (no move).
  *
  * Synthetic data only. Clock frozen: Thu 2026-01-15 in the test zone
  * (America/Chicago). Default periods (seeded per user): 07:00 Early morning,
@@ -65,6 +66,9 @@ import {
   reminderWaitingOn,
 } from '@/core/notifications/reminder-nags'
 import { dismissNotificationsForTasks } from '@/core/notifications/dismiss'
+import { inLastPeriod } from '@/core/notifications/named-push-state'
+import { moveForToday } from '@/core/tasks/reminder-move'
+import { listTimeSlots } from '@/core/time-slots'
 import { pendingSlotNotifications } from '@/core/notifications/slot-reminders'
 import { pendingSlotNags } from '@/core/notifications/slot-nags'
 import { getRemindersBySlot } from '@/core/tasks/reminders'
@@ -344,6 +348,8 @@ describe('RR-05 the lead order', () => {
       reminderDay: '2026-01-15',
       sound: true,
       passive: false,
+      // Morning is not the day's last period (RULE NAMED-PUSH-LAST).
+      lastPeriod: false,
     })
     expect(vi.mocked(sendApnsNotification).mock.calls[0][1]).toMatchObject({
       interruptionLevel: 'passive',
@@ -673,5 +679,99 @@ describe('RR-11 the cheap gate never skips a due push', () => {
     expect(getRemindersBySlot).not.toHaveBeenCalled()
     expect(pendingReminderNags(at(9, 30))).toHaveLength(1)
     expect(getRemindersBySlot).toHaveBeenCalled()
+  })
+})
+
+/**
+ * RR-LAST (RULE NAMED-PUSH-LAST, 2026-12-14): a reminder waiting in the day's
+ * LAST period is pushed with `REMINDER_NAG_LAST` — the same push, a category
+ * native builds register without "→ Next period". Any earlier period keeps
+ * `REMINDER_NAG`. "Last" is by opening instant in the OpenTask day, so a
+ * 01:00 period after a 03:00 day start is the last one.
+ */
+describe('RR-LAST the last period’s push has no "→ Next period" (RULE NAMED-PUSH-LAST)', () => {
+  test('Morning: not last, REMINDER_NAG; Evening (the day’s last period): REMINDER_NAG_LAST', async () => {
+    const morning = reminder(9, 0, 3)
+    const evening = reminder(20, 30, 3)
+    expect(pendingReminderNags(at(9))).toMatchObject([{ taskId: morning.id, lastPeriod: false }])
+    await runTick([REMINDER_NAG_SOURCE], at(9), CHANNELS)
+    expect(vi.mocked(sendApnsReminderNag).mock.calls[0][1]).toMatchObject({
+      taskId: morning.id,
+      lastPeriod: false,
+    })
+    vi.mocked(sendApnsReminderNag).mockClear()
+    vi.setSystemTime(at(20, 30))
+    // Morning's repeat is due too; only Evening's is in the last period.
+    const pending = pendingReminderNags(at(20, 30))
+    expect(pending.find((n) => n.taskId === evening.id)).toMatchObject({ lastPeriod: true })
+    expect(pending.find((n) => n.taskId === morning.id)).toMatchObject({ lastPeriod: false })
+    await runTick([REMINDER_NAG_SOURCE], at(20, 30), CHANNELS)
+    const sent = vi.mocked(sendApnsReminderNag).mock.calls.map(([, p]) => [p.taskId, p.lastPeriod])
+    expect(sent).toEqual(expect.arrayContaining([[evening.id, true]]))
+  })
+
+  test('the payload: lastPeriod → REMINDER_NAG_LAST, otherwise REMINDER_NAG; nothing else changes', () => {
+    const base = {
+      taskId: 41,
+      title: 'Synthetic reminder',
+      body: 'Evening · High reminder',
+      reminderDay: '2026-01-15',
+      sound: true,
+    }
+    const last = JSON.parse(
+      JSON.stringify(
+        buildReminderNagNotification('token', 'topic', {
+          ...base,
+          lastPeriod: true,
+        }).buildApnsOptions(),
+      ),
+    )
+    const earlier = JSON.parse(
+      JSON.stringify(
+        buildReminderNagNotification('token', 'topic', {
+          ...base,
+          lastPeriod: false,
+        }).buildApnsOptions(),
+      ),
+    )
+    expect(last.aps.category).toBe('REMINDER_NAG_LAST')
+    expect(earlier.aps.category).toBe('REMINDER_NAG')
+    expect({ ...last, aps: { ...last.aps, category: null } }).toEqual({
+      ...earlier,
+      aps: { ...earlier.aps, category: null },
+    })
+  })
+
+  test('moved into the last period, its next push is REMINDER_NAG_LAST', () => {
+    const r = reminder(12, 0, 3) // High, Midday
+    vi.setSystemTime(at(21))
+    moveForToday({
+      userId: TEST_USER_ID,
+      userTimezone: tz,
+      ids: [r.id],
+      promptKeys: [],
+      slotId: listTimeSlots(TEST_USER_ID).find((s) => s.label === 'Evening')!.id,
+      now: at(21),
+    })
+    // Moved into an opened period: it waits a considering interval (RM-MOVE-NAG),
+    // High 30 → the mark nearest 21:30.
+    expect(pendingReminderNags(at(21, 1))).toEqual([])
+    expect(pendingReminderNags(at(21, 30))).toMatchObject([
+      { taskId: r.id, slotLabel: 'Evening', lastPeriod: true },
+    ])
+  })
+
+  test('by opening instant: with a 03:00 day start, a 01:00 period is the day’s last', () => {
+    const periods = { slots: listTimeSlots(TEST_USER_ID), dayStart: '03:00' }
+    const late = { ...periods.slots[0], id: 9_999, label: 'Late', start_time: '01:00' }
+    const withLate = { ...periods, slots: [late, ...periods.slots] }
+    const evening = periods.slots.find((s) => s.label === 'Evening')!
+    // Before 01:00 opens, Evening is not the last; once it opens, Late is.
+    expect(inLastPeriod(evening, withLate, at(22), tz)).toBe(false)
+    expect(inLastPeriod(late, withLate, at(1, 30, 16), tz)).toBe(true)
+    expect(inLastPeriod(evening, withLate, at(1, 30, 16), tz)).toBe(false)
+    // Without it, Evening is the last once it has opened (and not before).
+    expect(inLastPeriod(evening, periods, at(20, 29), tz)).toBe(false)
+    expect(inLastPeriod(evening, periods, at(20, 30), tz)).toBe(true)
   })
 })

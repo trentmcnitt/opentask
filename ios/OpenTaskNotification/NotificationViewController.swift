@@ -114,7 +114,9 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
         memoryId = notification.request.identifier
         let userInfo = notification.request.content.userInfo
         let title = notification.request.content.title
-        let categoryId = notification.request.content.categoryIdentifier
+        // A last-period twin (`REMINDER_NAG_LAST`, `QUOTA_NAG_LAST`,
+        // 2026-12-14) opens the same push checklist as its twin.
+        let categoryId = NotificationCategory.twin(notification.request.content.categoryIdentifier)
 
         isBulkMode = categoryId == NotificationCategory.taskSummary
         isSlotMode = categoryId == NotificationCategory.slotReminder

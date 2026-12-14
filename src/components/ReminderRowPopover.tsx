@@ -168,7 +168,7 @@ function ReminderSummary({
  * (`TrackChipPopover`), at their compact size, so a bubble has one kind of
  * period chip; none is pressed — where the reminder is now is never offered.
  * Moved into a period that has opened, it waits there now and its named
- * push starts at once (RULE RM-MOVE-NAG).
+ * push waits one considering interval from the move (RULE RM-MOVE-NAG).
  */
 function LaterToday({
   reminder,

@@ -485,6 +485,23 @@ export async function sendApnsSlotReminder(
 
 /** The named reminder push's category (reminder-nags.ts). Registered by native builds from PR 3. */
 export const REMINDER_NAG_CATEGORY = 'REMINDER_NAG'
+/** Its twin for a reminder in the day's last period: no "→ Next period" (RULE NAMED-PUSH-LAST). */
+export const REMINDER_NAG_LAST_CATEGORY = 'REMINDER_NAG_LAST'
+
+/**
+ * RULE NAMED-PUSH-LAST: A named reminder or quota-prompt push for an item waiting in the day's
+ *   LAST period (the latest-opening period of the OpenTask day, opened) is sent with its twin
+ *   category, `REMINDER_NAG_LAST` / `QUOTA_NAG_LAST`, which native builds register with the same
+ *   buttons minus "→ Next period"; any earlier period keeps `REMINDER_NAG` / `QUOTA_NAG`. A
+ *   build that doesn't know the twin shows the banner without buttons, and a tap opens the item.
+ * Why: Buttons are per category, so a payload flag can't take one away; "→ Next period" on the
+ *   last period's push had nowhere to go and only said "Already in <period>".
+ * Ruling: Trent 2026-12-14, "Both" (the last period's named pushes don't offer "→ Next period").
+ */
+export function namedPushCategory(kind: 'reminder' | 'prompt', lastPeriod: boolean): string {
+  if (kind === 'reminder') return lastPeriod ? REMINDER_NAG_LAST_CATEGORY : REMINDER_NAG_CATEGORY
+  return lastPeriod ? PROMPT_NAG_LAST_CATEGORY : PROMPT_NAG_CATEGORY
+}
 
 /** One banner per reminder: the APNs collapse id and the Web Push tag. */
 export function reminderCollapseId(taskId: number): string {
@@ -505,6 +522,8 @@ export interface ApnsReminderNagPayload {
   sound: boolean
   /** Another push leads this minute's tick (tick.ts): `interruption-level: passive`, no sound. */
   passive?: boolean
+  /** It waits in the day's last period: category `REMINDER_NAG_LAST` (RULE NAMED-PUSH-LAST). */
+  lastPeriod?: boolean
 }
 
 /**
@@ -517,7 +536,9 @@ export interface ApnsReminderNagPayload {
  * - Category `REMINDER_NAG`: native builds from PR 3 register it with a
  *   "Considered" button (the DONE action, sending `day`); an older build has
  *   no such category, shows the banner without buttons, and a tap opens the
- *   task by `taskId`.
+ *   task by `taskId`. In the day's last period the category is
+ *   `REMINDER_NAG_LAST`: Consider without "→ Next period" (RULE
+ *   NAMED-PUSH-LAST); a build before it shows that banner without buttons.
  * - Thread `ot-reminders`, beside the period pushes; collapse id
  *   `reminder-<id>`, so a repeat replaces the reminder's banner.
  * - `data`: `taskId` (what the `dismiss` silent push matches, so considering
@@ -541,7 +562,7 @@ export function buildReminderNagNotification(
       payload.slotLabel ? reminderPushLabel(payload.slotLabel) : undefined,
     ),
     topic,
-    category: REMINDER_NAG_CATEGORY,
+    category: namedPushCategory('reminder', payload.lastPeriod ?? false),
     threadId: NOTIFICATION_THREADS.reminders,
     collapseId: reminderCollapseId(payload.taskId),
     sound: payload.sound && !payload.passive ? 'default' : undefined,
@@ -574,6 +595,8 @@ export async function sendApnsReminderNag(
 
 /** The named quota-prompt push's category (prompt-nags.ts). Registered by native builds from PR 4b. */
 export const PROMPT_NAG_CATEGORY = 'QUOTA_NAG'
+/** Its twin for a prompt in the day's last period: no "→ Next period" (RULE NAMED-PUSH-LAST). */
+export const PROMPT_NAG_LAST_CATEGORY = 'QUOTA_NAG_LAST'
 
 /** One banner per prompt (`prompt_key`): the APNs collapse id and the Web Push tag. */
 export function promptCollapseId(promptKey: string): string {
@@ -595,6 +618,8 @@ export interface ApnsPromptNagPayload {
   sound: boolean
   /** Another push leads this minute's tick (tick.ts): `interruption-level: passive`, no sound. */
   passive?: boolean
+  /** It waits in the day's last period: category `QUOTA_NAG_LAST` (RULE NAMED-PUSH-LAST). */
+  lastPeriod?: boolean
 }
 
 /**
@@ -609,7 +634,9 @@ export interface ApnsPromptNagPayload {
  *   "Considered" and "Did it" (POST /api/quota-prompts/consider and /did with
  *   the payload's `prompt_key`). An older build has no such category: it
  *   shows the banner without buttons, and a tap opens the task by `taskId`
- *   (`/?task=<id>`, which the web forwards to the quota on /quotas).
+ *   (`/?task=<id>`, which the web forwards to the quota on /quotas). In the
+ *   day's last period the category is `QUOTA_NAG_LAST` instead: the same
+ *   buttons minus "→ Next period" (RULE NAMED-PUSH-LAST).
  * - Thread `ot-reminders`, beside the period pushes and the named reminder
  *   pushes; collapse id `prompt-<prompt_key>`, so a repeat replaces the
  *   prompt's banner, and a daily quota's prompts in two periods are two.
@@ -627,7 +654,7 @@ export function buildPromptNagNotification(
   return new Notification(deviceToken, {
     ...iconed(payload.title, payload.body, payload.subtitle),
     topic,
-    category: PROMPT_NAG_CATEGORY,
+    category: namedPushCategory('prompt', payload.lastPeriod ?? false),
     threadId: NOTIFICATION_THREADS.reminders,
     collapseId: promptCollapseId(payload.promptKey),
     sound: payload.sound && !payload.passive ? 'default' : undefined,

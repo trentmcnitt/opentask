@@ -36,6 +36,26 @@ enum NotificationCategory {
     /// the content extension's category list, so it gets the system's
     /// expanded view.
     static let quotaNag = "QUOTA_NAG"
+    /// The twins for an item in the day's LAST period (2026-12-14, RULE
+    /// NAMED-PUSH-LAST in `src/core/notifications/apns.ts`): the same push,
+    /// sent with a category whose buttons are its twin's minus "→ Next
+    /// period" — buttons are per category, so a payload flag couldn't take
+    /// one away. Everything that keys on a category reads it through `twin`.
+    /// A build from before them shows such a push with no buttons.
+    static let reminderNagLast = "REMINDER_NAG_LAST"
+    static let quotaNagLast = "QUOTA_NAG_LAST"
+
+    /// The category a push is HANDLED as: a last-period twin as its twin
+    /// (`REMINDER_NAG_LAST` → `REMINDER_NAG`, `QUOTA_NAG_LAST` →
+    /// `QUOTA_NAG`), any other as itself. Only registration tells the twins
+    /// apart (`NagChecklist.registeredActions`).
+    static func twin(_ category: String) -> String {
+        switch category {
+        case reminderNagLast: return reminderNag
+        case quotaNagLast: return quotaNag
+        default: return category
+        }
+    }
 }
 
 /// Payload keys of a `REMINDER_NAG` push.

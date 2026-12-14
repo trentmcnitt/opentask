@@ -50,7 +50,7 @@ func notificationActions(_ rows: [TaskNotificationList.Row]) -> [UNNotificationA
 /// Register notification categories for the app.
 /// Called by both AppDelegate (iOS) and WatchAppDelegate (watchOS).
 ///
-/// Six categories:
+/// Eight categories:
 /// - TASK_REMINDER: individual task — Done, Next period and +1hr for this
 ///   task alone, then All → Next period (`TaskNotificationList.registered`,
 ///   2026-11-18; before: Done, +1hr, All +1hr and every "All →" period row)
@@ -81,6 +81,12 @@ func notificationActions(_ rows: [TaskNotificationList.Row]) -> [UNNotificationA
 ///   "Did it" until 2026-11-21), sent by the
 ///   payload's `prompt_key` (`NotificationActionRunner`). No snooze and no
 ///   delete, as for a reminder.
+/// - REMINDER_NAG and QUOTA_NAG also offer "→ Next period" while the day has
+///   two periods or more.
+/// - REMINDER_NAG_LAST, QUOTA_NAG_LAST (2026-12-14, RULE NAMED-PUSH-LAST):
+///   the same pushes for an item in the day's last period — their twin's
+///   buttons minus "→ Next period". Handled as their twins everywhere
+///   (`NotificationCategory.twin`).
 func registerNotificationCategories() {
     let doneAction = UNNotificationAction(
         identifier: NotificationAction.done,
@@ -136,48 +142,37 @@ func registerNotificationCategories() {
         options: []
     )
 
-    let consideredAction = UNNotificationAction(
-        identifier: NotificationAction.done,
-        title: NotificationWords.consider,
-        options: []
-    )
-
-    // "→ Next period" (2026-11-21, the one-day move): offered whenever the
+    // The named pushes' four categories (`NagChecklist.registeredActions`).
+    // "→ Next period" (2026-11-21, the one-day move) is offered whenever the
     // day has two periods or more. After the day's last period opens it moves
     // a leftover into the last period, never past it (Trent, 2026-12-10:
     // "Only up to the last period"); on an item already there it sends
     // nothing and says so (`NotificationActionRunner.alreadyInLastMessage`).
-    // Until 2026-12-10 it was registered only while a period was left to
-    // open, so a Bedtime push offered Consider alone.
-    let moveActions = NagChecklist.offersMove(slots: TimeSlotStore.cachedSlots)
-        ? [UNNotificationAction(identifier: NotificationAction.moveNextPeriod, title: "\u{2192} Next period", options: [])]
-        : []
+    // Since 2026-12-14 the server sends an item already in the last period
+    // with a `_LAST` twin category, registered without it (RULE
+    // NAMED-PUSH-LAST), so that push no longer offers a move that can't go
+    // anywhere.
+    let offersMove = NagChecklist.offersMove(slots: TimeSlotStore.cachedSlots)
+    let namedPushCategories = [
+        NotificationCategory.reminderNag,
+        NotificationCategory.reminderNagLast,
+        NotificationCategory.quotaNag,
+        NotificationCategory.quotaNagLast,
+    ].map { identifier in
+        UNNotificationCategory(
+            identifier: identifier,
+            actions: notificationActions(NagChecklist.registeredActions(category: identifier, offersMove: offersMove)),
+            intentIdentifiers: [],
+            options: []
+        )
+    }
 
-    let reminderNagCategory = UNNotificationCategory(
-        identifier: NotificationCategory.reminderNag,
-        actions: [consideredAction] + moveActions,
-        intentIdentifiers: [],
-        options: []
-    )
-
-    let quotaNagCategory = UNNotificationCategory(
-        identifier: NotificationCategory.quotaNag,
-        actions: [
-            UNNotificationAction(identifier: NotificationAction.considered, title: NotificationWords.consider, options: []),
-            UNNotificationAction(identifier: NotificationAction.didIt, title: NotificationWords.did, options: []),
-        ] + moveActions,
-        intentIdentifiers: [],
-        options: []
-    )
-
-    UNUserNotificationCenter.current().setNotificationCategories([
+    UNUserNotificationCenter.current().setNotificationCategories(Set([
         taskReminderCategory,
         taskSummaryCategory,
         slotReminderCategory,
         taskAddedCategory,
-        reminderNagCategory,
-        quotaNagCategory,
-    ])
+    ] + namedPushCategories))
 }
 
 /// After a bulk snooze: clear the delivered banners of exactly the tasks the
@@ -263,7 +258,7 @@ extension NotificationActionRunner {
         // A quota-prompt banner goes before the call too, whatever the
         // answer: a success, another day's key (Considered: quiet; Did it:
         // the device says so) or a failure — as for any task banner.
-        let isPrompt = category == NotificationCategory.quotaNag
+        let isPrompt = NotificationCategory.twin(category) == NotificationCategory.quotaNag
         if isSummary || isPrompt || (!isSlot && userInfo["taskId"] as? Int != nil) {
             center.removeDeliveredNotifications(withIdentifiers: ownBanner)
         }

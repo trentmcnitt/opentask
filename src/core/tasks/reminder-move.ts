@@ -62,10 +62,11 @@ export interface MoveForTodayResult {
  * RULE RM-MOVE-TARGET: A one-day move goes to any period of today other than the item's own
  *   (a moved item's own is the one it was moved to): earlier or later, open or not; never to
  *   Anytime. Every item must be waiting today in a period (not Anytime). Moved into a period
- *   that has opened, the item waits there now: it is in that period's list at once, and a
- *   Medium+ named push starts at once (its pacing floor is the move, RULE RM-MOVE-NAG).
+ *   that has opened, the item waits there now: it is in that period's list at once, and its
+ *   Medium+ named push waits one considering interval from the move (RULE RM-MOVE-NAG, since
+ *   2026-12-14; it started at once before).
  * Why: "Not now" and "I meant to do this earlier" are both a move; a move into an open period
- *   is a deliberate "now", so it nags now.
+ *   puts the item in that period's list now.
  * Ruling: Trent 2026-11-27 (via the design session): "this should allow moving reminders
  *   earlier as well", overruling the 2026-11-21 later-only rule.
  */
@@ -97,7 +98,8 @@ export function moveForToday(input: MoveForTodayInput): MoveForTodayResult {
 
   const { promptSlot } = assertMovable({ userId, timezone, now, slots, target, ids, keys })
 
-  // `at`: the move's own time, the named push's pacing floor (RULE RM-MOVE-NAG).
+  // `at`: the move's own time; moved into an opened period, the named push is
+  // paced from it as if pushed then (RULE RM-MOVE-NAG).
   const move: DayMove = { date, slot_id: target.id, at: now.toISOString() }
   const pDate = promptDate(timezone, dayStart, now)
   const quotaIds = [...new Set(keys.map((k) => promptSlot.get(k)!.taskId))]
