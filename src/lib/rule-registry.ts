@@ -1087,6 +1087,15 @@ export const RULE_REGISTRY = {
       'tests/behavioral/qn-prompt-pushes.test.ts#QN-P-MOVE',
     ],
   },
+  'NAMED-PUSH-LAST': {
+    home: 'src/core/notifications/apns.ts',
+    symbol: 'export function namedPushCategory',
+    pins: [
+      'tests/behavioral/rm-reminder-nags.test.ts#RR-LAST',
+      'tests/behavioral/qn-prompt-pushes.test.ts#QN-P-LAST',
+      'tests/behavioral/rm-last-category-gate.test.ts#RR-LAST-GATE',
+    ],
+  },
   'RM-MOVE-NEXT': {
     home: 'src/lib/reminder-move.ts',
     symbol: 'export function nextPeriodMove',

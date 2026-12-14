@@ -469,6 +469,8 @@ describe('QN-P06 the lead order: prompts rank with reminders of their priority',
       body: 'Early morning · 0/3 this week · 1 more waiting',
       sound: true,
       passive: false,
+      // Early morning is not the day's last period (RULE NAMED-PUSH-LAST).
+      lastPeriod: false,
     })
     expect(vi.mocked(sendApnsNotification).mock.calls[0][1]).toMatchObject({
       interruptionLevel: 'passive',
@@ -940,43 +942,130 @@ describe('QN-P13 user-level changes dismiss the prompt banners they end', () => 
   })
 })
 
-describe('QN-P-MOVE a moved prompt’s push (RULE RM-MOVE-NAG, 2026-11-27)', () => {
-  const tick = (now: Date) => planTick([PROMPT_NAG_SOURCE], now, CHANNELS).sends.length > 0
-
-  test('pushed at Midday; moved back to Morning, pushed at the next tick, then on its cadence', () => {
-    const q = quota(2, {}, 'Midday')
-    expect(tick(at(12))).toBe(true)
-    vi.setSystemTime(at(13, 10))
-    expect(pendingPromptNags(at(13, 10))).toEqual([])
+/**
+ * QN-P-MOVE (RULE RM-MOVE-NAG, Trent 2026-12-14 "Both"): a prompt moved into
+ * a period that has already opened is paced as if pushed at the move, as a
+ * reminder is — the next named push waits one considering interval at the
+ * quota's priority, on the mark nearest move + interval. Into a period still
+ * ahead, its first push is at that period's open. Until 2026-12-14 a move
+ * into an open period pushed at the next minute's tick.
+ */
+describe('QN-P-MOVE a moved prompt’s push (RULE RM-MOVE-NAG, 2026-12-14)', () => {
+  const move = (promptKey: string, label: string, now: Date) =>
     moveForToday({
       userId: TEST_USER_ID,
       userTimezone: tz,
       ids: [],
-      promptKeys: [key(q.id)],
-      slotId: slotId('Morning'),
-      now: at(13, 10),
+      promptKeys: [promptKey],
+      slotId: slotId(label),
+      now,
     })
-    expect(pendingPromptNags(at(13, 11))).toMatchObject([
-      { promptKey: key(q.id), slotLabel: 'Morning' },
-    ])
-    expect(tick(at(13, 11))).toBe(true)
-    expect(pendingPromptNags(at(13, 12))).toEqual([])
+
+  test('High, pushed at Midday; moved back to Morning at 13:10: nothing at the next tick, the next push at 13:30', () => {
+    const q = quota(3, {}, 'Midday')
+    expect(tick(at(12))).toHaveLength(1)
+    vi.setSystemTime(at(13, 10))
+    move(key(q.id), 'Morning', at(13, 10))
+    expect(pendingPromptNags(at(13, 11))).toEqual([])
+    expect(firing(at(13, 11), at(14, 0))).toEqual(['15 13:30', '15 14:00'])
   })
 
-  test('moved from a period still ahead into an open one: pushed at the next tick (the gate sees the move)', () => {
-    const q = quota(2, {}, 'Evening')
+  test('Medium, pushed at Midday; moved back to Morning at 13:10: the next push at 15:00', () => {
+    const q = quota(2, {}, 'Midday')
+    expect(tick(at(12))).toHaveLength(1)
+    vi.setSystemTime(at(13, 10))
+    move(key(q.id), 'Morning', at(13, 10))
+    expect(pendingPromptNags(at(13, 11))).toEqual([])
+    expect(firing(at(13, 11), at(15, 30))).toEqual(['15 15:00'])
+  })
+
+  test('moved from a period still ahead into an open one: it waits too (the gate sees the move)', () => {
+    const q = quota(3, {}, 'Evening')
     vi.setSystemTime(at(10))
     expect(pendingPromptNags(at(10))).toEqual([])
+    move(key(q.id), 'Morning', at(10))
+    expect(pendingPromptNags(at(10, 1))).toEqual([])
+    expect(pendingPromptNags(at(10, 30))).toMatchObject([
+      { promptKey: key(q.id), slotLabel: 'Morning' },
+    ])
+    expect(pendingPromptNags(at(10, 30))).toEqual(pendingPromptNags(at(10, 30), { skipGate: true }))
+  })
+
+  test('moved into a period still ahead: its first push at that period’s open, as before', () => {
+    const q = quota(3, {}, 'Morning')
+    expect(tick(at(9))).toHaveLength(1)
+    vi.setSystemTime(at(10))
+    move(key(q.id), 'Afternoon', at(10))
+    expect(firing(at(10, 1), at(16))).toEqual(['15 16:00'])
+  })
+})
+
+/**
+ * QN-P-LAST (RULE NAMED-PUSH-LAST, 2026-12-14): a prompt waiting in the day's
+ * last period is pushed with `QUOTA_NAG_LAST` (Consider and Did, no "→ Next
+ * period"); an earlier period keeps `QUOTA_NAG`.
+ */
+describe('QN-P-LAST the last period’s prompt push has no "→ Next period" (RULE NAMED-PUSH-LAST)', () => {
+  test('Morning: QUOTA_NAG; Evening (the day’s last period): QUOTA_NAG_LAST', async () => {
+    const morning = quota(3, { title: 'Synthetic morning' }, 'Morning')
+    const evening = quota(3, { title: 'Synthetic evening' }, 'Evening')
+    expect(pendingPromptNags(at(9))).toMatchObject([
+      { promptKey: key(morning.id), lastPeriod: false },
+    ])
+    await runTick([PROMPT_NAG_SOURCE], at(9), CHANNELS)
+    expect(vi.mocked(sendApnsPromptNag).mock.calls[0][1]).toMatchObject({
+      promptKey: key(morning.id),
+      lastPeriod: false,
+    })
+    vi.mocked(sendApnsPromptNag).mockClear()
+    vi.setSystemTime(at(20, 30))
+    await runTick([PROMPT_NAG_SOURCE], at(20, 30), CHANNELS)
+    const sent = vi.mocked(sendApnsPromptNag).mock.calls.map(([, p]) => [p.promptKey, p.lastPeriod])
+    expect(sent).toEqual(
+      expect.arrayContaining([
+        [key(evening.id), true],
+        [key(morning.id), false],
+      ]),
+    )
+  })
+
+  test('the payload: lastPeriod → QUOTA_NAG_LAST, otherwise QUOTA_NAG; nothing else changes', () => {
+    const base = {
+      taskId: 41,
+      promptKey: 'q:41:0:2026-01-15',
+      title: 'Synthetic quota',
+      body: 'Evening · 1/3 this week',
+      sound: true,
+    }
+    const build = (lastPeriod: boolean) =>
+      JSON.parse(
+        JSON.stringify(
+          buildPromptNagNotification('token', 'topic', { ...base, lastPeriod }).buildApnsOptions(),
+        ),
+      )
+    const last = build(true)
+    const earlier = build(false)
+    expect(last.aps.category).toBe('QUOTA_NAG_LAST')
+    expect(earlier.aps.category).toBe('QUOTA_NAG')
+    expect({ ...last, aps: { ...last.aps, category: null } }).toEqual({
+      ...earlier,
+      aps: { ...earlier.aps, category: null },
+    })
+  })
+
+  test('moved into the last period, its push is QUOTA_NAG_LAST', () => {
+    const q = quota(3, {}, 'Midday')
+    vi.setSystemTime(at(21))
     moveForToday({
       userId: TEST_USER_ID,
       userTimezone: tz,
       ids: [],
       promptKeys: [key(q.id)],
-      slotId: slotId('Morning'),
-      now: at(10),
+      slotId: slotId('Evening'),
+      now: at(21),
     })
-    expect(pendingPromptNags(at(10, 1))).toMatchObject([
-      { promptKey: key(q.id), slotLabel: 'Morning' },
+    expect(pendingPromptNags(at(21, 30))).toMatchObject([
+      { promptKey: key(q.id), slotLabel: 'Evening', lastPeriod: true },
     ])
   })
 })

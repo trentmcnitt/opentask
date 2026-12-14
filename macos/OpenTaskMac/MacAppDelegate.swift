@@ -310,7 +310,7 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationC
             // A quota is never in the badge, so its push skips the refresh,
             // as a slot's does.
             if categoryId != NotificationCategory.slotReminder,
-               categoryId != NotificationCategory.quotaNag,
+               NotificationCategory.twin(categoryId) != NotificationCategory.quotaNag,
                outcome != .missingTaskId {
                 await refreshBadgeFromServer()
             }

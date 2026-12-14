@@ -5508,6 +5508,18 @@ paths:
                   enum: [production, development]
                   default: production
                   description: Any value other than `development` is stored as `production`.
+                capabilities:
+                  type: array
+                  items:
+                    type: string
+                  example: [last_category]
+                  description: >-
+                    What the registering build can show. `last_category`: it registers the
+                    `REMINDER_NAG_LAST` / `QUOTA_NAG_LAST` notification categories, so the
+                    named pushes for an item in the day's last period are sent with them.
+                    Omitted (every older build): none. Re-registering replaces the stored
+                    value. Unknown values are ignored; anything but an array of strings is a
+                    400.
       responses:
         '200':
           description: Registered

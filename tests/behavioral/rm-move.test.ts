@@ -265,29 +265,83 @@ describe('RM-MV-05 a quota prompt moves for today the same way', () => {
   })
 })
 
-describe('RM-MV-06 moved into an open period, the named push starts at once (RM-MOVE-NAG)', () => {
+/**
+ * RM-MV-06 (RULE RM-MOVE-NAG, Trent 2026-12-14 "Both"): moved into a period
+ * that has already opened, a Medium+ reminder is paced as if pushed at the
+ * move — its next named push waits one considering interval at its priority
+ * (the slot_nag rung: Medium 120, High 30 with the shipped tiers), on the
+ * clock mark nearest move + interval. Until 2026-12-14 it was pushed at the
+ * next minute's tick.
+ */
+describe('RM-MV-06 moved into an open period, the named push waits one interval (RM-MOVE-NAG)', () => {
   const tick = (now: Date) =>
     planTick([REMINDER_NAG_SOURCE], now, { apns: true, webPush: true }).sends.length > 0
+  /** Every minute from `from` to `to` (inclusive) a named push went out, as "HH:mm". */
+  const firing = (from: Date, to: Date) => {
+    const fired: string[] = []
+    for (let t = from.getTime(); t <= to.getTime(); t += 60_000) {
+      if (tick(new Date(t))) fired.push(DateTime.fromMillis(t).setZone(tz).toFormat('HH:mm'))
+    }
+    return fired
+  }
 
-  test('pushed at Midday; moved back to Morning at 13:10, pushed at the next tick, then on its cadence', () => {
+  test('Medium, pushed at Midday, moved back to Morning at 13:10: nothing at the next tick, the next push at 15:00', () => {
     const r = reminder(2, 12, 30) // Medium, Midday
     expect(tick(at(12))).toBe(true)
     vi.setSystemTime(at(13, 10))
-    expect(pendingReminderNags(at(13, 10))).toEqual([]) // its cadence has not come round
     move([r.id], 'Morning')
-    expect(pendingReminderNags(at(13, 11))).toMatchObject([{ taskId: r.id, slotLabel: 'Morning' }])
-    expect(tick(at(13, 11))).toBe(true)
-    expect(pendingReminderNags(at(13, 12))).toEqual([]) // then its cadence again
+    expect(pendingReminderNags(at(13, 11))).toEqual([])
+    // 120 from the move: 15:10, whose nearest mark (grid 60) is 15:00. Its
+    // old cadence (14:00, from the 12:00 push) is not kept.
+    expect(firing(at(13, 11), at(17, 30))).toEqual(['15:00', '17:00'])
+    expect(periodOf(r.id, at(15))).toBe('Morning')
   })
 
-  test('undo puts the old floor back: no stray push', () => {
+  test('High, pushed at Midday, moved back to Morning at 13:10: nothing at the next tick, the next push at 13:30', () => {
+    const r = reminder(3, 12, 30) // High, Midday
+    expect(tick(at(12))).toBe(true)
+    expect(firing(at(12, 1), at(13, 9))).toEqual(['12:30', '13:00'])
+    vi.setSystemTime(at(13, 10))
+    move([r.id], 'Morning')
+    expect(pendingReminderNags(at(13, 11))).toEqual([])
+    // 30 from the move: 13:40, whose nearest mark (grid 30) is 13:30.
+    expect(firing(at(13, 11), at(14, 30))).toEqual(['13:30', '14:00', '14:30'])
+  })
+
+  test('never pushed before (its own period still ahead), moved into an open one: it still waits', () => {
+    const r = reminder(3, 16, 30) // High, Afternoon
+    vi.setSystemTime(at(10))
+    expect(pendingReminderNags(at(10))).toEqual([])
+    move([r.id], 'Morning')
+    // The cheap gate reads the same pacing: it never changes the answer.
+    for (const minute of [1, 29, 30]) {
+      expect(pendingReminderNags(at(10, minute))).toEqual(
+        pendingReminderNags(at(10, minute), { skipGate: true }),
+      )
+    }
+    expect(firing(at(10, 1), at(10, 30))).toEqual(['10:30'])
+  })
+
+  test('undo puts the old pacing back: its old cadence, 14:00 from the 12:00 push', () => {
     const r = reminder(2, 12, 30)
     expect(tick(at(12))).toBe(true)
     vi.setSystemTime(at(13, 10))
     move([r.id], 'Morning')
     executeUndo(TEST_USER_ID)
     expect(periodOf(r.id, at(13, 11))).toBe('Midday')
-    expect(pendingReminderNags(at(13, 11))).toEqual([])
+    // The move would have held it to 15:00; undone, its 12:00 cadence stands.
+    expect(firing(at(13, 11), at(14, 30))).toEqual(['14:00'])
+  })
+
+  test('redo puts the move, and its pacing, back: 15:00, not 14:00', () => {
+    const r = reminder(2, 12, 30)
+    expect(tick(at(12))).toBe(true)
+    vi.setSystemTime(at(13, 10))
+    move([r.id], 'Morning')
+    executeUndo(TEST_USER_ID)
+    executeRedo(TEST_USER_ID)
+    expect(periodOf(r.id, at(13, 11))).toBe('Morning')
+    expect(firing(at(13, 11), at(15, 30))).toEqual(['15:00'])
   })
 
   test('moved into a period still ahead, the period’s open is the floor, as before', () => {

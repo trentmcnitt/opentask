@@ -158,10 +158,27 @@ export function lastPeriodReached(
   dayStart: string,
 ): TimeSlot | null {
   if (currents.length === 0) return null
+  const last = lastOpenedPeriod(slots, now, timezone, dayStart)
+  if (!last) return null
+  return currents.every((current) => current?.id === last.id) ? last : null
+}
+
+/**
+ * The day's last period — the one that opens latest in the OpenTask day, by
+ * instant (a 01:00 after a 03:00 day start is last) — once it has opened;
+ * null before then or with no timed period. `lastPeriodReached`'s test, and
+ * the named pushes' (RULE NAMED-PUSH-LAST, src/core/notifications/apns.ts).
+ */
+export function lastOpenedPeriod(
+  slots: readonly TimeSlot[],
+  now: Date,
+  timezone: string,
+  dayStart: string,
+): TimeSlot | null {
   const date = openTaskDayOf(now, timezone, dayStart)
   const last = dayPeriods(slots, date, timezone, dayStart).at(-1)
   if (!last || now.getTime() < last.at.getTime()) return null
-  return currents.every((current) => current?.id === last.slot.id) ? last.slot : null
+  return last.slot
 }
 
 /** The verb's word: "Next period", or "Next period · Bedtime" when it goes to the day's last period because none opens later. */

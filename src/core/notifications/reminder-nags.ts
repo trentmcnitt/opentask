@@ -31,7 +31,14 @@
  * PACING: `nag_sends`, one row per reminder, key `reminder-<taskId>`, with no
  * date. Due when `last === null || last < periodOpenedAt || now >=
  * nextNagAt(last, I)` — the `since` floor of `claimNagSend` is the period's
- * open, so each day starts afresh whatever the rung. The claim is the
+ * open, so each day starts afresh whatever the rung. A reminder moved today
+ * into a period that had already opened is paced as if pushed at the move
+ * (`restFrom`, RULE RM-MOVE-NAG): its next push waits for the mark nearest
+ * move + I.
+ *
+ * CATEGORY: `REMINDER_NAG`, or `REMINDER_NAG_LAST` when the reminder waits in
+ * the day's last period (`lastOpenedPeriodId`, RULE NAMED-PUSH-LAST in apns.ts):
+ * the same push with no "→ Next period" button. The claim is the
  * compare-and-swap the other nags use, under the tick's per-minute claim
  * (`tick-reminder-nags`). The weekly purge drops the rows of reminders that
  * are gone (`purgeGoneReminderNags`). A cheap gate (`mayBeDue`, from the rows
@@ -81,7 +88,7 @@ import {
   type TickSource,
 } from '@/core/notifications/tick'
 import { sendOnChannels } from '@/core/notifications/channels'
-import { moveFloor, openedPeriods } from '@/core/notifications/named-push-state'
+import { lastOpenedPeriodId, moveFloor, openedPeriods } from '@/core/notifications/named-push-state'
 
 // "Does a named push still stand?" lives in named-push-state.ts (the task
 // mutations ask it there); re-exported for this module's existing importers.
@@ -112,6 +119,10 @@ export interface PendingReminderNag {
   reminderDay: string
   /** When its period opened today: the `since` floor of the claim. */
   periodOpenedAt: Date
+  /** A move today into its period after it opened: paced as if pushed then (RULE RM-MOVE-NAG). */
+  restFrom?: Date
+  /** It waits in the day's last period: sent as `REMINDER_NAG_LAST` (RULE NAMED-PUSH-LAST). */
+  lastPeriod: boolean
   /** The slot nag's rung for its priority (minutes). */
   intervalMinutes: number
   /** The user's zone, whose clock marks the repeats land on. */
@@ -207,8 +218,8 @@ function mayBeDue(
   if (c.rrule && withinDay(c.last_completed_at, periods.day)) return false
   const interval = nagIntervalMinutes('slot_nag', c.priority, tiers)
   if (interval <= 0) return false
-  const floor = moveFloor(openedAt, parseDayMove(c.day_move), periods.day.date)
-  return dueAfter(c.last_sent_at, interval, now, timezone, floor)
+  const pacing = moveFloor(openedAt, parseDayMove(c.day_move), periods.day.date)
+  return dueAfter(c.last_sent_at, interval, now, timezone, pacing.since, pacing.restFrom)
 }
 
 /**
@@ -235,18 +246,22 @@ export function pendingReminderNags(
       continue
     }
 
+    // The day's last period, once per user (RULE NAMED-PUSH-LAST).
+    const lastSlotId = lastOpenedPeriodId(periods, now, user.timezone)
     for (const group of getRemindersBySlot(user.id, user.timezone, now)) {
       // Anytime (no slot) never opens; a period still ahead has not opened.
       const openedAt = group.slot ? periods.opened.get(group.slot.id) : undefined
       if (!group.slot || !openedAt) continue
+      const lastPeriod = group.slot.id === lastSlotId
       for (const task of group.reminders) {
         if (!getsNamedPush(task)) continue
         const priority = task.priority ?? 0
         const interval = nagIntervalMinutes('slot_nag', priority, tiers)
         if (interval <= 0) continue
         const key = reminderNagKey(task.id)
-        const floor = moveFloor(openedAt, task.day_move, periods.day.date)
-        if (!nagSendDue(user.id, key, interval, now, user.timezone, floor)) continue
+        // Moved here after it opened: paced from the move (RULE RM-MOVE-NAG).
+        const { restFrom } = moveFloor(openedAt, task.day_move, periods.day.date)
+        if (!nagSendDue(user.id, key, interval, now, user.timezone, openedAt, restFrom)) continue
         pending.push({
           userId: user.id,
           taskId: task.id,
@@ -254,7 +269,9 @@ export function pendingReminderNags(
           priority,
           slotLabel: group.slot.label,
           reminderDay: periods.day.date,
-          periodOpenedAt: floor,
+          periodOpenedAt: openedAt,
+          restFrom,
+          lastPeriod,
           intervalMinutes: interval,
           timezone: user.timezone,
         })
@@ -310,6 +327,7 @@ async function sendReminderNag(
           reminderDay: nag.reminderDay,
           sound: reminderSounds(nag.priority),
           passive: delivery.passive,
+          lastPeriod: nag.lastPeriod,
         }),
     },
     'Reminder push error:',
@@ -319,7 +337,8 @@ async function sendReminderNag(
 
 /**
  * This minute's named reminder pushes as tick sends (tick.ts). The claim is
- * the `nag_sends` compare-and-swap, floored at the period's open.
+ * the `nag_sends` compare-and-swap, floored at the period's open (and resting
+ * from a move into it after it opened, RULE RM-MOVE-NAG).
  */
 export function planReminderNagSends(now: Date, channels: Channels): SourcePlan {
   if (!channels.webPush && !channels.apns) return { sends: [] }
@@ -338,6 +357,7 @@ export function planReminderNagSends(now: Date, channels: Channels): SourcePlan 
           now,
           nag.timezone,
           nag.periodOpenedAt,
+          nag.restFrom,
         )
         if (won) {
           log.info(

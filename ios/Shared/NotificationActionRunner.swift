@@ -47,6 +47,12 @@ import Foundation
 ///   `public/sw.js`). Any other error propagates as for every action. A body
 ///   tap opens the prompt's row on /reminders (`.openPrompt`). Its own case,
 ///   not the task branch, which would honour Done, +1hr and the sweeps.
+/// - `REMINDER_NAG_LAST` / `QUOTA_NAG_LAST` (2026-12-14, the day's last
+///   period): exactly their twins (`NotificationCategory.twin`); they are
+///   registered without "→ Next period", so that button never comes from
+///   them. A build from before them doesn't know them: iOS shows the banner
+///   with no buttons, and a body tap reaches that build's `default` branch,
+///   which opens the task by `taskId` (`.openTask`) and sends nothing.
 /// - anything else is a task notification and needs `taskId`: Done, +1hr,
 ///   the custom time, and the bulk snoozes — which pass the task as
 ///   `include_task_ids`, so the task whose banner was tapped moves even when
@@ -184,7 +190,9 @@ enum NotificationActionRunner {
         day: OpenTaskDay = DayStartStore.current,
         dismissAfterSweep: (APIClient.BulkSnoozeResult) async -> Void
     ) async throws -> Outcome {
-        switch category {
+        // A last-period twin (`REMINDER_NAG_LAST`, `QUOTA_NAG_LAST`) is its
+        // twin here: only its registered buttons differ (no "→ Next period").
+        switch NotificationCategory.twin(category) {
         case NotificationCategory.taskSummary:
             return try await performSummary(
                 action: action, customDueAt: customDueAt, api: api, dismissAfterSweep: dismissAfterSweep

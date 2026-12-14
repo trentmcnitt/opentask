@@ -879,4 +879,107 @@ final class NotificationActionRunnerTests: XCTestCase {
             XCTAssertFalse(outcome.changedServerState, "\(outcome)")
         }
     }
+
+    // MARK: - The last period's twins (REMINDER_NAG_LAST, QUOTA_NAG_LAST; 2026-12-14, RULE NAMED-PUSH-LAST)
+
+    func testLastPeriodTwinIdentifiers() {
+        XCTAssertEqual(NotificationCategory.reminderNagLast, "REMINDER_NAG_LAST")
+        XCTAssertEqual(NotificationCategory.quotaNagLast, "QUOTA_NAG_LAST")
+        XCTAssertEqual(NotificationCategory.twin(NotificationCategory.reminderNagLast), NotificationCategory.reminderNag)
+        XCTAssertEqual(NotificationCategory.twin(NotificationCategory.quotaNagLast), NotificationCategory.quotaNag)
+        for other in [
+            NotificationCategory.reminderNag, NotificationCategory.quotaNag, NotificationCategory.taskReminder,
+            NotificationCategory.taskSummary, NotificationCategory.slotReminder, NotificationCategory.taskAdded, "",
+        ] {
+            XCTAssertEqual(NotificationCategory.twin(other), other)
+        }
+    }
+
+    /// The registered buttons: each twin is its non-last category minus
+    /// "→ Next period", whatever the day's periods; the non-last ones offer
+    /// it while the day has two periods or more.
+    func testTheLastPeriodTwinsNeverRegisterTheMove() {
+        let ids = { (category: String, offersMove: Bool) in
+            NagChecklist.registeredActions(category: category, offersMove: offersMove).map(\.identifier)
+        }
+        let move = NotificationAction.moveNextPeriod
+        XCTAssertEqual(ids(NotificationCategory.reminderNag, true), [NotificationAction.done, move])
+        XCTAssertEqual(ids(NotificationCategory.reminderNag, false), [NotificationAction.done])
+        XCTAssertEqual(ids(NotificationCategory.quotaNag, true), [NotificationAction.considered, NotificationAction.didIt, move])
+        XCTAssertEqual(ids(NotificationCategory.quotaNag, false), [NotificationAction.considered, NotificationAction.didIt])
+        for offersMove in [true, false] {
+            XCTAssertEqual(ids(NotificationCategory.reminderNagLast, offersMove), [NotificationAction.done])
+            XCTAssertEqual(
+                ids(NotificationCategory.quotaNagLast, offersMove), [NotificationAction.considered, NotificationAction.didIt]
+            )
+            XCTAssertEqual(ids(NotificationCategory.taskReminder, offersMove), [])
+        }
+        let titles = NagChecklist.registeredActions(category: NotificationCategory.quotaNag, offersMove: true).map(\.title)
+        XCTAssertEqual(titles, [NotificationWords.consider, NotificationWords.did, "\u{2192} Next period"])
+        XCTAssertEqual(
+            NagChecklist.registeredActions(category: NotificationCategory.reminderNagLast, offersMove: true).map(\.title),
+            [NotificationWords.consider]
+        )
+    }
+
+    /// The content extension lists every category whose long-press is a
+    /// checklist, the twins included: a twin left out would get the system's
+    /// default view instead of the push checklist.
+    func testTheContentExtensionListsTheTwins() throws {
+        let plist = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("OpenTaskNotification/Info.plist")
+        let root = try XCTUnwrap(
+            PropertyListSerialization.propertyList(from: Data(contentsOf: plist), format: nil) as? [String: Any]
+        )
+        let attributes = (root["NSExtension"] as? [String: Any])?["NSExtensionAttributes"] as? [String: Any]
+        let categories = try XCTUnwrap(attributes?["UNNotificationExtensionCategory"] as? [String])
+        for category in [
+            NotificationCategory.reminderNag, NotificationCategory.reminderNagLast,
+            NotificationCategory.quotaNag, NotificationCategory.quotaNagLast,
+        ] {
+            XCTAssertTrue(categories.contains(category), category)
+        }
+    }
+
+    /// `REMINDER_NAG_LAST` is handled exactly as `REMINDER_NAG`.
+    func testTheReminderTwinActsAsItsTwin() async throws {
+        let last = NotificationCategory.reminderNagLast
+        let considered = try await run(last, .button(NotificationAction.done), userInfo: reminderInfo)
+        let tapped = try await run(last, .bodyTap, userInfo: reminderInfo)
+        let other = try await run(last, .button(NotificationAction.snooze1hr), userInfo: reminderInfo)
+        XCTAssertEqual(considered, .reminderConsidered(taskId: 42, considered: true))
+        XCTAssertEqual(tapped, .openTask(taskId: 42))
+        XCTAssertEqual(other, .ignored)
+        XCTAssertEqual(api.calls, [.markDoneOnDay(42, "2026-01-15")])
+    }
+
+    /// `QUOTA_NAG_LAST` is handled exactly as `QUOTA_NAG`: by `prompt_key`.
+    func testTheQuotaTwinActsAsItsTwin() async throws {
+        let last = NotificationCategory.quotaNagLast
+        let considered = try await run(last, .button(NotificationAction.considered), userInfo: quotaInfo)
+        let did = try await run(last, .button(NotificationAction.didIt), userInfo: quotaInfo)
+        let tapped = try await run(last, .bodyTap, userInfo: quotaInfo)
+        XCTAssertEqual(considered, .promptConsidered(promptKey: promptKey))
+        XCTAssertEqual(did, .promptDid(promptKey: promptKey))
+        XCTAssertEqual(tapped, .openPrompt(promptKey: promptKey))
+        XCTAssertEqual(
+            api.calls, [.considerPrompts([promptKey]), .didPrompts([promptKey], ProgressSource.forNotificationActions)]
+        )
+    }
+
+    /// An older build doesn't know the twins: it reaches its `default`
+    /// branch, as this build does with any category it doesn't know. With no
+    /// registered buttons only the body tap can arrive, and it opens the
+    /// task by `taskId` (a quota's id for a prompt push) and sends nothing.
+    func testACategoryThisBuildDoesNotKnowOnlyOpensTheTask() async throws {
+        let unknown = "REMINDER_NAG_SOMEDAY"
+        XCTAssertEqual(NotificationCategory.twin(unknown), unknown)
+        let reminderTap = try await run(unknown, .bodyTap, userInfo: reminderInfo)
+        let quotaTap = try await run(unknown, .bodyTap, userInfo: quotaInfo)
+        XCTAssertEqual(reminderTap, .openTask(taskId: 42))
+        XCTAssertEqual(quotaTap, .openTask(taskId: 42))
+        XCTAssertEqual(api.calls, [])
+        XCTAssertEqual(dismissed, [])
+    }
 }

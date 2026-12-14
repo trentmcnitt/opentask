@@ -37,6 +37,11 @@ function lastSent(userId: number, key: string): string | null {
  * mark has come — or, with a `since` floor, `last` is from before it (a named
  * reminder push restarts at its period's open each day, whatever the rung:
  * reminder-nags.ts).
+ *
+ * `restFrom` (RULE RM-MOVE-NAG, named-push-state.ts): an instant paced as if
+ * a send had gone out then — a move into a period that had already opened.
+ * The last send counts as the later of `last` and `restFrom` (never sent:
+ * `restFrom`), so the next one waits for the mark after it.
  */
 export function dueAfter(
   last: string | null,
@@ -44,7 +49,11 @@ export function dueAfter(
   now: Date,
   timezone: string,
   since?: Date,
+  restFrom?: Date,
 ): boolean {
+  if (restFrom && (last === null || new Date(last).getTime() < restFrom.getTime())) {
+    last = restFrom.toISOString()
+  }
   if (last === null) return true
   if (since && new Date(last).getTime() < since.getTime()) return true
   return minuteIndex(now) >= minuteIndex(nextNagAt(last, intervalMinutes, timezone))
@@ -77,6 +86,7 @@ export function nagPace(
 /**
  * Whether `key` may send for `userId` at `now`: the mark after its last send
  * has come, or (with `since`) its last send is from before `since`.
+ * `restFrom` as in `dueAfter`.
  */
 export function nagSendDue(
   userId: number,
@@ -85,8 +95,9 @@ export function nagSendDue(
   now: Date,
   timezone: string,
   since?: Date,
+  restFrom?: Date,
 ): boolean {
-  return dueAfter(lastSent(userId, key), intervalMinutes, now, timezone, since)
+  return dueAfter(lastSent(userId, key), intervalMinutes, now, timezone, since, restFrom)
 }
 
 /**
@@ -99,7 +110,8 @@ export function nagSendDue(
 /**
  * CLAIM a send: true when this call may send, recording `now` as the last
  * send. A second claim for the same moment — a double tick — loses. `since`
- * as in `nagSendDue`.
+ * and `restFrom` as in `nagSendDue`; the compare-and-swap is on the stored
+ * value, never on `restFrom`.
  */
 export function claimNagSend(
   userId: number,
@@ -108,10 +120,12 @@ export function claimNagSend(
   now: Date,
   timezone: string,
   since?: Date,
+  restFrom?: Date,
 ): boolean {
   const db = getDb()
   const last = lastSent(userId, key)
   const at = now.toISOString()
+  if (!dueAfter(last, intervalMinutes, now, timezone, since, restFrom)) return false
   if (last === null) {
     return (
       db
@@ -119,7 +133,6 @@ export function claimNagSend(
         .run(userId, key, at).changes === 1
     )
   }
-  if (!dueAfter(last, intervalMinutes, now, timezone, since)) return false
   return (
     db
       .prepare(
