@@ -59,6 +59,8 @@ interface ApnsDeviceRow {
   device_token: string
   bundle_id: string
   environment: string
+  /** 1 when the device's build registers the last-period twins (RULE NAMED-PUSH-LAST). */
+  supports_last_category: number
 }
 
 /** Error reasons that indicate the device token is no longer valid. */
@@ -133,7 +135,8 @@ async function sendToAllDevices(
   const devices = (
     db
       .prepare(
-        'SELECT id, device_token, bundle_id, environment FROM apns_devices WHERE user_id = ?',
+        `SELECT id, device_token, bundle_id, environment, supports_last_category
+         FROM apns_devices WHERE user_id = ?`,
       )
       .all(userId) as ApnsDeviceRow[]
   ).filter((device) => !includeDevice || includeDevice(device))
@@ -489,18 +492,37 @@ export const REMINDER_NAG_CATEGORY = 'REMINDER_NAG'
 export const REMINDER_NAG_LAST_CATEGORY = 'REMINDER_NAG_LAST'
 
 /**
+ * The `capabilities` value a native build sends to POST /api/push/apns/register
+ * when it registers the last-period twins (stored as
+ * `apns_devices.supports_last_category`).
+ */
+export const APNS_CAPABILITY_LAST_CATEGORY = 'last_category'
+
+/**
  * RULE NAMED-PUSH-LAST: A named reminder or quota-prompt push for an item waiting in the day's
  *   LAST period (the latest-opening period of the OpenTask day, opened) is sent with its twin
  *   category, `REMINDER_NAG_LAST` / `QUOTA_NAG_LAST`, which native builds register with the same
- *   buttons minus "→ Next period"; any earlier period keeps `REMINDER_NAG` / `QUOTA_NAG`. A
- *   build that doesn't know the twin shows the banner without buttons, and a tap opens the item.
+ *   buttons minus "→ Next period" — but only to a device whose build said so when it registered
+ *   (`supports_last_category`, `lastPeriodFor`). Every other device, and any earlier period,
+ *   gets `REMINDER_NAG` / `QUOTA_NAG` as before, dead "→ Next period" included.
  * Why: Buttons are per category, so a payload flag can't take one away; "→ Next period" on the
- *   last period's push had nowhere to go and only said "Already in <period>".
- * Ruling: Trent 2026-12-14, "Both" (the last period's named pushes don't offer "→ Next period").
+ *   last period's push had nowhere to go. A build that doesn't know the twin would show the
+ *   banner with NO buttons, Consider and Did gone too, so the server never sends it one.
+ * Ruling: Trent 2026-12-14, "Both" (the last period's named pushes don't offer "→ Next period");
+ *   the per-device gate from the PR #601 review (an older build, like a Mac left on one, keeps
+ *   its buttons).
  */
 export function namedPushCategory(kind: 'reminder' | 'prompt', lastPeriod: boolean): string {
   if (kind === 'reminder') return lastPeriod ? REMINDER_NAG_LAST_CATEGORY : REMINDER_NAG_CATEGORY
   return lastPeriod ? PROMPT_NAG_LAST_CATEGORY : PROMPT_NAG_CATEGORY
+}
+
+/** The last-period twin for this device only if its build registers it (RULE NAMED-PUSH-LAST). */
+function lastPeriodFor(
+  device: Pick<ApnsDeviceRow, 'supports_last_category'>,
+  lastPeriod: boolean | undefined,
+): boolean {
+  return lastPeriod === true && device.supports_last_category === 1
 }
 
 /** One banner per reminder: the APNs collapse id and the Web Push tag. */
@@ -538,7 +560,8 @@ export interface ApnsReminderNagPayload {
  *   no such category, shows the banner without buttons, and a tap opens the
  *   task by `taskId`. In the day's last period the category is
  *   `REMINDER_NAG_LAST`: Consider without "→ Next period" (RULE
- *   NAMED-PUSH-LAST); a build before it shows that banner without buttons.
+ *   NAMED-PUSH-LAST) — only to a device that registered with the
+ *   `last_category` capability; an older build gets `REMINDER_NAG`.
  * - Thread `ot-reminders`, beside the period pushes; collapse id
  *   `reminder-<id>`, so a repeat replaces the reminder's banner.
  * - `data`: `taskId` (what the `dismiss` silent push matches, so considering
@@ -581,7 +604,11 @@ export async function sendApnsReminderNag(
 ): Promise<DeliveryResult> {
   const outcome = await sendToAllDevices(
     userId,
-    (device) => buildReminderNagNotification(device.device_token, device.bundle_id, payload),
+    (device) =>
+      buildReminderNagNotification(device.device_token, device.bundle_id, {
+        ...payload,
+        lastPeriod: lastPeriodFor(device, payload.lastPeriod),
+      }),
     'reminder pushes',
     (devices) => {
       log.info(
@@ -636,7 +663,8 @@ export interface ApnsPromptNagPayload {
  *   shows the banner without buttons, and a tap opens the task by `taskId`
  *   (`/?task=<id>`, which the web forwards to the quota on /quotas). In the
  *   day's last period the category is `QUOTA_NAG_LAST` instead: the same
- *   buttons minus "→ Next period" (RULE NAMED-PUSH-LAST).
+ *   buttons minus "→ Next period" (RULE NAMED-PUSH-LAST), to a device that
+ *   registered with the `last_category` capability only.
  * - Thread `ot-reminders`, beside the period pushes and the named reminder
  *   pushes; collapse id `prompt-<prompt_key>`, so a repeat replaces the
  *   prompt's banner, and a daily quota's prompts in two periods are two.
@@ -673,7 +701,11 @@ export async function sendApnsPromptNag(
 ): Promise<DeliveryResult> {
   const outcome = await sendToAllDevices(
     userId,
-    (device) => buildPromptNagNotification(device.device_token, device.bundle_id, payload),
+    (device) =>
+      buildPromptNagNotification(device.device_token, device.bundle_id, {
+        ...payload,
+        lastPeriod: lastPeriodFor(device, payload.lastPeriod),
+      }),
     'prompt pushes',
     (devices) => {
       log.info(

@@ -568,7 +568,11 @@ CREATE TABLE IF NOT EXISTS apns_devices (
   device_token TEXT NOT NULL UNIQUE,
   bundle_id    TEXT NOT NULL,
   environment  TEXT NOT NULL DEFAULT 'production',
-  created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+  created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  -- 1 when the device's build registers the last-period twin categories
+  -- (REMINDER_NAG_LAST / QUOTA_NAG_LAST, RULE NAMED-PUSH-LAST): it said so
+  -- in `capabilities` when it registered. 0 for every older build.
+  supports_last_category INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_apns_devices_user_id ON apns_devices(user_id);
 

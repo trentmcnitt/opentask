@@ -322,14 +322,26 @@ describe('RM-MV-06 moved into an open period, the named push waits one interval 
     expect(firing(at(10, 1), at(10, 30))).toEqual(['10:30'])
   })
 
-  test('undo puts the old floor back: no stray push', () => {
+  test('undo puts the old pacing back: its old cadence, 14:00 from the 12:00 push', () => {
     const r = reminder(2, 12, 30)
     expect(tick(at(12))).toBe(true)
     vi.setSystemTime(at(13, 10))
     move([r.id], 'Morning')
     executeUndo(TEST_USER_ID)
     expect(periodOf(r.id, at(13, 11))).toBe('Midday')
-    expect(pendingReminderNags(at(13, 11))).toEqual([])
+    // The move would have held it to 15:00; undone, its 12:00 cadence stands.
+    expect(firing(at(13, 11), at(14, 30))).toEqual(['14:00'])
+  })
+
+  test('redo puts the move, and its pacing, back: 15:00, not 14:00', () => {
+    const r = reminder(2, 12, 30)
+    expect(tick(at(12))).toBe(true)
+    vi.setSystemTime(at(13, 10))
+    move([r.id], 'Morning')
+    executeUndo(TEST_USER_ID)
+    executeRedo(TEST_USER_ID)
+    expect(periodOf(r.id, at(13, 11))).toBe('Morning')
+    expect(firing(at(13, 11), at(15, 30))).toEqual(['15:00'])
   })
 
   test('moved into a period still ahead, the period’s open is the floor, as before', () => {

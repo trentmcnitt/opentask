@@ -64,7 +64,20 @@ final class WebBridgeTests: XCTestCase {
     func testDeviceInfoCarriesTokenBundleAndEnvironment() {
         let js = WebBridge.deviceInfoJS(token: "a1b2c3")
         XCTAssertTrue(js.hasPrefix("window.__OPENTASK_DEVICE_INFO = { token: 'a1b2c3', bundleId: '"))
-        XCTAssertTrue(js.hasSuffix("environment: '\(ApsEnvironment.current)' };"))
+        XCTAssertTrue(js.hasSuffix(
+            "environment: '\(ApsEnvironment.current)', capabilities: ['last_category'] };"
+        ))
+    }
+
+    /// The Watch registers directly: its body carries the same capabilities
+    /// the iPhone's and Mac's page forwards (RULE NAMED-PUSH-LAST's gate).
+    func testTheRegisterBodyListsTheCapabilities() {
+        let body = APIClient.registerDeviceBody(token: "a1b2c3", bundleId: "io.example.watchapp")
+        XCTAssertEqual(body["device_token"] as? String, "a1b2c3")
+        XCTAssertEqual(body["bundle_id"] as? String, "io.example.watchapp")
+        XCTAssertEqual(body["environment"] as? String, ApsEnvironment.current)
+        XCTAssertEqual(body["capabilities"] as? [String], ["last_category"])
+        XCTAssertEqual(ApnsCapability.all, [ApnsCapability.lastCategory])
     }
 
     // MARK: - isLoginPath

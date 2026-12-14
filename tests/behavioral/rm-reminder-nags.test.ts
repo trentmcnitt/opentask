@@ -66,7 +66,7 @@ import {
   reminderWaitingOn,
 } from '@/core/notifications/reminder-nags'
 import { dismissNotificationsForTasks } from '@/core/notifications/dismiss'
-import { inLastPeriod } from '@/core/notifications/named-push-state'
+import { lastOpenedPeriodId } from '@/core/notifications/named-push-state'
 import { moveForToday } from '@/core/tasks/reminder-move'
 import { listTimeSlots } from '@/core/time-slots'
 import { pendingSlotNotifications } from '@/core/notifications/slot-reminders'
@@ -766,12 +766,11 @@ describe('RR-LAST the last period’s push has no "→ Next period" (RULE NAMED-
     const late = { ...periods.slots[0], id: 9_999, label: 'Late', start_time: '01:00' }
     const withLate = { ...periods, slots: [late, ...periods.slots] }
     const evening = periods.slots.find((s) => s.label === 'Evening')!
-    // Before 01:00 opens, Evening is not the last; once it opens, Late is.
-    expect(inLastPeriod(evening, withLate, at(22), tz)).toBe(false)
-    expect(inLastPeriod(late, withLate, at(1, 30, 16), tz)).toBe(true)
-    expect(inLastPeriod(evening, withLate, at(1, 30, 16), tz)).toBe(false)
+    // Before 01:00 opens, the last period has not opened; once it opens, it is Late.
+    expect(lastOpenedPeriodId(withLate, at(22), tz)).toBeNull()
+    expect(lastOpenedPeriodId(withLate, at(1, 30, 16), tz)).toBe(late.id)
     // Without it, Evening is the last once it has opened (and not before).
-    expect(inLastPeriod(evening, periods, at(20, 29), tz)).toBe(false)
-    expect(inLastPeriod(evening, periods, at(20, 30), tz)).toBe(true)
+    expect(lastOpenedPeriodId(periods, at(20, 29), tz)).toBeNull()
+    expect(lastOpenedPeriodId(periods, at(20, 30), tz)).toBe(evening.id)
   })
 })

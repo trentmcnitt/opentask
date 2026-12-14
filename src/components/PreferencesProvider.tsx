@@ -236,11 +236,18 @@ const PreferencesContext = createContext<PreferencesContextValue>({
 
 // Register the iOS APNs device token with the server using session cookie auth.
 // Called after preferences load and on late token arrival (CustomEvent).
+// `capabilities` is passed through exactly as the native build injected it
+// (`WebBridge.deviceInfoJS`): what THAT build can show, e.g. `last_category`
+// (RULE NAMED-PUSH-LAST, src/core/notifications/apns.ts). An older build
+// injects none, so its device keeps none.
 function registerDeviceToken() {
   const info = (window as unknown as Record<string, unknown>).__OPENTASK_DEVICE_INFO as
-    | { token: string; bundleId: string; environment: string }
+    | { token: string; bundleId: string; environment: string; capabilities?: unknown }
     | undefined
   if (!info?.token) return
+  const capabilities = Array.isArray(info.capabilities)
+    ? info.capabilities.filter((c): c is string => typeof c === 'string')
+    : undefined
 
   fetch('/api/push/apns/register', {
     method: 'POST',
@@ -249,6 +256,7 @@ function registerDeviceToken() {
       device_token: info.token,
       bundle_id: info.bundleId,
       environment: info.environment,
+      ...(capabilities ? { capabilities } : {}),
     }),
   }).catch(() => {})
 }

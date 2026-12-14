@@ -26,15 +26,21 @@ final class APIClient {
 
     /// Register this device's APNs token with the server.
     /// The environment follows the signing entitlement (`ApsEnvironment`),
-    /// not the build configuration.
+    /// not the build configuration. `capabilities` says what this build's
+    /// registered categories can show (`ApnsCapability`): the server sends
+    /// the last-period twins only to a device that listed them.
     func registerDevice(token: String, bundleId: String) async throws {
-        let environment = ApsEnvironment.current
+        try await post(path: "/api/push/apns/register", body: Self.registerDeviceBody(token: token, bundleId: bundleId))
+    }
 
-        try await post(path: "/api/push/apns/register", body: [
+    /// The register request's body — pure, so the logic tests pin it.
+    static func registerDeviceBody(token: String, bundleId: String) -> [String: Any] {
+        [
             "device_token": token,
             "bundle_id": bundleId,
-            "environment": environment,
-        ])
+            "environment": ApsEnvironment.current,
+            "capabilities": ApnsCapability.all,
+        ]
     }
 
     /// Unregister this device from APNs notifications.

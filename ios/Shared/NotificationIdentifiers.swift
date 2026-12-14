@@ -58,6 +58,19 @@ enum NotificationCategory {
     }
 }
 
+/// What this build can show, sent as `capabilities` whenever it registers its
+/// APNs token (`POST /api/push/apns/register`: the Watch through
+/// `APIClient.registerDevice`, the iPhone and Mac through the web page,
+/// `WebBridge.deviceInfoJS`). The server stores it per device
+/// (`apns_devices.supports_last_category`) and sends the last-period twins
+/// only to a device that said so — an older build, which never registered
+/// them, keeps getting `REMINDER_NAG` / `QUOTA_NAG` with its buttons.
+enum ApnsCapability {
+    /// Registers `REMINDER_NAG_LAST` / `QUOTA_NAG_LAST` (2026-12-14).
+    static let lastCategory = "last_category"
+    static let all = [lastCategory]
+}
+
 /// Payload keys of a `REMINDER_NAG` push.
 enum ReminderNagKey {
     /// The OpenTask date (yyyy-MM-dd) the reminder was waiting on. Sent back

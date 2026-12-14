@@ -43,7 +43,7 @@
  * their day is over (`purgeOldPromptNags`).
  *
  * CATEGORY: `QUOTA_NAG`, or `QUOTA_NAG_LAST` when the prompt waits in the
- * day's last period (`inLastPeriod`, RULE NAMED-PUSH-LAST in apns.ts).
+ * day's last period (`lastOpenedPeriodId`, RULE NAMED-PUSH-LAST in apns.ts).
  *
  * THE CHEAP GATE (`mayBeDue`, like the reminders'): before a user's prompts
  * are computed, one query lists their Medium+ live quotas with today's
@@ -104,7 +104,7 @@ import { NAMED_REMINDER_MIN_PRIORITY } from '@/core/notifications/reminder-nag-r
 import { CONSIDERED_ACTION } from '@/core/notifications/reminder-nags'
 import {
   PROMPT_NAG_KEY_PREFIX,
-  inLastPeriod,
+  lastOpenedPeriodId,
   movedFloor,
   type MovePacing,
   openedPeriods,
@@ -314,6 +314,8 @@ export function pendingPromptNags(
     const byId = new Map(candidates.map((c) => [c.id, c]))
     const labels = new Map(periods.slots.map((s) => [s.id, s.label]))
     const stamps = stampsFor(user.id, date)
+    // The day's last period, once per user (RULE NAMED-PUSH-LAST).
+    const lastSlotId = lastOpenedPeriodId(periods, now, user.timezone)
     for (const p of standingNamedPrompts(user.id, user.timezone, now, periods.opened)) {
       const candidate = byId.get(p.task_id)
       const priority = p.priority ?? 0
@@ -323,7 +325,6 @@ export function pendingPromptNags(
       const pacing = promptFloor(periods.opened.get(p.slot_id), candidate, p.prompt_key, date)
       const last = stamps.get(p.prompt_key) ?? null
       if (!dueAfter(last, interval, now, user.timezone, pacing.since, pacing.restFrom)) continue
-      const slot = periods.slots.find((s) => s.id === p.slot_id)
       pending.push({
         userId: user.id,
         taskId: p.task_id,
@@ -339,7 +340,7 @@ export function pendingPromptNags(
         intervalMinutes: interval,
         timezone: user.timezone,
         pacing,
-        lastPeriod: slot ? inLastPeriod(slot, periods, now, user.timezone) : false,
+        lastPeriod: p.slot_id === lastSlotId,
       })
     }
   }

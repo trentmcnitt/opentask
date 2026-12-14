@@ -37,7 +37,7 @@
  * move + I.
  *
  * CATEGORY: `REMINDER_NAG`, or `REMINDER_NAG_LAST` when the reminder waits in
- * the day's last period (`inLastPeriod`, RULE NAMED-PUSH-LAST in apns.ts):
+ * the day's last period (`lastOpenedPeriodId`, RULE NAMED-PUSH-LAST in apns.ts):
  * the same push with no "→ Next period" button. The claim is the
  * compare-and-swap the other nags use, under the tick's per-minute claim
  * (`tick-reminder-nags`). The weekly purge drops the rows of reminders that
@@ -88,7 +88,7 @@ import {
   type TickSource,
 } from '@/core/notifications/tick'
 import { sendOnChannels } from '@/core/notifications/channels'
-import { inLastPeriod, moveFloor, openedPeriods } from '@/core/notifications/named-push-state'
+import { lastOpenedPeriodId, moveFloor, openedPeriods } from '@/core/notifications/named-push-state'
 
 // "Does a named push still stand?" lives in named-push-state.ts (the task
 // mutations ask it there); re-exported for this module's existing importers.
@@ -246,11 +246,13 @@ export function pendingReminderNags(
       continue
     }
 
+    // The day's last period, once per user (RULE NAMED-PUSH-LAST).
+    const lastSlotId = lastOpenedPeriodId(periods, now, user.timezone)
     for (const group of getRemindersBySlot(user.id, user.timezone, now)) {
       // Anytime (no slot) never opens; a period still ahead has not opened.
       const openedAt = group.slot ? periods.opened.get(group.slot.id) : undefined
       if (!group.slot || !openedAt) continue
-      const lastPeriod = inLastPeriod(group.slot, periods, now, user.timezone)
+      const lastPeriod = group.slot.id === lastSlotId
       for (const task of group.reminders) {
         if (!getsNamedPush(task)) continue
         const priority = task.priority ?? 0

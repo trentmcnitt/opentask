@@ -488,6 +488,15 @@ export function runMigrations(database: Database.Database): void {
   if (!hasColumn(database, 'api_tokens', 'last_used_at')) {
     database.exec('ALTER TABLE api_tokens ADD COLUMN last_used_at TEXT DEFAULT NULL')
   }
+  // Whether a device's build registers the last-period twin categories
+  // (2026-12-14, RULE NAMED-PUSH-LAST in apns.ts). Every device registered
+  // before it is an older build: 0, so it keeps getting REMINDER_NAG /
+  // QUOTA_NAG. No index: a per-user scan reads it.
+  if (!hasColumn(database, 'apns_devices', 'supports_last_category')) {
+    database.exec(
+      'ALTER TABLE apns_devices ADD COLUMN supports_last_category INTEGER NOT NULL DEFAULT 0',
+    )
+  }
 
   // Before the backfill, which would re-register a task's leftover copy.
   const retired = retireAiLockedLabel(database)

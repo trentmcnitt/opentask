@@ -28,7 +28,7 @@ import {
   periodOpensAt,
   type OpenTaskDaySpan,
 } from '@/lib/opentask-day'
-import { lastPeriodReached } from '@/lib/reminder-move'
+import { lastOpenedPeriod } from '@/lib/reminder-move'
 import { listTimeSlots } from '@/core/time-slots'
 import { getRemindersBySlot, getTodaysReminders } from '@/core/tasks/reminders'
 import { getQuotaPromptsBySlot } from '@/core/tasks/quota-prompts'
@@ -73,19 +73,19 @@ export function openedPeriods(
 }
 
 /**
- * Whether `slot` — where a named push's item waits today — is the day's LAST
- * period, opened: no period of the OpenTask day opens after it, so "→ Next
- * period" has nowhere to go (RULE NAMED-PUSH-LAST, apns.ts). The web's own
- * test (`lastPeriodReached`, RULE RM-MOVE-NEXT): periods in opening order as
- * instants, so a 01:00 period after a 03:00 day start is the last.
+ * The id of the day's LAST period once it has opened, else null: an item
+ * waiting there has no period after it, so "→ Next period" has nowhere to go
+ * (RULE NAMED-PUSH-LAST, apns.ts). The web's own test (`lastOpenedPeriod`,
+ * behind `lastPeriodReached`, RULE RM-MOVE-NEXT): periods in opening order as
+ * instants, so a 01:00 period after a 03:00 day start is the last. Worked out
+ * once per user per tick; compare each item's period id to it.
  */
-export function inLastPeriod(
-  slot: TimeSlot,
+export function lastOpenedPeriodId(
   periods: Pick<ReturnType<typeof openedPeriods>, 'slots' | 'dayStart'>,
   now: Date,
   timezone: string,
-): boolean {
-  return lastPeriodReached([slot], periods.slots, now, timezone, periods.dayStart) !== null
+): number | null {
+  return lastOpenedPeriod(periods.slots, now, timezone, periods.dayStart)?.id ?? null
 }
 
 // --- A named reminder push ---
@@ -325,16 +325,16 @@ export interface MovePacing {
 }
 
 /**
- * RULE RM-MOVE-NAG: An item moved today into a period that had ALREADY OPENED (earlier or later
- *   than its own, RM-MOVE-TARGET, the day's last period included) is paced as if its named push
- *   had been sent at the move: the next one waits one considering interval at its priority from
- *   the move (the slot_nag rung, NAG-LADDER), landing on the clock mark nearest move + interval
- *   (MARKS-GRID), then its cadence. A send after the move paces from that send. Moved into a
- *   period still ahead, the push starts at that period's open, as before (NAMED-PUSH-TIMING). The
- *   same for a quota prompt's move. An undo puts the old move (or none) back, and with it the
- *   old pacing.
- * Why: A move into an open period said "not now, later"; re-nagging within a minute (the
- *   2026-11-27 rule) made the move an extra push instead of a breather.
+ * RULE RM-MOVE-NAG: An item moved today into a period that had ALREADY OPENED (earlier or later,
+ *   RM-MOVE-TARGET, the last period included) is paced as if pushed at the move: the next named
+ *   push waits one considering interval at its priority (slot_nag, NAG-LADDER) on the mark
+ *   nearest move + interval (MARKS-GRID), then its cadence; a send after the move paces from it.
+ *   Into a period still ahead, the push starts at its open (NAMED-PUSH-TIMING). Quota prompts
+ *   too. Computed from the stored move, never written into nag_sends: an Undo puts the old
+ *   pacing back, and an Undo or Redo after the interval can make the next push due at once.
+ * Why: A move into an open period said "not now, later"; re-nagging within a minute made it an
+ *   extra push. An item never pushed today and moved EARLIER into an opened period waits too:
+ *   moving it is handling it, so the user has just seen it.
  * Ruling: Trent 2026-12-14, "Both" (approving the recommendation: a move into an opened period
  *   waits one considering interval at its priority). Replaces Trent 2026-11-27 ("the named nag
  *   starts at once for Medium+").

@@ -56,11 +56,18 @@ enum WebBridge {
     ///
     /// The token is hex from APNs, and the bundle id and environment are ours,
     /// so they're interpolated as-is (unchanged from the per-app copies).
+    ///
+    /// `capabilities` (2026-12-14): what this build's registered categories
+    /// can show (`ApnsCapability`); the page passes it on to
+    /// `POST /api/push/apns/register` as it is, so the server knows this
+    /// device registers the last-period twins (RULE NAMED-PUSH-LAST). Our
+    /// own constants, plain identifiers, so they're interpolated as-is too.
     static func deviceInfoJS(token: String) -> String {
         let bundleId = Bundle.main.bundleIdentifier ?? "io.mcnitt.opentask"
         let environment = ApsEnvironment.current
+        let capabilities = ApnsCapability.all.map { "'\($0)'" }.joined(separator: ", ")
         return "window.__OPENTASK_DEVICE_INFO = { token: '\(token)', "
-            + "bundleId: '\(bundleId)', environment: '\(environment)' };"
+            + "bundleId: '\(bundleId)', environment: '\(environment)', capabilities: [\(capabilities)] };"
     }
 
     /// `window.__OPENTASK_HAS_TOKEN` / `window.__OPENTASK_TOKEN_PREVIEW` for
