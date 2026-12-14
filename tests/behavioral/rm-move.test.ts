@@ -313,6 +313,12 @@ describe('RM-MV-06 moved into an open period, the named push waits one interval 
     vi.setSystemTime(at(10))
     expect(pendingReminderNags(at(10))).toEqual([])
     move([r.id], 'Morning')
+    // The cheap gate reads the same pacing: it never changes the answer.
+    for (const minute of [1, 29, 30]) {
+      expect(pendingReminderNags(at(10, minute))).toEqual(
+        pendingReminderNags(at(10, minute), { skipGate: true }),
+      )
+    }
     expect(firing(at(10, 1), at(10, 30))).toEqual(['10:30'])
   })
 
