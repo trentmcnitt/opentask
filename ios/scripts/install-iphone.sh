@@ -111,6 +111,9 @@ check_aps "OpenTaskWatchWidgets.appex" "$WATCH_APP/PlugIns/OpenTaskWatchWidgets.
 # its App ID has no Push capability (ios/project.yml). What it needs is its
 # signature and the App Group it reads the server URL and token from.
 check_signed_group "OpenTaskNotification.appex" "$APP/PlugIns/OpenTaskNotification.appex"
+# The share extension (2026-12-15) is the same: no push, and without the App
+# Group it can't read the saved credentials and says "sign in first" forever.
+check_signed_group "OpenTaskShare.appex" "$APP/PlugIns/OpenTaskShare.appex"
 
 if [ "$CHECK_FAILURES" -gt 0 ]; then
   loud "THE iPHONE BUILD CANNOT RECEIVE PUSH: $CHECK_FAILURES bundle(s) failed the check above." \
