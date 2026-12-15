@@ -10,6 +10,9 @@ import SwiftUI
 /// notification's action buttons, the only surface iOS guarantees will run.
 struct ChecklistFrame<Item: ChecklistItem, RowView: View, SpacerRow: View>: View {
     let title: String
+    /// The header's symbol: the checklist's, or the list's own (the
+    /// deadlines nag's read-only list wears the deadline flag).
+    var icon = "checklist"
     let state: ChecklistState<Item>
     /// The header's count ("2 of 20 checked", "9 overdue"), worked out by
     /// the caller.
@@ -57,7 +60,7 @@ struct ChecklistFrame<Item: ChecklistItem, RowView: View, SpacerRow: View>: View
 
     private var headerLine: some View {
         HStack(spacing: 6) {
-            Image(systemName: "checklist")
+            Image(systemName: icon)
                 .font(.subheadline)
                 .foregroundColor(.secondary)
             Text(title)

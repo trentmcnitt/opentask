@@ -57,7 +57,12 @@ import { claimNagSend } from '@/core/notifications/nag-sends'
 import { notifiableUsers, notifiableUserSql } from '@/core/notifications/notifiable-users'
 import { checkOverdueTasks } from '@/core/notifications/overdue-checker'
 import { sendPushNotification } from '@/core/notifications/web-push'
-import { buildDeadlinesNagNotification, sendApnsDeadlinesNag } from '@/core/notifications/apns'
+import {
+  buildDeadlinesNagNotification,
+  DEADLINES_NAG_CATEGORY,
+  DEADLINES_NAG_KIND,
+  sendApnsDeadlinesNag,
+} from '@/core/notifications/apns'
 import { setupTestDb, teardownTestDb, TEST_TIMEZONE, TEST_USER_ID } from '../helpers/setup'
 import type { Task } from '@/types'
 import { tasksPanelLinkIndex, tasksPanelPath, withoutTasksPanelParam } from '@/lib/tasks-panel-link'
@@ -359,7 +364,7 @@ describe('DN-005 the sender', () => {
     expect(pending()[0].content.body).toBe('1 deadline to plan · nearest Oct 27')
   })
 
-  test('the APNs banner: silent, active, collapse deadlines-page, kind deadlines, no badge', () => {
+  test('the APNs banner: silent, active, collapse deadlines-page, kind deadlines, no badge, category DEADLINES_NAG', () => {
     const n = buildDeadlinesNagNotification('tok', 'io.mcnitt.opentask', {
       title: 'Deadlines',
       body: '2 deadlines to plan · nearest Fri',
@@ -370,6 +375,8 @@ describe('DN-005 the sender', () => {
     expect(n.buildApnsOptions()).toEqual({
       aps: {
         alert: { title: 'Deadlines', body: '2 deadlines to plan · nearest Fri' },
+        // The read-only long-press (DN-009, RULE DUE-LONGPRESS).
+        category: 'DEADLINES_NAG',
         'thread-id': 'ot-tasks',
         'interruption-level': 'active',
         // The deadline icon (2026-11-07): the native service extension's cue.
@@ -428,6 +435,29 @@ describe('DN-007 overdue Web Push tag = APNs collapse id (#6)', () => {
       TEST_USER_ID,
       expect.objectContaining({ tag: 'overdue-summary', silent: true }),
     )
+  })
+})
+
+describe('DN-009 the category for the read-only long-press (RULE DUE-LONGPRESS)', () => {
+  // The content extension takes DEADLINES_NAG and lists the Due page,
+  // read-only (ios/Shared/DeadlinesNagList.swift). The category is the only
+  // change: every native build routes the push by its kind, so the kind stays.
+  test('every deadlines nag carries DEADLINES_NAG and keeps kind deadlines, no taskId', () => {
+    for (const passive of [false, true]) {
+      const n = buildDeadlinesNagNotification('tok', 'io.mcnitt.opentask', {
+        title: 'Deadlines',
+        body: 'Deadline tomorrow: 1 unplanned',
+        subtitle: 'Deadline · due Thu',
+        passive,
+      })
+      const options = n.buildApnsOptions() as { aps: Record<string, unknown>; [k: string]: unknown }
+      expect(DEADLINES_NAG_CATEGORY).toBe('DEADLINES_NAG')
+      expect(options.aps.category).toBe(DEADLINES_NAG_CATEGORY)
+      expect(options.kind).toBe(DEADLINES_NAG_KIND)
+      expect(options).not.toHaveProperty('taskId')
+      expect(options.aps).not.toHaveProperty('badge')
+      expect(options.aps).not.toHaveProperty('sound')
+    }
   })
 })
 
