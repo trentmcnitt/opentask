@@ -13,7 +13,8 @@ private let sizeLog = Logger(subsystem: "io.mcnitt.opentask.notification", categ
 /// Notification Content Extension — displays the interactive snooze grid
 /// when the user long-presses a task notification.
 ///
-/// Handles three notification categories:
+/// Handles these notification categories (the named pushes REMINDER_NAG and
+/// QUOTA_NAG, with their _LAST twins, open the push checklist too):
 /// - **TASK_REMINDER**: the overdue checklist (2026-11-21, `OverdueChecklist`,
 ///   TNC-1…10) over the grid — the pressed task first and checked, the user's
 ///   other overdue tasks under it; Done and every time act on the checked
@@ -27,6 +28,10 @@ private let sizeLog = Logger(subsystem: "io.mcnitt.opentask.notification", categ
 ///   request, or moved to a later period today with one
 ///   `POST /api/reminders/move` (2026-12-05). Both checklists are the shared
 ///   one (`NotificationChecklist`).
+/// - **DEADLINES_NAG** (2026-12-15): today's Due page, read-only
+///   (`DeadlinesNagList`, `DeadlinesListView`, RULE DUE-LONGPRESS) — the
+///   shared checklist in its read-only mode, no action buttons; a body tap
+///   is forwarded to the app, which opens the Due page.
 ///
 /// Communication flow:
 /// 1. User long-presses notification → iOS calls didReceive(_:) with payload
@@ -66,6 +71,8 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
     private var checklistModel: PeriodChecklistModel?
     /// The checklist on a named reminder or quota-prompt push (`NagChecklist`).
     private var nagModel: NagChecklistModel?
+    /// The deadlines nag's read-only list (`DEADLINES_NAG`, RULE DUE-LONGPRESS).
+    private var deadlinesModel: DeadlinesListModel?
     /// The open notification's identifier: `ChecklistMemory`'s key.
     private var memoryId: String?
 
@@ -98,6 +105,7 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
         slotId = -1
         checklistModel = nil
         nagModel = nil
+        deadlinesModel = nil
     }
 
     // MARK: - UNNotificationContentExtension
@@ -131,6 +139,10 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
         }
         if categoryId == NotificationCategory.reminderNag || categoryId == NotificationCategory.quotaNag {
             presentNagChecklist(userInfo: userInfo, isPrompt: categoryId == NotificationCategory.quotaNag)
+            return
+        }
+        if categoryId == NotificationCategory.deadlinesNag {
+            presentDeadlinesList()
             return
         }
 
@@ -270,7 +282,55 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
             commitNagChecklist(response, completion: completion)
             return
         }
+        if deadlinesModel != nil {
+            // Read-only (RULE DUE-LONGPRESS): no buttons, nothing to send. A
+            // body tap goes to the app, which opens the Due page
+            // (`NotificationActionRunner`'s `.openDeadlines`).
+            completion(response.actionIdentifier == UNNotificationDefaultActionIdentifier
+                ? .dismissAndForwardAction : .doNotDismiss)
+            return
+        }
         commitOverdueChecklist(response, completion: completion)
+    }
+
+    // MARK: - The deadlines nag (DEADLINES_NAG, 2026-12-15)
+
+    /// Today's Due page, read-only (`DeadlinesNagList`, RULE DUE-LONGPRESS):
+    /// present, load, done. No action buttons, ever. The page on screen is
+    /// kept like every list's (`ChecklistMemory`; a read-only list has no
+    /// marks to keep). "Open the Due page" asks iOS for the notification's
+    /// default action — the body tap, which the app turns into
+    /// `.openDeadlines` — because with user interaction on, a tap on the
+    /// view itself never reaches the app. (Untested on a device.)
+    private func presentDeadlinesList() {
+        let model = DeadlinesListModel()
+        // Restored before `onChange` is set: before the list loads the state
+        // still reads page 0, and remembering that would overwrite the kept
+        // page should the fetch then fail.
+        if let kept = recallChecklist() { model.update { $0.restore(marks: [:], page: kept.page) } }
+        model.onChange = { [weak self, weak model] in
+            self?.updatePreferredContentSize()
+            if let state = model?.state { self?.rememberChecklist(marks: [:], page: state.page) }
+        }
+        model.onOpen = { [weak self] in self?.extensionContext?.performNotificationDefaultAction() }
+        deadlinesModel = model
+        install(hosting: UIHostingController(rootView: DeadlinesListView(model: model)))
+        extensionContext?.notificationActions = notificationActions(DeadlinesNagList.actions)
+        Task { await loadDeadlinesList(model) }
+    }
+
+    /// The page as the apps read it (`APIClient.remindersPath`), and the
+    /// projects for the rows' names; without the projects the rows still list.
+    private func loadDeadlinesList(_ model: DeadlinesListModel) async {
+        async let projects = try? APIClient.shared.fetchProjects()
+        do {
+            let payload = try await APIClient.shared.fetchReminders()
+            let rows = DeadlinesNagList.rows(payload.taskSegments, projects: await projects, now: Date())
+            model.update { $0.apply(fetched: rows) }
+        } catch {
+            print("[OpenTask] Deadlines list load error: \(error)")
+            model.update { $0.fetchFailed() }
+        }
     }
 
     // MARK: - The push checklist (REMINDER_NAG, QUOTA_NAG; 2026-11-21)

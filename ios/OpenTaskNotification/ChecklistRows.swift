@@ -152,3 +152,97 @@ enum PromptStripe {
         }
     }
 }
+
+/// A row of the deadlines nag's read-only list (RULE DUE-LONGPRESS,
+/// `DeadlinesNagList`): not a button, no mark. The title wraps in full with
+/// the lean row's "!" / "!!" bound to its last word (`LeanRowStyle`, as the
+/// Tasks widget and the overdue checklist draw priority; Medium and below
+/// wear none). Under it one line of small words: the safety net's flag
+/// ("Safety net"), when it is due in the widgets' words (`DueLabel`, red once
+/// passed — `LeanRowStyle.passed`, the overdue checklist's time), and the
+/// project with its colour's dot (`PromptStripe.color`, the same eight
+/// palette names). A heading ("Coming due · 3" / "Open window · 2") sits
+/// over a row when `DeadlinesNagList.headings` puts one there: the first row
+/// of each group, and a page's first row mid-group, while both groups have
+/// rows. The fill is the checklist's unmarked grey.
+///
+/// The safety net is a word, not the clock the widgets and the watch draw
+/// there: their clock is a button (target today), and nothing here is.
+struct DeadlineListRow: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    let row: DeadlinesNagList.Row
+    var heading: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let heading {
+                Text(heading)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal, 8)
+                    .padding(.top, 2)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                LeanRowStyle.titleWithMark(Text(row.title), priority: row.priority)
+                    .font(.caption)
+                    .foregroundColor(.primary)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                meta
+                    .font(.caption2)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 6)
+            .padding(.horizontal, 8)
+            .background(ChecklistFill.color(marked: false))
+            .cornerRadius(6)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(LeanRowStyle.spokenTitle(row.title, priority: row.priority))
+            .accessibilityValue(spokenMeta)
+        }
+    }
+
+    static let safetyNetWord = "Safety net"
+
+    /// "⚑ Safety net · Due Sun 9:00 AM · ● Home", each part only when there
+    /// is one. One `Text`, so it wraps between words like the title.
+    private var meta: Text {
+        var parts: [Text] = []
+        if row.safetyNet {
+            parts.append(
+                (Text(Image(systemName: "flag.fill")) + Text("\u{00A0}\(Self.safetyNetWord)"))
+                    .fontWeight(.semibold)
+                    .foregroundColor(.primary)
+            )
+        }
+        if let due = dueWords {
+            parts.append(Text(due).foregroundColor(row.isPassed ? LeanRowStyle.passed(colorScheme) : .secondary))
+        }
+        if let name = row.projectName {
+            parts.append(
+                Text("\u{25CF}").foregroundColor(PromptStripe.color(row.projectColor))
+                    + Text("\u{00A0}\(name)").foregroundColor(.secondary)
+            )
+        }
+        guard let first = parts.first else { return Text(" ") }
+        return parts.dropFirst().reduce(first) { $0 + Text(" \u{00B7} ").foregroundColor(.secondary) + $1 }
+    }
+
+    /// "Due Sun 9:00 AM", "Due 5:00 PM" (today), "Due Yesterday 5:00 PM" —
+    /// the widgets' due words for the deadline.
+    private var dueWords: String? {
+        guard let deadline = row.deadline else { return nil }
+        let words = DueLabel.parts(for: deadline, isOverdue: row.isPassed, day: DayStartStore.current).plainString
+        return words.isEmpty ? nil : "Due\u{00A0}\(words)"
+    }
+
+    private var spokenMeta: String {
+        [row.safetyNet ? Self.safetyNetWord : nil, dueWords, row.projectName]
+            .compactMap { $0 }
+            .joined(separator: ", ")
+    }
+}

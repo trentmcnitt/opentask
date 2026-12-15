@@ -52,6 +52,7 @@
 		1A01EE33B070BB8757C48B40 /* PageAnchor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 201595A236BD4BBDA3770A3A /* PageAnchor.swift */; };
 		1B3C0475B05AC917766BB070 /* WatchPreviewData.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2AB573F3168D66C992B5783 /* WatchPreviewData.swift */; };
 		1B5E64ECF77889C809F2D540 /* UserNotificationsUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7FDC88D2C994B50C6D67D763 /* UserNotificationsUI.framework */; };
+		1B6572F67FCA76B425E2B005 /* DeadlinesNagList.swift in Sources */ = {isa = PBXBuildFile; fileRef = F605F7A0A19586CEB8081DEB /* DeadlinesNagList.swift */; };
 		1C14BA8387B8B61CC07F3BA0 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6B4551ACAEF40F8906C15079 /* SwiftUI.framework */; };
 		1CAB42AC5D11B1626BDEE014 /* NotificationActionRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A64F4684B1F08B3D0E9C8FA7 /* NotificationActionRunner.swift */; };
 		1D11599FF1BE847C5ABC5284 /* LeanRowViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DCE8C4D86F1FF4B753EBB89 /* LeanRowViews.swift */; };
@@ -162,6 +163,7 @@
 		5F0B9CA06A0179D74BBCBAA7 /* RecurrenceSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = E164EB220C542AF701A6E66F /* RecurrenceSummary.swift */; };
 		5F635846435BEFC6182C9BB2 /* WidgetPushRegistration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DFC9734B17BD64A979BFC41 /* WidgetPushRegistration.swift */; };
 		62FB3CA88BE8ACA9CEA5FC1C /* NotificationIdentifiers.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC010CEA92F7D3F7E58D8DA9 /* NotificationIdentifiers.swift */; };
+		62FDCE54CC080615417066AF /* DeadlinesListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57AC4010F27E2DDD5DE85D63 /* DeadlinesListView.swift */; };
 		631FC694A15889CA5C735E6E /* ReminderDayProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = B303AA099FBF21D29C23EEAA /* ReminderDayProgress.swift */; };
 		63FB0E869F13B68E3B6A082B /* DateHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = D540A7CEAB4F70DC1E9EEA85 /* DateHelpers.swift */; };
 		6473CD834F2E5C74E11E82BD /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65AA422DED4654FD15D0C535 /* APIClient.swift */; };
@@ -181,17 +183,20 @@
 		6AD63E5A68DDF99138643374 /* WidgetPushHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 906FC514032DCB93B73BE724 /* WidgetPushHandler.swift */; };
 		6BEC0A64B3542E1747F55525 /* NotificationConstants.swift in Sources */ = {isa = PBXBuildFile; fileRef = 317DDB89B049D99ED2C24FD6 /* NotificationConstants.swift */; };
 		6C165C26AA7755EAFD0CF151 /* ServerURL.swift in Sources */ = {isa = PBXBuildFile; fileRef = E858FC2DC1A3B9FC84FCD954 /* ServerURL.swift */; };
+		6C57A7A061B50540A71B24DB /* DeadlinesNagList.swift in Sources */ = {isa = PBXBuildFile; fileRef = F605F7A0A19586CEB8081DEB /* DeadlinesNagList.swift */; };
 		6D0E312D373DF7103FBB9D34 /* OpenTaskWatchWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 340F0F620EE17F0FF9CDED85 /* OpenTaskWatchWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		6D4CFDA9BF7FB2E7B583E036 /* OpenTaskNotificationService.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 039AEAEEEC4E51001AE18BD7 /* OpenTaskNotificationService.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		6DBC9F2826C318B4D2F6F784 /* SegmentWidths.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAF23F7E7947DAD1F6AE3750 /* SegmentWidths.swift */; };
 		6E1877654AB237FF158C0512 /* RowCorner.swift in Sources */ = {isa = PBXBuildFile; fileRef = E682262161055A496C984E98 /* RowCorner.swift */; };
 		6EF7EFC511B1AFD5175DDA42 /* NotificationActionRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A64F4684B1F08B3D0E9C8FA7 /* NotificationActionRunner.swift */; };
+		717069CB92E69825706FB69D /* DeadlinesNagList.swift in Sources */ = {isa = PBXBuildFile; fileRef = F605F7A0A19586CEB8081DEB /* DeadlinesNagList.swift */; };
 		71EEC6A0032E0D62225635A1 /* PromptDeepLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = B91C682ED4122397787BE5C5 /* PromptDeepLink.swift */; };
 		729AF53AE3574C26B663D1B7 /* PadPresetStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7FC753D086C4403EADE7AF2D /* PadPresetStore.swift */; };
 		740692D82E23184C0E90D9C6 /* QuotaPeriodBounds.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACF5053BC25A3EE4EAAD51FC /* QuotaPeriodBounds.swift */; };
 		7428C68FF1EA9A618A5D7AB8 /* TaskNotificationList.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2E000E9092055ADE532B047 /* TaskNotificationList.swift */; };
 		7429BAC05E3C53F944D56312 /* WatchAppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEC3579E8F57FB1C23A5ADE1 /* WatchAppDelegate.swift */; };
 		747421A3A01D504057FF5193 /* PeriodChecklist.swift in Sources */ = {isa = PBXBuildFile; fileRef = A056BA3EFF34CF6905706B16 /* PeriodChecklist.swift */; };
+		74EF2E3AE66117B69CBD808D /* DeadlinesNagList.swift in Sources */ = {isa = PBXBuildFile; fileRef = F605F7A0A19586CEB8081DEB /* DeadlinesNagList.swift */; };
 		74F89484C1A845E89C760DD7 /* QuotaRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 745EFD099B17F5A9EF43899C /* QuotaRules.swift */; };
 		75C6F017D14CE2D163C4E32E /* NagChecklist.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6CDFC2CF06B395FF957DAAA /* NagChecklist.swift */; };
 		76D83632FD8B18895F9E99E7 /* TimeSlotStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4082830975CB97DA7B61ED8 /* TimeSlotStore.swift */; };
@@ -202,6 +207,7 @@
 		7BFB8809C693F7820EAEC0D8 /* UndoScope.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64863DD395DDFC0117B667D3 /* UndoScope.swift */; };
 		7C1B8D05F3C1585F1E49FDD7 /* PeriodChecklist.swift in Sources */ = {isa = PBXBuildFile; fileRef = A056BA3EFF34CF6905706B16 /* PeriodChecklist.swift */; };
 		7D875014177D998BA2E32866 /* ProgressSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = 232562C1B05EE04ACD36161F /* ProgressSource.swift */; };
+		7DACABD77D579FF2B931F2AC /* DeadlinesNagList.swift in Sources */ = {isa = PBXBuildFile; fileRef = F605F7A0A19586CEB8081DEB /* DeadlinesNagList.swift */; };
 		7E6CF192E735568C9DAC7377 /* QuotaSegments.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9928122A0EB9B27DAD0395F9 /* QuotaSegments.swift */; };
 		7E990EAB911ACAF5346E298D /* LeanRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5C47298DA98651C102D86D1 /* LeanRow.swift */; };
 		7EF1A071E6614B5836955CA3 /* TargetAge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 479167B600656D8A1F161597 /* TargetAge.swift */; };
@@ -322,6 +328,7 @@
 		DAA2D5098DFE5AE7A714E0A3 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65AA422DED4654FD15D0C535 /* APIClient.swift */; };
 		DBF3E22BC78E5F0B34DE706E /* NotificationChecklist.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCA5B4135D70B59741C2213C /* NotificationChecklist.swift */; };
 		DE43220F4F2892DDB6E62347 /* QuotaCount.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DE3C1FB9B2F70EE6B3B55B5 /* QuotaCount.swift */; };
+		DF0DDEF006759AA4CDA4426D /* DeadlinesNagList.swift in Sources */ = {isa = PBXBuildFile; fileRef = F605F7A0A19586CEB8081DEB /* DeadlinesNagList.swift */; };
 		E0562DF1E3C7EB88C8EC8608 /* UndoScope.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64863DD395DDFC0117B667D3 /* UndoScope.swift */; };
 		E13604CD61CD1C9AADCD9C15 /* NotificationIdentifiers.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC010CEA92F7D3F7E58D8DA9 /* NotificationIdentifiers.swift */; };
 		E39AE8A83FE1FD39F3723D79 /* RemindersPageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D768BBA10BCCDB01F32D6AC8 /* RemindersPageView.swift */; };
@@ -495,6 +502,7 @@
 		4F310AC24140D9552AE7C83F /* quota.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = quota.png; sourceTree = "<group>"; };
 		5649EA966682B058E64222CB /* OpenTaskWidgetBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenTaskWidgetBundle.swift; sourceTree = "<group>"; };
 		56DAD630482D315A1F294B8F /* WebViewManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebViewManager.swift; sourceTree = "<group>"; };
+		57AC4010F27E2DDD5DE85D63 /* DeadlinesListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeadlinesListView.swift; sourceTree = "<group>"; };
 		58884DAC6E52E3DDA537FD7A /* QuotaSegmentsPreviews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuotaSegmentsPreviews.swift; sourceTree = "<group>"; };
 		5E25F7569216C1C32AADD88F /* WidgetOutbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetOutbox.swift; sourceTree = "<group>"; };
 		5FA791610CBA4A18FB357A7C /* BannerReconcile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BannerReconcile.swift; sourceTree = "<group>"; };
@@ -586,6 +594,7 @@
 		F318F70AC4AC27DEBDA12BFE /* MeasuringBox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeasuringBox.swift; sourceTree = "<group>"; };
 		F4082830975CB97DA7B61ED8 /* TimeSlotStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeSlotStore.swift; sourceTree = "<group>"; };
 		F5C47298DA98651C102D86D1 /* LeanRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeanRow.swift; sourceTree = "<group>"; };
+		F605F7A0A19586CEB8081DEB /* DeadlinesNagList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeadlinesNagList.swift; sourceTree = "<group>"; };
 		F6ADD80B92E2897A0F4792F7 /* WatchTapLedger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchTapLedger.swift; sourceTree = "<group>"; };
 		F99D9B9B9BF27B9E628E6BDF /* WidgetStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetStore.swift; sourceTree = "<group>"; };
 		FEC3579E8F57FB1C23A5ADE1 /* WatchAppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchAppDelegate.swift; sourceTree = "<group>"; };
@@ -750,6 +759,7 @@
 			children = (
 				42859BBCF535EEDCED6FF425 /* ChecklistChrome.swift */,
 				74CF0F6B2445EF728F2F7905 /* ChecklistRows.swift */,
+				57AC4010F27E2DDD5DE85D63 /* DeadlinesListView.swift */,
 				4D986C70496BD73811FEFF81 /* NagChecklistView.swift */,
 				41FD21B7CC5A3B1E775338E0 /* NotificationViewController.swift */,
 				ECFF68F6FC2B3E713F6A6D8A /* OverdueChecklistView.swift */,
@@ -780,6 +790,7 @@
 				621FBD534794A4C31F37B892 /* ChecklistMemory.swift */,
 				D540A7CEAB4F70DC1E9EEA85 /* DateHelpers.swift */,
 				C238B85CDD8CDFBB5A4B618B /* DayStartStore.swift */,
+				F605F7A0A19586CEB8081DEB /* DeadlinesNagList.swift */,
 				681D51174EAD79A32CBE0411 /* DeepLinkRouter.swift */,
 				BDEAA974DB59E15EB73FF937 /* KeychainHelper.swift */,
 				F5C47298DA98651C102D86D1 /* LeanRow.swift */,
@@ -1077,6 +1088,7 @@
 				94220B779E8200B698FED4D1 /* ContentView.swift in Sources */,
 				51E6296F83B4E9B84CA333C3 /* DateHelpers.swift in Sources */,
 				3ED9F0A8414F14F81B62EB78 /* DayStartStore.swift in Sources */,
+				74EF2E3AE66117B69CBD808D /* DeadlinesNagList.swift in Sources */,
 				809C9E642210FD09C8F3C252 /* DeepLinkRouter.swift in Sources */,
 				904CB82B0033452FECC92DD2 /* KeychainHelper.swift in Sources */,
 				7E990EAB911ACAF5346E298D /* LeanRow.swift in Sources */,
@@ -1138,6 +1150,7 @@
 				87AFCDEA09BAF8E6C12CE758 /* ChecklistMemory.swift in Sources */,
 				4CB5288EDC577352D26E857A /* DateHelpers.swift in Sources */,
 				BBD6DC2CAAD3D0E98DCAA645 /* DayStartStore.swift in Sources */,
+				7DACABD77D579FF2B931F2AC /* DeadlinesNagList.swift in Sources */,
 				E6F5EAFD86DB01959154E113 /* DeepLinkRouter.swift in Sources */,
 				05644765A68DDE203FE33746 /* KeychainHelper.swift in Sources */,
 				01D6B20F12606C28C5EFD084 /* LeanRow.swift in Sources */,
@@ -1195,6 +1208,7 @@
 				8225121B9E5345A69088A99C /* ChecklistMemory.swift in Sources */,
 				63FB0E869F13B68E3B6A082B /* DateHelpers.swift in Sources */,
 				B5BAB819BDA5EF868500277C /* DayStartStore.swift in Sources */,
+				717069CB92E69825706FB69D /* DeadlinesNagList.swift in Sources */,
 				8C70BF6641FA52C27AEE830B /* DeepLinkRouter.swift in Sources */,
 				E51D8D6F02BEB9BEE1486257 /* KeychainHelper.swift in Sources */,
 				90BE889A503D487A5E2DADF0 /* LeanRow.swift in Sources */,
@@ -1266,6 +1280,7 @@
 				3291F0CA95D8380D20DA28D1 /* ChecklistMemory.swift in Sources */,
 				EACE06C9E8EB63FF815818AD /* DateHelpers.swift in Sources */,
 				AED0DB03C5DAC29C5C08BCFA /* DayStartStore.swift in Sources */,
+				DF0DDEF006759AA4CDA4426D /* DeadlinesNagList.swift in Sources */,
 				1193D251741F3BE8F46CAF04 /* DeepLinkRouter.swift in Sources */,
 				5D948F2336DBDB3B71925E84 /* DueLabel.swift in Sources */,
 				4D721AFB724370814CF5D477 /* KeychainHelper.swift in Sources */,
@@ -1343,6 +1358,8 @@
 				0D2E679BFBCC93682B9DC11D /* ChecklistRows.swift in Sources */,
 				D0A8EF707175098AA7B28EFF /* DateHelpers.swift in Sources */,
 				330C94030E730302AEAF8A60 /* DayStartStore.swift in Sources */,
+				62FDCE54CC080615417066AF /* DeadlinesListView.swift in Sources */,
+				1B6572F67FCA76B425E2B005 /* DeadlinesNagList.swift in Sources */,
 				FAEC59000538203A53AC6DA6 /* DeepLinkRouter.swift in Sources */,
 				3C623C7B0C30811AB4555335 /* DueLabel.swift in Sources */,
 				1135A613B9BE637CBD113074 /* KeychainHelper.swift in Sources */,
@@ -1403,6 +1420,7 @@
 				FF42A75C157A819F7E2F0FD5 /* ChecklistMemory.swift in Sources */,
 				5481CB0C47BEEEA103C88576 /* DateHelpers.swift in Sources */,
 				02DCBE7803EAD9E08B629885 /* DayStartStore.swift in Sources */,
+				6C57A7A061B50540A71B24DB /* DeadlinesNagList.swift in Sources */,
 				F347EBEE087F2C516D1A9D31 /* DeepLinkRouter.swift in Sources */,
 				F177F1DE946BA6A9DDE51027 /* KeychainHelper.swift in Sources */,
 				CAF32C5A978E106974A5BE83 /* LeanRow.swift in Sources */,

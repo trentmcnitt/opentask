@@ -491,6 +491,23 @@ final class NotificationActionRunnerTests: XCTestCase {
         XCTAssertEqual(api.calls, [])
     }
 
+    /// Since 2026-12-15 the push carries `DEADLINES_NAG` (the content
+    /// extension's read-only list, RULE DUE-LONGPRESS). The runner routes it
+    /// by its kind in the `default` branch, so the category changes nothing:
+    /// the body tap still opens the deadlines page, a button does nothing.
+    /// The same branch is what a build that doesn't know the category runs.
+    func testDeadlinesNagWithItsCategoryStillOpensTheDeadlinesPage() async throws {
+        XCTAssertEqual(NotificationCategory.deadlinesNag, "DEADLINES_NAG")
+        XCTAssertEqual(NotificationCategory.twin(NotificationCategory.deadlinesNag), "DEADLINES_NAG")
+        let tap = try await run(NotificationCategory.deadlinesNag, .bodyTap, userInfo: ["kind": "deadlines"])
+        XCTAssertEqual(tap, .openDeadlines)
+        let button = try await run(
+            NotificationCategory.deadlinesNag, .button(NotificationAction.done), userInfo: ["kind": "deadlines"]
+        )
+        XCTAssertEqual(button, .ignored)
+        XCTAssertEqual(api.calls, [])
+    }
+
     /// The other kinds without a task (the deadline cap) are unchanged.
     func testOtherTasklessKindsStillSendNothing() async throws {
         let outcome = try await run("", .bodyTap, userInfo: ["kind": "deadline-cap"])

@@ -1507,6 +1507,15 @@ struct SegmentTaskDTO: Codable, Hashable, Identifiable {
     /// (`TaskSegmentDTO.newHeadingSplit`). False from an older server, and on
     /// every other kind's rows.
     let isNew: Bool
+    /// A deadlines-page row in its OPEN WINDOW (`window: "open"`, the web's
+    /// RULE START-3; 2026-11-12): between its start date and the day it
+    /// becomes daily, here on its rounds. The server sends the page's
+    /// Coming-due rows first, then these; the web heads the two groups
+    /// "Coming due" and "Open window" when both have rows
+    /// (`deadlineGroupBefore`). False for `window: "due"`, from an older
+    /// server, and on every other kind's rows. Read by the deadlines nag's
+    /// long-press (`DeadlinesNagList`).
+    let openWindow: Bool
 
     var id: Int { task.id }
 
@@ -1557,12 +1566,13 @@ struct SegmentTaskDTO: Codable, Hashable, Identifiable {
         case seen
         case tryTomorrow = "try_tomorrow"
         case isNew = "new"
+        case window
     }
 
     init(
         task: TaskDTO, state: State, recurring: Bool? = nil, upcomingSection: UpcomingSection? = nil,
         left: SegmentLeft? = nil, safetyNet: Bool = false, seen: Bool = false, tryTomorrow: Bool = false,
-        isNew: Bool = false
+        isNew: Bool = false, openWindow: Bool = false
     ) {
         self.task = task
         self.state = state
@@ -1573,6 +1583,7 @@ struct SegmentTaskDTO: Codable, Hashable, Identifiable {
         self.seen = seen
         self.tryTomorrow = tryTomorrow
         self.isNew = isNew
+        self.openWindow = openWindow
     }
 
     init(from decoder: Decoder) throws {
@@ -1596,6 +1607,7 @@ struct SegmentTaskDTO: Codable, Hashable, Identifiable {
         seen = try c.decodeIfPresent(Bool.self, forKey: .seen) ?? false
         tryTomorrow = try c.decodeIfPresent(Bool.self, forKey: .tryTomorrow) ?? false
         isNew = try c.decodeIfPresent(Bool.self, forKey: .isNew) ?? false
+        openWindow = (try? c.decodeIfPresent(String.self, forKey: .window)) == "open"
     }
 
     /// Written back for the caches (`WidgetStore`'s, the watch's), so a row
@@ -1612,13 +1624,14 @@ struct SegmentTaskDTO: Codable, Hashable, Identifiable {
         try c.encode(seen, forKey: .seen)
         try c.encode(tryTomorrow, forKey: .tryTomorrow)
         if isNew { try c.encode(true, forKey: .isNew) }
+        if openWindow { try c.encode("open", forKey: .window) }
     }
 
     func with(state: State) -> SegmentTaskDTO {
         SegmentTaskDTO(
             task: task, state: state, recurring: recurring, upcomingSection: upcomingSection,
             left: left, safetyNet: safetyNet, seen: seen, tryTomorrow: tryTomorrow,
-            isNew: isNew
+            isNew: isNew, openWindow: openWindow
         )
     }
 
@@ -1630,7 +1643,7 @@ struct SegmentTaskDTO: Codable, Hashable, Identifiable {
         SegmentTaskDTO(
             task: task, state: .considered, recurring: recurring, upcomingSection: upcomingSection,
             left: how, safetyNet: safetyNet, seen: seen, tryTomorrow: tryTomorrow,
-            isNew: isNew
+            isNew: isNew, openWindow: openWindow
         )
     }
 
@@ -1644,7 +1657,7 @@ struct SegmentTaskDTO: Codable, Hashable, Identifiable {
         return SegmentTaskDTO(
             task: task, state: state, recurring: recurring, upcomingSection: upcomingSection,
             left: left, safetyNet: safetyNet, seen: true, tryTomorrow: tryTomorrow,
-            isNew: isNew
+            isNew: isNew, openWindow: openWindow
         )
     }
 

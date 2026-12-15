@@ -24,8 +24,9 @@ import Foundation
 ///   REM-BULK-SKIPS-HIGH), and considers its waiting quota prompts. The
 ///   content extension's staged checklist commit is NOT here — it is its own
 ///   request (`commitSlotChecklist`) and never reaches this runner.
-/// - the deadlines-page nag (`kind: "deadlines"`, no category): a body tap
-///   opens the deadlines page; it has no buttons.
+/// - the deadlines-page nag (`kind: "deadlines"`; category `DEADLINES_NAG`
+///   since 2026-12-15, none before): a body tap opens the deadlines page; it
+///   has no buttons. Routed by its kind in `default`, whatever the category.
 /// - `REMINDER_NAG` (the named reminder push, 2026-10-26): one button,
 ///   Considered (the `DONE` identifier), which sends `done` with the
 ///   payload's `reminder_day` as `day`. The server answers
@@ -153,8 +154,13 @@ enum NotificationActionRunner {
     }
 
     /// `kind` of the deadlines-page nag's payload (`DEADLINES_NAG_KIND`,
-    /// src/core/notifications/apns.ts). It has no category, no `taskId` and
-    /// no buttons, so only its body tap means anything.
+    /// src/core/notifications/apns.ts). It has no `taskId` and no buttons, so
+    /// only its body tap means anything. It had no category until 2026-12-15
+    /// and has `DEADLINES_NAG` since (registered with no actions, for the
+    /// content extension's read-only list); routing reads the kind, not the
+    /// category, so it is the same either way — and the same on a build that
+    /// doesn't know the category (every build since 2026-10-22 has this
+    /// check in the category-agnostic `default` branch).
     static let deadlinesKind = "deadlines"
 
     /// What a device says when Did it hit another day's quota prompt (the
