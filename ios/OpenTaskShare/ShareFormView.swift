@@ -1,7 +1,10 @@
 import SwiftUI
 
-/// The share extension's state. Driven by closures, not by `APIClient`
-/// directly, so the previews can show every phase without a keychain.
+/// The share extension's state. The network call and the two ways out come
+/// in as closures: the view controller owns the extension context and the
+/// API client, the model only the phases. (No `#Preview`s: Xcode refuses to
+/// host a preview inside a `com.apple.share-services` extension, so the form
+/// is checked in the simulator — ios/AGENTS.md § Share extension.)
 @MainActor
 final class ShareFormModel: ObservableObject {
     enum Phase: Equatable {
@@ -29,14 +32,12 @@ final class ShareFormModel: ObservableObject {
 
     init(
         signedIn: Bool,
-        title: String = "",
-        phase: Phase? = nil,
         send: @escaping (String) async throws -> Void,
         finish: @escaping () -> Void,
         cancel: @escaping () -> Void
     ) {
-        self.title = title
-        self.phase = signedIn ? (phase ?? .loading) : .notSignedIn
+        self.title = ""
+        self.phase = signedIn ? .loading : .notSignedIn
         self.send = send
         self.finish = finish
         self.cancelAction = cancel
@@ -59,7 +60,9 @@ final class ShareFormModel: ObservableObject {
 
     func add() {
         // `canAdd` is false while a send is in flight, so a second tap on Add
-        // can't make a second task.
+        // can't make a second task. A retry after a FAILED send can: a
+        // timeout may have landed with its answer lost. Accepted, as for the
+        // Mac menu bar's quick add (SharePrefill.failureMessage).
         guard canAdd, let toSend = SharePrefill.titleToSend(title) else { return }
         phase = .sending
         Task {
@@ -163,36 +166,3 @@ struct ShareFormView: View {
         .onAppear { titleFocused = true }
     }
 }
-
-#if DEBUG
-@MainActor
-private func previewModel(_ title: String, phase: ShareFormModel.Phase?, signedIn: Bool = true) -> ShareFormModel {
-    ShareFormModel(signedIn: signedIn, title: title, phase: phase, send: { _ in }, finish: {}, cancel: {})
-}
-
-#Preview("Link with a title") {
-    ShareFormView(model: previewModel(
-        "Twelve Pancake Recipes — https://example.com/articles/pancake-recipes",
-        phase: .editing
-    ))
-}
-
-#Preview("Selected text") {
-    ShareFormView(model: previewModel("Descale the kettle before the guests arrive", phase: .editing))
-}
-
-#Preview("Failed") {
-    ShareFormView(model: previewModel(
-        "Descale the kettle before the guests arrive",
-        phase: .failed(SharePrefill.failureMessage(for: APIError.serverError(statusCode: 500)))
-    ))
-}
-
-#Preview("Added") {
-    ShareFormView(model: previewModel("Descale the kettle", phase: .added))
-}
-
-#Preview("Not signed in") {
-    ShareFormView(model: previewModel("", phase: nil, signedIn: false))
-}
-#endif

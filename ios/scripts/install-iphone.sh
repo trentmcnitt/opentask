@@ -111,17 +111,28 @@ check_aps "OpenTaskWatchWidgets.appex" "$WATCH_APP/PlugIns/OpenTaskWatchWidgets.
 # its App ID has no Push capability (ios/project.yml). What it needs is its
 # signature and the App Group it reads the server URL and token from.
 check_signed_group "OpenTaskNotification.appex" "$APP/PlugIns/OpenTaskNotification.appex"
-# The share extension (2026-12-15) is the same: no push, and without the App
-# Group it can't read the saved credentials and says "sign in first" forever.
+PUSH_FAILURES=$CHECK_FAILURES
+# The share extension (2026-12-15) is checked the same way: no push, and
+# without the App Group it can't read the saved credentials and says "sign
+# in first" forever. Its failure is reported on its own: it isn't a push
+# problem.
 check_signed_group "OpenTaskShare.appex" "$APP/PlugIns/OpenTaskShare.appex"
+SHARE_FAILURES=$((CHECK_FAILURES - PUSH_FAILURES))
 
-if [ "$CHECK_FAILURES" -gt 0 ]; then
-  loud "THE iPHONE BUILD CANNOT RECEIVE PUSH: $CHECK_FAILURES bundle(s) failed the check above." \
+if [ "$PUSH_FAILURES" -gt 0 ]; then
+  loud "THE iPHONE BUILD CANNOT RECEIVE PUSH: $PUSH_FAILURES bundle(s) failed the check above." \
     "Nothing was installed." \
     "Build: $APP"
   exit 1
 fi
-echo "   all bundles signed for push"
+if [ "$SHARE_FAILURES" -gt 0 ]; then
+  loud "OpenTaskShare.appex (the share extension) failed the check above:" \
+    "without its signature and App Group it can't read the saved sign-in." \
+    "Nothing was installed." \
+    "Build: $APP"
+  exit 1
+fi
+echo "   all bundles signed (push; the share extension with its App Group)"
 
 if [ "$VERIFY_ONLY" = 1 ]; then
   echo

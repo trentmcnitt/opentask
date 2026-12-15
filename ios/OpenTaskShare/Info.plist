@@ -28,13 +28,14 @@
 	<dict>
 		<key>NSExtensionAttributes</key>
 		<dict>
+			<!-- OpenTask shows when ANY attachment is text or a web link, so a
+			     link shared with a preview image still offers it (the dictionary
+			     form needed every attachment to be one it supports). An
+			     attachment that is a file (public.file-url) never counts: a
+			     file-only share doesn't offer OpenTask. Pinned by
+			     ShareActivationRuleTests, which reads this string. -->
 			<key>NSExtensionActivationRule</key>
-			<dict>
-				<key>NSExtensionActivationSupportsText</key>
-				<true/>
-				<key>NSExtensionActivationSupportsWebURLWithMaxCount</key>
-				<integer>1</integer>
-			</dict>
+			<string>SUBQUERY(extensionItems, $item, SUBQUERY($item.attachments, $attachment, (NOT (ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.file-url")) AND (ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.url" OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.plain-text")).@count &gt;= 1).@count &gt;= 1</string>
 		</dict>
 		<key>NSExtensionPointIdentifier</key>
 		<string>com.apple.share-services</string>

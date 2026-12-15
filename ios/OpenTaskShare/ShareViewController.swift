@@ -1,3 +1,4 @@
+import OSLog
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -7,12 +8,19 @@ import UniformTypeIdentifiers
 /// 2026-12-15: "I just need to get that text into an OpenTask task creation
 /// form").
 ///
-/// It hosts the SwiftUI form (`ShareFormView`), reads the share items into
-/// plain strings (`ShareItems`), and lets `SharePrefill` (ios/Shared, tested)
-/// decide the starting title. Add sends `POST /api/tasks` `{ title }` with the
-/// credentials the app saved (`KeychainHelper`, App Group), as the widgets do;
-/// there is no login here. A share extension can't open its app, so the whole
-/// form lives in the extension.
+/// Kept thin: it hosts the SwiftUI form (`ShareFormView`), loads each item
+/// provider into a plain `SharePrefill.Attachment` (`ShareItems`), and leaves
+/// every decision — which attachment counts, what the title field starts
+/// with — to `SharePrefill` (ios/Shared, tested). Add sends `POST /api/tasks`
+/// `{ title }` with the credentials the app saved (`KeychainHelper`, App
+/// Group), as the widgets do; there is no login here. A share extension
+/// can't open its app, so the whole form lives in the extension.
+///
+/// **Every way out is Cancel or Add.** The sheet can't be swiped away
+/// (`isModalInPresentation`): a swipe would tear the extension down without
+/// `completeRequest` / `cancelRequest`, mid-send included, leaving the host
+/// app waiting and the user not knowing whether the task was added. Cancel
+/// is there in every state but sending.
 final class ShareViewController: UIViewController {
     private lazy var model = ShareFormModel(
         signedIn: APIClient.shared.isConfigured,
@@ -29,6 +37,8 @@ final class ShareViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        isModalInPresentation = true
+
         let host = UIHostingController(rootView: ShareFormView(model: model))
         addChild(host)
         host.view.translatesAutoresizingMaskIntoConstraints = false
@@ -43,63 +53,65 @@ final class ShareViewController: UIViewController {
 
         let items = extensionContext?.inputItems ?? []
         Task { @MainActor [model] in
-            let input = await ShareItems.read(items)
+            let input = SharePrefill.input(from: await ShareItems.load(items))
             model.loaded(prefill: SharePrefill.prefill(input))
         }
     }
 }
 
-/// Reads the share items into `SharePrefill.Input`: the first item title, the
-/// first content text (Safari's page title), the first plain-text attachment
-/// and the first web link. Nothing is fetched.
+/// Loads the share items into `SharePrefill.Item`s: values only, no
+/// decisions. Nothing is fetched.
 enum ShareItems {
-    static func read(_ items: [Any]) async -> SharePrefill.Input {
-        var input = SharePrefill.Input()
+    private static let log = Logger(subsystem: "io.mcnitt.opentask.share", category: "items")
+
+    static func load(_ items: [Any]) async -> [SharePrefill.Item] {
+        var loaded: [SharePrefill.Item] = []
         for case let item as NSExtensionItem in items {
-            if input.itemTitle == nil { input.itemTitle = nonBlank(item.attributedTitle?.string) }
-            if input.contentText == nil { input.contentText = nonBlank(item.attributedContentText?.string) }
+            var attachments: [SharePrefill.Attachment] = []
             for provider in item.attachments ?? [] {
-                if input.url == nil, provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
-                   let url = await loadURL(provider) {
-                    if url.scheme == "http" || url.scheme == "https" {
-                        input.url = url
-                    } else if !url.isFileURL, input.text == nil {
-                        // A non-web link (mailto:, an app's own scheme) is
-                        // kept as text rather than dropped.
-                        input.text = url.absoluteString
-                    }
+                // What arrived, never its content: for checking on a device
+                // which fields an app sends.
+                log.debug("attachment types: \(provider.registeredTypeIdentifiers, privacy: .public)")
+                if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
+                   let link = await load(provider, as: UTType.url) {
+                    attachments.append(link)
                 }
-                if input.text == nil, provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
-                    input.text = nonBlank(await loadText(provider))
+                if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
+                   let text = await load(provider, as: UTType.plainText) {
+                    attachments.append(text)
                 }
             }
+            log.debug("""
+                item: title \(item.attributedTitle != nil, privacy: .public), \
+                content text \(item.attributedContentText != nil, privacy: .public), \
+                \(attachments.count, privacy: .public) attachment value(s)
+                """)
+            loaded.append(SharePrefill.Item(
+                title: item.attributedTitle?.string,
+                contentText: item.attributedContentText?.string,
+                attachments: attachments
+            ))
         }
-        return input
+        return loaded
     }
 
-    private static func loadURL(_ provider: NSItemProvider) async -> URL? {
-        guard let value = try? await provider.loadItem(forTypeIdentifier: UTType.url.identifier) else { return nil }
+    /// One provider's value for `type`, as a link or as text. A URL value
+    /// is always a `.link`, whatever type it was asked for, so a file URL is
+    /// dropped by `SharePrefill.input(from:)` on every path.
+    private static func load(_ provider: NSItemProvider, as type: UTType) async -> SharePrefill.Attachment? {
+        guard let value = try? await provider.loadItem(forTypeIdentifier: type.identifier) else { return nil }
         switch value {
-        case let url as URL: return url
-        case let data as Data: return URL(dataRepresentation: data, relativeTo: nil)
-        case let string as String: return URL(string: string.trimmingCharacters(in: .whitespacesAndNewlines))
-        default: return nil
+        case let url as URL:
+            return .link(url)
+        case let string as String:
+            return type == .url ? URL(string: string.trimmingCharacters(in: .whitespacesAndNewlines)).map { .link($0) } : .text(string)
+        case let attributed as NSAttributedString:
+            return .text(attributed.string)
+        case let data as Data:
+            if type == .url { return URL(dataRepresentation: data, relativeTo: nil).map { .link($0) } }
+            return String(data: data, encoding: .utf8).map { .text($0) }
+        default:
+            return nil
         }
-    }
-
-    private static func loadText(_ provider: NSItemProvider) async -> String? {
-        guard let value = try? await provider.loadItem(forTypeIdentifier: UTType.plainText.identifier) else { return nil }
-        switch value {
-        case let string as String: return string
-        case let attributed as NSAttributedString: return attributed.string
-        case let data as Data: return String(data: data, encoding: .utf8)
-        case let url as URL: return url.absoluteString
-        default: return nil
-        }
-    }
-
-    private static func nonBlank(_ string: String?) -> String? {
-        guard let string, !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        return string
     }
 }
