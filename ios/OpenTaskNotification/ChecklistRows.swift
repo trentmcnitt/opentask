@@ -161,9 +161,10 @@ enum PromptStripe {
 /// ("Safety net"), when it is due in the widgets' words (`DueLabel`, red once
 /// passed — `LeanRowStyle.passed`, the overdue checklist's time), and the
 /// project with its colour's dot (`PromptStripe.color`, the same eight
-/// palette names). A heading ("Coming due" / "Open window") sits over the
-/// first row of its group when both groups have rows. The fill is the
-/// checklist's unmarked grey.
+/// palette names). A heading ("Coming due · 3" / "Open window · 2") sits
+/// over a row when `DeadlinesNagList.headings` puts one there: the first row
+/// of each group, and a page's first row mid-group, while both groups have
+/// rows. The fill is the checklist's unmarked grey.
 ///
 /// The safety net is a word, not the clock the widgets and the watch draw
 /// there: their clock is a button (target today), and nothing here is.
@@ -171,10 +172,11 @@ struct DeadlineListRow: View {
     @Environment(\.colorScheme) private var colorScheme
 
     let row: DeadlinesNagList.Row
+    var heading: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if let heading = row.heading {
+            if let heading {
                 Text(heading)
                     .font(.caption2.weight(.semibold))
                     .foregroundColor(.secondary)

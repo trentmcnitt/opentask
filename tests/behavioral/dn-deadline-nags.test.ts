@@ -438,29 +438,6 @@ describe('DN-007 overdue Web Push tag = APNs collapse id (#6)', () => {
   })
 })
 
-describe('DN-009 the category for the read-only long-press (RULE DUE-LONGPRESS)', () => {
-  // The content extension takes DEADLINES_NAG and lists the Due page,
-  // read-only (ios/Shared/DeadlinesNagList.swift). The category is the only
-  // change: every native build routes the push by its kind, so the kind stays.
-  test('every deadlines nag carries DEADLINES_NAG and keeps kind deadlines, no taskId', () => {
-    for (const passive of [false, true]) {
-      const n = buildDeadlinesNagNotification('tok', 'io.mcnitt.opentask', {
-        title: 'Deadlines',
-        body: 'Deadline tomorrow: 1 unplanned',
-        subtitle: 'Deadline · due Thu',
-        passive,
-      })
-      const options = n.buildApnsOptions() as { aps: Record<string, unknown>; [k: string]: unknown }
-      expect(DEADLINES_NAG_CATEGORY).toBe('DEADLINES_NAG')
-      expect(options.aps.category).toBe(DEADLINES_NAG_CATEGORY)
-      expect(options.kind).toBe(DEADLINES_NAG_KIND)
-      expect(options).not.toHaveProperty('taskId')
-      expect(options.aps).not.toHaveProperty('badge')
-      expect(options.aps).not.toHaveProperty('sound')
-    }
-  })
-})
-
 describe('DN-008 the /?tasks=<kind> link (tasks-panel-link.ts)', () => {
   const keys = ['tasks:deadlines', 'tasks:days', 'tasks:weeks']
   test('names a page by its kind', () => {
@@ -476,5 +453,27 @@ describe('DN-008 the /?tasks=<kind> link (tasks-panel-link.ts)', () => {
   test('stripping keeps the rest of the query', () => {
     expect(withoutTasksPanelParam('?tasks=deadlines')).toBe('')
     expect(withoutTasksPanelParam('?tasks=deadlines&filter=overdue')).toBe('?filter=overdue')
+  })
+})
+
+describe('DN-009 the category for the read-only long-press (RULE DUE-LONGPRESS)', () => {
+  // The content extension takes DEADLINES_NAG and lists the Due page,
+  // read-only (ios/Shared/DeadlinesNagList.swift). The category is the only
+  // change: every native build routes the push by its kind, so the kind stays.
+  test('every deadlines nag carries DEADLINES_NAG and keeps kind deadlines, no taskId', () => {
+    for (const passive of [false, true]) {
+      const n = buildDeadlinesNagNotification('tok', 'io.mcnitt.opentask', {
+        title: 'Deadlines',
+        body: 'Deadline tomorrow: 1 unplanned',
+        subtitle: 'Deadline · due Thu',
+        passive,
+      })
+      const options = n.buildApnsOptions() as { aps: Record<string, unknown>; [k: string]: unknown }
+      expect(options.aps.category).toBe(DEADLINES_NAG_CATEGORY)
+      expect(options.kind).toBe(DEADLINES_NAG_KIND)
+      expect(options).not.toHaveProperty('taskId')
+      expect(options.aps).not.toHaveProperty('badge')
+      expect(options.aps).not.toHaveProperty('sound')
+    }
   })
 })

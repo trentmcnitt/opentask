@@ -296,10 +296,23 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
     // MARK: - The deadlines nag (DEADLINES_NAG, 2026-12-15)
 
     /// Today's Due page, read-only (`DeadlinesNagList`, RULE DUE-LONGPRESS):
-    /// present, load, done. No action buttons, ever.
+    /// present, load, done. No action buttons, ever. The page on screen is
+    /// kept like every list's (`ChecklistMemory`; a read-only list has no
+    /// marks to keep). "Open the Due page" asks iOS for the notification's
+    /// default action — the body tap, which the app turns into
+    /// `.openDeadlines` — because with user interaction on, a tap on the
+    /// view itself never reaches the app. (Untested on a device.)
     private func presentDeadlinesList() {
         let model = DeadlinesListModel()
-        model.onChange = { [weak self] in self?.updatePreferredContentSize() }
+        // Restored before `onChange` is set: before the list loads the state
+        // still reads page 0, and remembering that would overwrite the kept
+        // page should the fetch then fail.
+        if let kept = recallChecklist() { model.update { $0.restore(marks: [:], page: kept.page) } }
+        model.onChange = { [weak self, weak model] in
+            self?.updatePreferredContentSize()
+            if let state = model?.state { self?.rememberChecklist(marks: [:], page: state.page) }
+        }
+        model.onOpen = { [weak self] in self?.extensionContext?.performNotificationDefaultAction() }
         deadlinesModel = model
         install(hosting: UIHostingController(rootView: DeadlinesListView(model: model)))
         extensionContext?.notificationActions = notificationActions(DeadlinesNagList.actions)

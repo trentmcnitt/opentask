@@ -20,8 +20,8 @@ enum DeadlinesNagList {
     ///   waiting on today's Due page in the server's order, with no ranking
     ///   of its own (and the web's "Coming due" / "Open window" headings when
     ///   both groups have rows). It is read-only: no marks, no Check all, no
-    ///   action buttons, not even Cancel (NCL-6 does not apply). A body tap
-    ///   opens the Due page in the app, as before.
+    ///   action buttons, not even Cancel (NCL-6 does not apply). A body tap,
+    ///   or the "Open the Due page" link, opens the page in the app.
     /// Why: the nag names no task, so the user could not tell which deadlines
     ///   it was about; acting on them belongs on the page.
     /// Ruling: Trent 2026-12-15 ("a user interface is needed for deadlines
@@ -38,6 +38,14 @@ enum DeadlinesNagList {
     /// The header's title: the page's own name (`SegmentKind.titleWord`),
     /// which is also the push's title.
     static let title = "Deadlines"
+    /// The header's count noun: "5 on the page". Every waiting row is listed,
+    /// which is not the push's count ("2 deadlines to plan"): the nag leaves
+    /// out rows whose Nag is off and decked rows outside the safety net
+    /// (`countedDeadlineRows`, src/core/notifications/deadline-nags.ts).
+    static let countNoun = "on the page"
+    /// The link under the header: navigation, not a commit — it opens the
+    /// app on the Due page through the body tap's own path.
+    static let openWords = "Open the Due page"
     /// The web's group headings (`COMING_DUE_TITLE`, `OPEN_WINDOW_TITLE`,
     /// src/lib/start-date-words.ts).
     static let comingDueTitle = "Coming due"
@@ -61,11 +69,23 @@ enum DeadlinesNagList {
         let projectName: String?
         /// One of the eight palette names, or nil.
         let projectColor: String?
-        /// "Coming due" / "Open window" over the first row of its group, only
-        /// while both groups have rows (the web's `deadlineGroupBefore`).
-        let heading: String?
+        /// The row's group ("Coming due" or "Open window") and how many rows
+        /// the group holds — set only while BOTH groups have rows (the web's
+        /// `deadlineGroupBefore`: a page of one kind needs no heading). Where
+        /// a heading is drawn is `headings(_:)`'s.
+        let group: Group?
 
         var checklistKey: String { "d:\(id)" }
+    }
+
+    /// A Due-page group and its size, for the heading "Coming due · 3".
+    struct Group: Hashable {
+        let isOpenWindow: Bool
+        let count: Int
+
+        var heading: String {
+            "\(isOpenWindow ? openWindowTitle : comingDueTitle) \u{00B7} \(count)"
+        }
     }
 
     typealias State = ChecklistState<Row>
@@ -73,6 +93,22 @@ enum DeadlinesNagList {
     /// Before the fetch: nothing listed, loading, read-only.
     static func opening() -> State {
         State(rows: [], load: .loading, isReadOnly: true)
+    }
+
+    /// The headings on the page on screen, by row key: over the first row of
+    /// each group, and over the page's first row whenever it continues a
+    /// group from the page before — so a page that starts mid-group still
+    /// says which group it is in. None while the page has one group only.
+    static func headings(_ state: State) -> [String: String] {
+        let page = state.pageRows
+        var out: [String: String] = [:]
+        for (index, row) in page.enumerated() {
+            guard let group = row.group else { continue }
+            if index == 0 || page[index - 1].group != group {
+                out[row.checklistKey] = group.heading
+            }
+        }
+        return out
     }
 
     /// The Due page's rows from `GET /api/reminders` (`APIClient.remindersPath`,
@@ -85,12 +121,11 @@ enum DeadlinesNagList {
     /// order they came. No deadlines segment (the task-queue switch off, an
     /// older server): no rows.
     static func rows(_ segments: [TaskSegmentDTO], projects: [ProjectDTO]?, now: Date) -> [Row] {
-        let waiting = segments.first { $0.horizon == SegmentKind.deadlinesRaw }?
-            .tasks.filter { $0.state == .waiting } ?? []
+        let waiting = segments.first { $0.horizon == SegmentKind.deadlinesRaw }?.waitingTasks ?? []
         let byId = Dictionary((projects ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let bothGroups = waiting.contains(where: \.openWindow) && waiting.contains { !$0.openWindow }
-        return waiting.enumerated().map { index, row in
-            let startsGroup = index == 0 || waiting[index - 1].openWindow != row.openWindow
+        let openCount = waiting.filter(\.openWindow).count
+        let bothGroups = openCount > 0 && openCount < waiting.count
+        return waiting.map { row in
             let project = byId[row.task.projectId]
             return Row(
                 id: row.task.id,
@@ -101,7 +136,9 @@ enum DeadlinesNagList {
                 safetyNet: row.safetyNet,
                 projectName: project?.name,
                 projectColor: project?.color,
-                heading: bothGroups && startsGroup ? (row.openWindow ? openWindowTitle : comingDueTitle) : nil
+                group: bothGroups
+                    ? Group(isOpenWindow: row.openWindow, count: row.openWindow ? openCount : waiting.count - openCount)
+                    : nil
             )
         }
     }

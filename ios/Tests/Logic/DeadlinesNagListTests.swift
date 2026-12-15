@@ -67,16 +67,45 @@ final class DeadlinesNagListTests: XCTestCase {
         XCTAssertEqual(page.tasks.map(\.openWindow), [false, false, true])
         let rows = DeadlinesNagList.rows(payload.taskSegments, projects: nil, now: now)
         XCTAssertEqual(rows.map(\.id), page.tasks.map(\.id))
-        XCTAssertEqual(rows.map(\.heading), ["Coming due", nil, "Open window"])
+        let state = loaded(rows)
+        let headings = DeadlinesNagList.headings(state)
+        XCTAssertEqual(state.pageRows.map { headings[$0.checklistKey] }, ["Coming due \u{00B7} 2", nil, "Open window \u{00B7} 1"])
+    }
+
+    private func loaded(_ rows: [DeadlinesNagList.Row]) -> DeadlinesNagList.State {
+        var state = DeadlinesNagList.opening()
+        state.apply(fetched: rows)
+        return state
+    }
+
+    private func pageHeadings(_ state: DeadlinesNagList.State) -> [String?] {
+        let headings = DeadlinesNagList.headings(state)
+        return state.pageRows.map { headings[$0.checklistKey] }
     }
 
     /// Headings only when both groups have rows (no empty chrome).
     func testNoHeadingsForAPageOfOneGroup() {
-        XCTAssertEqual(DeadlinesNagList.rows(page([row(1), row(2)]), projects: nil, now: now).map(\.heading), [nil, nil])
+        for open in [false, true] {
+            let state = loaded(DeadlinesNagList.rows(page([row(1, open: open), row(2, open: open)]), projects: nil, now: now))
+            XCTAssertEqual(pageHeadings(state), [nil, nil])
+            XCTAssertNil(state.rows[0].group)
+        }
+    }
+
+    /// A page that starts mid-group repeats its group's heading on its first
+    /// row; each heading carries its group's count, as the web's pills do.
+    func testAPageStartingMidGroupRepeatsItsHeading() {
+        // 4 Coming due, then 5 Open window: page 1 = 4 due + 2 open, page 2 =
+        // the other 3 open, starting mid-group.
+        let rows = (1 ... 4).map { row($0) } + (5 ... 9).map { row($0, open: true) }
+        var state = loaded(DeadlinesNagList.rows(page(rows), projects: nil, now: now))
         XCTAssertEqual(
-            DeadlinesNagList.rows(page([row(1, open: true), row(2, open: true)]), projects: nil, now: now).map(\.heading),
-            [nil, nil]
+            pageHeadings(state),
+            ["Coming due \u{00B7} 4", nil, nil, nil, "Open window \u{00B7} 5", nil]
         )
+        state.showMore()
+        XCTAssertEqual(state.pageRows.map(\.id), [7, 8, 9])
+        XCTAssertEqual(pageHeadings(state), ["Open window \u{00B7} 5", nil, nil])
     }
 
     /// Each row carries what it draws: title, priority, deadline, passed,
@@ -127,7 +156,7 @@ final class DeadlinesNagListTests: XCTestCase {
         state.restore(marks: ["d:3": .check], page: 0)
         XCTAssertEqual(state.markedCount, 0)
         XCTAssertTrue(state.marked.isEmpty)
-        XCTAssertEqual(state.headerCount(noun: "to plan"), "4 to plan")
+        XCTAssertEqual(state.headerCount(noun: DeadlinesNagList.countNoun), "4 on the page")
     }
 
     /// Paging as every notification list (NCL-2): 6 a page, "2 of 3".

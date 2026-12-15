@@ -25,8 +25,12 @@ struct ChecklistFrame<Item: ChecklistItem, RowView: View, SpacerRow: View>: View
     let onShowLess: () -> Void
     let onShowMore: () -> Void
     /// The header's Check all / Uncheck all (NCL-9); the words come from
-    /// `state.checkAllWord`, nil leaves the link out.
-    let onCheckAll: () -> Void
+    /// `state.checkAllWord`, nil leaves the link out. A read-only list
+    /// (`ChecklistState.isReadOnly`) has none and passes nothing.
+    var onCheckAll: (() -> Void)? = nil
+    /// A link under the header that navigates (never commits): the deadlines
+    /// list's "Open the Due page" (RULE DUE-LONGPRESS). Nil: no line.
+    var headerLink: ChecklistHeaderLink? = nil
     @ViewBuilder let row: (Item) -> RowView
     /// A one-line row, drawn hidden, that pads a short page (NCL-2).
     @ViewBuilder let spacerRow: () -> SpacerRow
@@ -36,6 +40,12 @@ struct ChecklistFrame<Item: ChecklistItem, RowView: View, SpacerRow: View>: View
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             header
+            if let headerLink {
+                // The link's 28pt finger target overlaps the gaps around
+                // it, so the line costs no more than its words.
+                pageLink(headerLink.title, action: headerLink.action)
+                    .padding(.vertical, -6)
+            }
             list
         }
         .padding(.horizontal, 12)
@@ -72,11 +82,11 @@ struct ChecklistFrame<Item: ChecklistItem, RowView: View, SpacerRow: View>: View
                     .foregroundColor(.secondary)
                     .lineLimit(1)
             }
-            if let word = state.checkAllWord {
+            if let word = state.checkAllWord, let onCheckAll {
                 Text("\u{00B7}")
                     .font(.caption)
                     .foregroundColor(.secondary)
-                checkAllLink(word)
+                checkAllLink(word, action: onCheckAll)
             }
         }
     }
@@ -84,8 +94,8 @@ struct ChecklistFrame<Item: ChecklistItem, RowView: View, SpacerRow: View>: View
     /// "Check all" / "Uncheck all" right of the count (NCL-9): the pager's
     /// blue, at the count's size. Its finger-sized target bleeds into the
     /// header's padding, so the header keeps its height.
-    private func checkAllLink(_ word: String) -> some View {
-        Button(action: onCheckAll) {
+    private func checkAllLink(_ word: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             Text(word)
                 .font(.caption.weight(.medium))
                 .foregroundColor(.blue)
@@ -176,4 +186,12 @@ enum ChecklistFill {
     static func color(marked: Bool, held: Bool = false) -> Color {
         (marked ? Color.green : Color.gray).opacity(held ? 0.24 : 0.12)
     }
+}
+
+
+/// A navigation link under a checklist's header (`ChecklistFrame.headerLink`):
+/// its words and what a tap does.
+struct ChecklistHeaderLink {
+    let title: String
+    let action: () -> Void
 }

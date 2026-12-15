@@ -290,8 +290,9 @@ enum NotificationWords {
     /// The header's link (NCL-9, 2026-12-01).
     static let checkAll = "Check all"
     static let uncheckAll = "Uncheck all"
-    /// RULE NCL-6: CANCEL. Always the last row. It closes the view and removes
-    ///   that banner; nothing is sent.
+    /// RULE NCL-6: CANCEL. Always the last row of a checklist that acts. It
+    ///   closes the view and removes that banner; nothing is sent. A
+    ///   read-only list has no buttons at all (RULE DUE-LONGPRESS).
     /// Why: a way out that also clears what was seen (as TNC-8).
     /// Ruling: none recorded (the design session, 2026-11-21).
     static let cancel = "Cancel"
