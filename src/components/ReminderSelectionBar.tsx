@@ -11,6 +11,7 @@ import {
   movePeriodsForAll,
   movePeriodsToday,
   nextPeriodMove,
+  type UnfinishedPeriods,
 } from '@/lib/reminder-move'
 import type { TimeSlot } from '@/lib/time-slot-assign'
 
@@ -45,9 +46,9 @@ import type { TimeSlot } from '@/lib/time-slot-assign'
  *   Trent allowed earlier periods, then "Today" to 2026-12-04) covers both:
  *   reminders and prompts move together. A tap goes to the next period, a
  *   hold opens the menu of every period all of them can go to (RULE
- *   RM-MOVE-NEXT). Once the day's last period has opened and none opens
- *   later, the tap goes to the last period and the verb names it ("Next period · Bedtime"); with
- *   all of them already there it is dimmed and does nothing on a tap, the
+ *   RM-MOVE-NEXT: the first unfinished one after theirs). Into a period
+ *   already open the verb names it ("Next period · Midday"); with all of
+ *   them already in the opened last period it is dimmed and does nothing on a tap, the
  *   hint line says why, and the hold still opens the menu (Trent,
  *   2026-12-10: "Only up to the last period").
  */
@@ -65,6 +66,8 @@ interface ReminderSelectionBarProps {
   /** The period each selected row is in today (null = Anytime), for Today. */
   currents: (TimeSlot | null)[]
   timeSlots: TimeSlot[]
+  /** The whole day's unfinished periods (`useReminders().unfinished`). */
+  unfinished: UnfinishedPeriods
   timezone: string
   /** Today's pick: move the whole selection to `to` for today. */
   onMoveForToday: (to: TimeSlot) => void
@@ -103,6 +106,7 @@ export function ReminderSelectionBar({
   onDelete,
   currents,
   timeSlots,
+  unfinished,
   timezone,
   onMoveForToday,
   onShare,
@@ -118,7 +122,7 @@ export function ReminderSelectionBar({
   const { later, canTap, laterBlocked, atLast } = useMemo(() => {
     const now = new Date()
     const common = movePeriodsForAll(currents, timeSlots, now, timezone, dayStart)
-    const next = nextPeriodMove(currents, timeSlots, now, timezone, dayStart)
+    const next = nextPeriodMove(currents, timeSlots, unfinished, now, timezone, dayStart)
     // Every one already in the opened last period: nowhere further to go.
     const reached = lastPeriodReached(currents, timeSlots, now, timezone, dayStart)
     return {
@@ -131,7 +135,7 @@ export function ReminderSelectionBar({
         currents.some((c) => movePeriodsToday(c, timeSlots, now, timezone, dayStart).length > 0),
       atLast: reached ? reached.label : null,
     }
-  }, [currents, timeSlots, timezone, dayStart])
+  }, [currents, timeSlots, unfinished, timezone, dayStart])
   const hints = [
     mixed && MIXED_DETAILS_HINT,
     laterBlocked && LATER_NONE_HINT,
@@ -158,6 +162,7 @@ export function ReminderSelectionBar({
         count={selectedCount}
         currents={currents}
         timeSlots={timeSlots}
+        unfinished={unfinished}
         timezone={timezone}
         // Off with nowhere to go at all (one in Anytime); a selection spanning
         // every period still taps into the day's last one.
@@ -183,15 +188,15 @@ export function ReminderSelectionBar({
  * the menu of the periods it can go to for today (`movePeriodsForAll`: every
  * period none of them is in, in day order), titled "Today" — the app's hold
  * menu (`OptionMenu`: a sheet on a phone, a dropdown at the verb on a wider
- * screen). Once the day's last period has opened and none opens later the
- * tap goes to the last period, named on the verb ("Next period · Bedtime"); with all of them
- * already there the verb is dimmed (`dimmed`), its tap does nothing, and the
+ * screen). Into a period already open the verb names it ("Next period ·
+ * Midday"); with all of them already in the opened last period the verb is dimmed (`dimmed`), its tap does nothing, and the
  * hold still opens the menu (Trent, 2026-12-10).
  */
 function NextPeriodVerb({
   count,
   currents,
   timeSlots,
+  unfinished,
   timezone,
   disabled,
   dimmed,
@@ -201,6 +206,7 @@ function NextPeriodVerb({
   count: number
   currents: (TimeSlot | null)[]
   timeSlots: TimeSlot[]
+  unfinished: UnfinishedPeriods
   timezone: string
   disabled: boolean
   /** Every one already in the day's last period: the tap does nothing, the hold still works. */
@@ -208,7 +214,7 @@ function NextPeriodVerb({
   describedBy?: string
   onPick: (to: TimeSlot) => void
 }) {
-  const move = useNextPeriodMove({ currents, timeSlots, timezone, onMove: onPick })
+  const move = useNextPeriodMove({ currents, timeSlots, unfinished, timezone, onMove: onPick })
   return (
     <NextPeriodMenu
       menu={move.menu}
@@ -218,7 +224,7 @@ function NextPeriodVerb({
       <BarAction
         icon={<ClockArrowDown />}
         label={move.word}
-        wrap={move.next?.last ?? false}
+        wrap={move.next?.opened ?? false}
         press={move.press}
         disabled={disabled}
         dimmed={dimmed}

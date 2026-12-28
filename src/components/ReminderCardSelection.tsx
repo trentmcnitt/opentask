@@ -91,6 +91,7 @@ export function useReminderCardSelection({
     | 'didPrompt'
     | 'remove'
     | 'moveForToday'
+    | 'unfinished'
   >
   timeSlots: TimeSlot[]
   timezone: string
@@ -157,6 +158,8 @@ export function useReminderCardSelection({
         // Every row of the page is in its period.
         currents={[...selectedTasks, ...selectedPrompts].map(() => group?.slot ?? null)}
         timeSlots={timeSlots}
+        // The whole day's, not this page's: Next period looks past it.
+        unfinished={reminders.unfinished}
         timezone={timezone}
         onMoveForToday={(to) => {
           clear()

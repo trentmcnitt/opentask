@@ -1102,6 +1102,8 @@ export const RULE_REGISTRY = {
     pins: [
       'tests/behavioral/rm-move-later.test.ts#RM-ML-06',
       'tests/behavioral/rm-move-later.test.ts#RM-ML-08',
+      'tests/behavioral/rm-move-later.test.ts#RM-ML-09',
+      'ios/Tests/Logic/NagChecklistTests.swift#RM-MOVE-NEXT',
     ],
   },
   'RM-MOVE-SWEEP': {
@@ -1110,6 +1112,7 @@ export const RULE_REGISTRY = {
     pins: [
       'tests/behavioral/rm-move-later.test.ts#RM-ML-07',
       'tests/behavioral/rm-move-later.test.ts#RM-ML-08',
+      'tests/behavioral/rm-move-later.test.ts#RM-ML-09',
     ],
   },
   'SEL-MOVE-ASK': {

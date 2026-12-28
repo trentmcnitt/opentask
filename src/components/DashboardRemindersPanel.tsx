@@ -265,9 +265,9 @@ interface SlotPage {
 
 /**
  * The card's actions line. At rest: Select, Next period (RULE
- * RM-MOVE-SWEEP: the whole page to the next period, a hold for the others;
- * after the day's last period has opened, into it — "Next period · Bedtime" —
- * and none on the last period's own page) and Consider all, while the page has something
+ * RM-MOVE-SWEEP: the whole page to the first unfinished period after it, a
+ * hold for the others; named when that one is already open — "Next period ·
+ * Midday" — and none on the opened last period's own page) and Consider all, while the page has something
  * waiting. Selecting: "2 of 7 · Check all" (RULE SEL-CHECK-ALL) and the
  * Select pill, to turn it off — the bar has the verbs, as on the Task queue
  * card. Nothing when the page is done. The line sits in the header row on a
@@ -278,14 +278,15 @@ function CardSweepLine({
   page,
   timeSlots,
   timezone,
-  onMove,
+  reminders,
   onConsiderAll,
 }: {
   select: ReturnType<typeof useReminderCardSelectionState>
   page: SlotPage
   timeSlots: TimeSlot[]
   timezone: string
-  onMove: (reminders: Task[], prompts: QuotaPrompt[], to: TimeSlot) => void
+  /** The day's data: Next period's move, and the unfinished periods it looks at. */
+  reminders: Pick<UseRemindersReturn, 'moveForToday' | 'unfinished'>
   onConsiderAll: () => void
 }) {
   if (select.selecting) {
@@ -320,8 +321,9 @@ function CardSweepLine({
         group={page.group}
         label={page.label}
         timeSlots={timeSlots}
+        unfinished={reminders.unfinished}
         timezone={timezone}
-        onMove={onMove}
+        onMove={(tasks, prompts, to) => void reminders.moveForToday(tasks, prompts, to)}
       />
       {sweepable && (
         <PagerSweep
@@ -518,7 +520,7 @@ export function DashboardRemindersPanel({
               page={page}
               timeSlots={timeSlots}
               timezone={timezone}
-              onMove={(reminders, prompts, to) => void moveForToday(reminders, prompts, to)}
+              reminders={reminders}
               onConsiderAll={() => void completeGroup(page.group)}
             />
           }

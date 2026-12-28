@@ -1,7 +1,7 @@
 'use client'
 
 import type { SegmentKind, SegmentLeft, SegmentState, UpcomingSection } from '@/lib/task-segments'
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { groupBySlot, parseHHMM, type TimeSlot } from '@/lib/time-slot-assign'
 import type { Task } from '@/types'
 import { showToast } from '@/lib/toast'
@@ -15,7 +15,12 @@ import { applyPromptIntents, completionRequest, type PromptIntent } from '@/lib/
 import { REMINDERS_URL } from '@/lib/reminders-query'
 import { ghostRows } from '@/lib/row-ghost'
 import { AGED_OUT_ENABLED, AGED_OUT_QUERY } from '@/lib/aged-out'
-import { applyDayMoves, moveMessage } from '@/lib/reminder-move'
+import {
+  applyDayMoves,
+  moveMessage,
+  unfinishedPeriods,
+  type UnfinishedPeriods,
+} from '@/lib/reminder-move'
 import {
   activePending,
   addPending,
@@ -164,6 +169,8 @@ export interface UseRemindersReturn {
    * (`src/lib/reminder-move.ts`); see `useMoveForToday`.
    */
   moveForToday: (tasks: Task[], prompts: QuotaPrompt[], to: TimeSlot) => Promise<void>
+  /** The day's periods with something waiting, from every group: what Next period looks at (RULE RM-MOVE-NEXT). */
+  unfinished: UnfinishedPeriods
   refresh: () => Promise<void>
   /** Reminders with no occurrence today — reachable, never counted. */
   notToday: Task[]
@@ -901,6 +908,7 @@ export function useReminders({
     [completeMany],
   )
 
+  const unfinished = useMemo(() => unfinishedPeriods(groups), [groups])
   const total = groups.reduce((sum, group) => sum + groupWaiting(group), 0)
 
   return {
@@ -922,6 +930,7 @@ export function useReminders({
     putBackPrompt,
     remove,
     moveForToday,
+    unfinished,
     refresh,
     notToday,
     taskSegments,

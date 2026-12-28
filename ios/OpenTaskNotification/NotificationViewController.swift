@@ -69,6 +69,11 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
     /// `time_slots.id` from the payload; -1 is the un-slotted "Anytime" group.
     private var slotId = -1
     private var checklistModel: PeriodChecklistModel?
+    /// The day's unfinished periods, from the fetch that filled the period
+    /// checklist (RULE RM-MOVE-NEXT); nil before it lands.
+    private var unfinished: NagChecklist.UnfinishedPeriods?
+    /// The period the "→" row on screen names: what a press moves to.
+    private var moveTo: TimeSlotDTO?
     /// The checklist on a named reminder or quota-prompt push (`NagChecklist`).
     private var nagModel: NagChecklistModel?
     /// The deadlines nag's read-only list (`DEADLINES_NAG`, RULE DUE-LONGPRESS).
@@ -229,7 +234,9 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
     /// recovery after a refused commit (a prompt key from before midnight).
     private func reloadSlotChecklist(_ model: PeriodChecklistModel) async {
         do {
-            let group = try await APIClient.shared.fetchSlotGroup(slotId: slotId)
+            let groups = try await APIClient.shared.fetchReminderGroups()
+            unfinished = NagChecklist.UnfinishedPeriods(groups)
+            let group = groups.first { $0.slotKey == slotId }
             model.update { $0.apply(fetched: PeriodChecklist.items(group)) }
         } catch {
             print("[OpenTask] Period checklist load error: \(error)")
@@ -241,11 +248,13 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
     /// Consider / Did / Log (N), → <period> (N), Consider all, Cancel.
     private func setSlotActions() {
         guard let model = checklistModel else { return }
-        let target = PeriodChecklist.moveTarget(
-            slotId: slotId, slots: TimeSlotStore.cachedSlots, now: Date(), day: DayStartStore.current
-        )
+        moveTo = unfinished.flatMap {
+            PeriodChecklist.moveTarget(
+                slotId: slotId, slots: TimeSlotStore.cachedSlots, unfinished: $0, now: Date(), day: DayStartStore.current
+            )
+        }
         extensionContext?.notificationActions = notificationActions(
-            PeriodChecklist.actions(for: model.state, moveTo: target)
+            PeriodChecklist.actions(for: model.state, moveTo: moveTo)
         )
     }
 
@@ -374,10 +383,11 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
     /// Consider / Did / Log (N), → <period> (N), Cancel (`NagChecklist.actions`).
     private func setNagActions() {
         guard let model = nagModel else { return }
+        moveTo = NagChecklist.moveTarget(
+            for: model.state, slots: TimeSlotStore.cachedSlots, now: Date(), day: DayStartStore.current
+        )
         extensionContext?.notificationActions = notificationActions(
-            NagChecklist.actions(
-                for: model.state, slots: TimeSlotStore.cachedSlots, now: Date(), day: DayStartStore.current
-            )
+            NagChecklist.actions(for: model.state, moveTo: moveTo)
         )
     }
 
@@ -408,15 +418,18 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
             case NotificationAction.completeChecked:
                 intent = .commit
             case NotificationAction.moveNextPeriod:
-                intent = .move
+                guard let moveTo else {
+                    completion(.doNotDismiss)
+                    return
+                }
+                intent = .move(to: moveTo)
             default:
                 completion(.doNotDismiss)
                 return
             }
             do {
                 let outcome = try await NagChecklist.commit(
-                    intent, state: model.state, slots: TimeSlotStore.cachedSlots, now: Date(),
-                    day: DayStartStore.current, api: APIClient.shared
+                    intent, state: model.state, now: Date(), day: DayStartStore.current, api: APIClient.shared
                 )
                 switch outcome {
                 case .sent(let reminderIds, let promptKeys, let removesOwnBanner):
@@ -482,12 +495,19 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
                     completion(.doNotDismiss)
                     return
                 }
-                let intent: NagChecklist.Intent =
-                    response.actionIdentifier == NagChecklist.moveIdentifier ? .move : .commit
+                let intent: NagChecklist.Intent
+                if response.actionIdentifier == NagChecklist.moveIdentifier {
+                    guard let moveTo else {
+                        completion(.doNotDismiss)
+                        return
+                    }
+                    intent = .move(to: moveTo)
+                } else {
+                    intent = .commit
+                }
                 do {
                     switch try await PeriodChecklist.commit(
-                        intent, state: model.state, slotId: slotId, slots: TimeSlotStore.cachedSlots,
-                        now: Date(), day: DayStartStore.current, api: APIClient.shared
+                        intent, state: model.state, slotId: slotId, api: APIClient.shared
                     ) {
                     case .sent(let periodEmpty):
                         forgetChecklist()

@@ -146,9 +146,10 @@ func registerNotificationCategories() {
 
     // The named pushes' four categories (`NagChecklist.registeredActions`).
     // "→ Next period" (2026-11-21, the one-day move) is offered whenever the
-    // day has two periods or more. After the day's last period opens it moves
-    // a leftover into the last period, never past it (Trent, 2026-12-10:
-    // "Only up to the last period"); on an item already there it sends
+    // day has two periods or more. It goes to the first unfinished period
+    // after the item's own, up to the day's last, never past it (RULE
+    // RM-MOVE-NEXT; Trent, 2026-12-10: "Only up to the last period",
+    // 2026-12-27: "the next unfinished period"); on an item already there it sends
     // nothing and says so (`NotificationActionRunner.alreadyInLastMessage`).
     // Since 2026-12-14 the server sends an item already in the last period
     // with a `_LAST` twin category, registered without it (RULE

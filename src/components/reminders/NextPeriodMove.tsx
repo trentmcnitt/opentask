@@ -12,6 +12,7 @@ import {
   nextPeriodMove,
   nextPeriodWord,
   periodSweep,
+  type UnfinishedPeriods,
 } from '@/lib/reminder-move'
 import { formatClockTime } from '@/lib/time-utils'
 import { cn } from '@/lib/utils'
@@ -24,10 +25,11 @@ import type { TimeSlot } from '@/lib/time-slot-assign'
  * go to (titled "Today", as the move's menu always was). The press timing is
  * the row buttons' (`useSimpleLongPress`, 400 ms, a move past 10 px abandons).
  *
- * Once the day's last period has opened and none opens later, it goes to the
- * last period and says so ("Next period · Bedtime", `nextPeriodWord`; Trent,
- * 2026-12-10: "Only up to the last period"). With every item already there,
- * the tap does nothing.
+ * "Next" is the first UNFINISHED period after the items' own: one that has
+ * already opened and still has something waiting, else the next to open, else
+ * the day's last (Trent, 2026-12-27 and 2026-12-10). Into one already open the
+ * button names it ("Next period · Midday", `nextPeriodWord`). With every item
+ * already in the opened last period, the tap does nothing.
  *
  * Used by the reminders select bar's verb (`ReminderSelectionBar`), on
  * /reminders and the dashboard's Reminders card, and by the period sweep
@@ -37,8 +39,8 @@ import type { TimeSlot } from '@/lib/time-slot-assign'
 
 /**
  * The tap and hold of a Next period button, and its menu's state. `currents`:
- * where each item is now. The tap works the next period out when it lands
- * (the day's last period once it has opened and none opens later). With none
+ * where each item is now; `unfinished`: the day's periods with something
+ * waiting. The tap works the next period out when it lands. With none
  * it opens the menu, as before 2026-12-10 — except with every item already in
  * the opened last period, where it does nothing. The hold opens the menu
  * whenever it has a period to offer.
@@ -46,11 +48,13 @@ import type { TimeSlot } from '@/lib/time-slot-assign'
 export function useNextPeriodMove({
   currents,
   timeSlots,
+  unfinished,
   timezone,
   onMove,
 }: {
   currents: readonly (TimeSlot | null)[]
   timeSlots: readonly TimeSlot[]
+  unfinished: UnfinishedPeriods
   timezone: string
   onMove: (to: TimeSlot) => void
 }) {
@@ -63,7 +67,7 @@ export function useNextPeriodMove({
   }
   const tap = () => {
     const now = new Date()
-    const next = nextPeriodMove(currents, timeSlots, now, timezone, dayStart)
+    const next = nextPeriodMove(currents, timeSlots, unfinished, now, timezone, dayStart)
     if (next) onMove(next.to)
     else if (!lastPeriodReached(currents, timeSlots, now, timezone, dayStart)) openMenu()
   }
@@ -72,12 +76,12 @@ export function useNextPeriodMove({
   const periods = openedAt
     ? movePeriodsForAll(currents, timeSlots, openedAt, timezone, dayStart)
     : []
-  const next = nextPeriodMove(currents, timeSlots, new Date(), timezone, dayStart)
+  const next = nextPeriodMove(currents, timeSlots, unfinished, new Date(), timezone, dayStart)
   return {
     press,
     /** Where a tap goes now; null with none (the tap opens the menu, or does nothing in the last period). */
     next,
-    /** The button's word: "Next period", or "Next period · Bedtime" into the day's last period. */
+    /** The button's word: "Next period", or "Next period · Midday" into one already open. */
     word: nextPeriodWord(next),
     menu: {
       open: openedAt !== null,
@@ -131,16 +135,16 @@ export function NextPeriodMenu({
  * A period's Next period sweep (RULE RM-MOVE-SWEEP, `periodSweep`): every
  * waiting reminder and prompt in `slot` to the next period for today — a tap
  * — or to one picked from the menu — a hold or a right-click — in one
- * request and one Undo (`onMove`). After the day's last period has opened an
- * earlier period's sweep goes into the last period, named ("Next period ·
- * Bedtime"); the last period's own is not drawn. `variant`: the card's actions line (`PagerSweep`'s look, with its
- * word) or a /reminders period header (the header sweeps' look, the word
- * from `sm` up).
+ * request and one Undo (`onMove`). Into a period already open it is named
+ * ("Next period · Midday"); the opened last period's own is not drawn.
+ * `variant`: the card's actions line (`PagerSweep`'s look, with its word) or a
+ * /reminders period header (the header sweeps' look, the word from `sm` up).
  */
 export function NextPeriodSweep<T, P extends { considered: boolean; done: boolean }>({
   group,
   label,
   timeSlots,
+  unfinished,
   timezone,
   onMove,
   variant,
@@ -151,6 +155,8 @@ export function NextPeriodSweep<T, P extends { considered: boolean; done: boolea
   /** The period's name, for the accessible name. */
   label: string
   timeSlots: readonly TimeSlot[]
+  /** The whole day's unfinished periods (`useReminders().unfinished`). */
+  unfinished: UnfinishedPeriods
   timezone: string
   /** Move these, for today, to `to`: one request, one Undo. */
   onMove: (reminders: T[], prompts: P[], to: TimeSlot) => void
@@ -158,14 +164,15 @@ export function NextPeriodSweep<T, P extends { considered: boolean; done: boolea
   className?: string
 }) {
   const dayStart = useDayStart()
-  const sweep = periodSweep(group, timeSlots, new Date(), timezone, dayStart)
+  const sweep = periodSweep(group, timeSlots, unfinished, new Date(), timezone, dayStart)
   const move = useNextPeriodMove({
     currents: [group.slot],
     timeSlots,
+    unfinished,
     timezone,
     onMove: (to) => {
       // What waits at the moment of the press, not of the last render.
-      const now = periodSweep(group, timeSlots, new Date(), timezone, dayStart)
+      const now = periodSweep(group, timeSlots, unfinished, new Date(), timezone, dayStart)
       if (now) onMove(now.reminders, now.prompts, to)
     },
   })
@@ -188,7 +195,7 @@ export function NextPeriodSweep<T, P extends { considered: boolean; done: boolea
           press.onContextMenu()
         }}
         aria-label={`Move ${count === 1 ? 'the one' : `all ${count}`} in ${label} to ${sweep.to.label} for today (hold for other periods)`}
-        title={`${sweep.last ? nextPeriodWord(sweep) : `To ${sweep.to.label}`} \u00b7 hold for other periods`}
+        title={`${sweep.opened ? nextPeriodWord(sweep) : `To ${sweep.to.label}`} \u00b7 hold for other periods`}
         className={cn(
           'touch-manipulation select-none [-webkit-touch-callout:none]',
           variant === 'card' &&
@@ -199,7 +206,7 @@ export function NextPeriodSweep<T, P extends { considered: boolean; done: boolea
         <ClockArrowDown className="size-3.5" strokeWidth={2.5} />
         <SweepWord
           to={sweep.to.label}
-          last={sweep.last}
+          opened={sweep.opened}
           className={variant === 'header' ? 'hidden sm:inline' : undefined}
         />
       </button>
@@ -208,8 +215,8 @@ export function NextPeriodSweep<T, P extends { considered: boolean; done: boolea
 }
 
 /**
- * The sweep's word. Earlier in the day "Next period". Into the day's last
- * period (RULE RM-MOVE-SWEEP, 2026-12-10) it names where it goes, short where
+ * The sweep's word. To the next period to open, "Next period". Into one
+ * already open (RULE RM-MOVE-SWEEP) it names where it goes, short where
  * room is short: "→ Evening" on the card's actions line under its header and
  * on a /reminders period header, where the full words pushed the line onto
  * two at a 402 phone with the app's 119% text; "Next period · Evening" only
@@ -217,8 +224,8 @@ export function NextPeriodSweep<T, P extends { considered: boolean; done: boolea
  * `SlotPagerHeader`'s inline place). The full words are always in the
  * button's accessible name and title.
  */
-function SweepWord({ to, last, className }: { to: string; last: boolean; className?: string }) {
-  if (!last) return <span className={className}>Next period</span>
+function SweepWord({ to, opened, className }: { to: string; opened: boolean; className?: string }) {
+  if (!opened) return <span className={className}>Next period</span>
   return (
     <span className={className}>
       <span className="@xl:hidden">{`\u2192 ${to}`}</span>

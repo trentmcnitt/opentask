@@ -127,8 +127,7 @@ enum NotificationActionRunner {
         /// (`label`): nothing sent — a move never goes past it (Trent,
         /// 2026-12-10). Each device says so (`alreadyInLastMessage`).
         case noPeriodLeft(label: String)
-        /// "→ Next period" once only the last period is left, on an item no
-        /// longer waiting today (considered elsewhere, another day's key):
+        /// "→ Next period" on an item no longer waiting today (considered elsewhere, another day's key):
         /// nothing sent, quietly — like Consider's `considered: false`.
         case nothingToMove
         /// Body tap on a named quota-prompt push: the phone and Mac load
@@ -313,31 +312,30 @@ enum NotificationActionRunner {
     }
 
     /// "→ Next period" on a named push: its one reminder or prompt to the
-    /// first period that opens after now (its own has opened — a named push
-    /// only comes in an opened period), for today only. Once none opens
-    /// later, into the day's last period (Trent, 2026-12-10: "Only up to the
-    /// last period"): the push carries no period, so where the item waits is
-    /// read from `GET /api/reminders` first, and one already in the last
-    /// period sends nothing (`.noPeriodLeft`). One not found waiting (handled
-    /// elsewhere, another day's key) sends nothing either, quietly
-    /// (`.nothingToMove`): the server would only refuse it. A failed read
-    /// throws, as any failed call does.
+    /// first unfinished period after its own, for today only
+    /// (`NagChecklist.firstPeriod`, the checklists' rule; Trent, 2026-12-27).
+    /// The push carries neither its period nor what waits in the others, so
+    /// the day is read from `GET /api/reminders` first, on every press. A
+    /// failed read throws, as any failed call does, and moves nothing: never
+    /// a guess at the period. One already in the day's last period sends
+    /// nothing (`.noPeriodLeft`: "Only up to the last period", 2026-12-10);
+    /// one not found waiting (handled elsewhere, another day's key) sends
+    /// nothing either, quietly (`.nothingToMove`): the server would only
+    /// refuse it.
     /// (restates RULE RM-MOVE-NEXT, home: src/lib/reminder-move.ts)
     private static func moveToNextPeriod(
         ids: [Int], promptKeys: [String], api: NotificationActionAPI, now: Date, slots: [TimeSlotDTO], day: OpenTaskDay
     ) async throws -> Outcome {
-        if let target = NagChecklist.nextPeriod(slots: slots, now: now, day: day) {
-            _ = try await api.moveForToday(ids: ids, promptKeys: promptKeys, slotId: target.id)
-            return .movedForToday(label: target.label)
-        }
         guard let last = NagChecklist.lastPeriod(slots: slots, day: day) else { return .ignored }
+        let groups = try await api.fetchReminderGroups()
         let keys = ids.map(NagChecklist.reminderKey) + promptKeys
-        let waiting = NagChecklist.items(try await api.fetchReminderGroups(), now: now, day: day)
-        let own = waiting.filter { keys.contains($0.checklistKey) }.map(\.slot)
+        let own = NagChecklist.items(groups, now: now, day: day).filter { keys.contains($0.checklistKey) }.map(\.slot)
         if own.isEmpty { return .nothingToMove }
-        if own.allSatisfy({ $0.id == last.id }) { return .noPeriodLeft(label: last.label) }
-        _ = try await api.moveForToday(ids: ids, promptKeys: promptKeys, slotId: last.id)
-        return .movedForToday(label: last.label)
+        guard let target = NagChecklist.firstPeriod(
+            after: own, slots: slots, unfinished: NagChecklist.UnfinishedPeriods(groups), now: now, day: day
+        ) else { return .noPeriodLeft(label: last.label) }
+        _ = try await api.moveForToday(ids: ids, promptKeys: promptKeys, slotId: target.id)
+        return .movedForToday(label: target.label)
     }
 
     /// Summary notifications: bulk actions only, never `include_task_ids`.
@@ -486,7 +484,7 @@ protocol NotificationActionAPI {
     /// `POST /api/reminders/move` (the pushes' "→ Next period", 2026-11-21).
     func moveForToday(ids: [Int], promptKeys: [String], slotId: Int) async throws -> APIClient.MoveResult
     /// Today's period groups from `GET /api/reminders`: where a named push's
-    /// item waits, once "→ Next period" can only go to the day's last period.
+    /// item waits and which periods are unfinished, for "→ Next period".
     func fetchReminderGroups() async throws -> [ReminderGroupDTO]
 }
 

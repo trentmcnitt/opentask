@@ -748,22 +748,48 @@ final class NotificationActionRunnerTests: XCTestCase {
         Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: Date())!
     }
 
-    func testReminderMovesToTheFirstPeriodAfterNow() async throws {
+    /// Every press reads the day first (RM-MOVE-NEXT, 2026-12-27): the push
+    /// carries neither its period nor what waits in the others.
+    func testReminderMovesToTheNextPeriodToOpen() async throws {
+        api.groups = [waiting(42, in: dayPeriods[0])]
         let outcome = try await run(
             NotificationCategory.reminderNag, .button(NotificationAction.moveNextPeriod),
             userInfo: ["taskId": 42, ReminderNagKey.day: "2026-01-15"], now: today(10, 20), slots: dayPeriods
         )
-        XCTAssertEqual(api.calls, [.move([42], [], 2)])
+        XCTAssertEqual(api.calls, [.fetchGroups, .move([42], [], 2)])
         XCTAssertEqual(outcome, .movedForToday(label: "Midday"))
     }
 
     func testAPromptMovesByItsKey() async throws {
+        api.groups = [waitingPrompt("q:7:0:2026-01-15", in: dayPeriods[1])]
         let outcome = try await run(
             NotificationCategory.quotaNag, .button(NotificationAction.moveNextPeriod),
             userInfo: ["taskId": 7, QuotaNagKey.promptKey: "q:7:0:2026-01-15"], now: today(13), slots: dayPeriods
         )
-        XCTAssertEqual(api.calls, [.move([], ["q:7:0:2026-01-15"], 3)])
+        XCTAssertEqual(api.calls, [.fetchGroups, .move([], ["q:7:0:2026-01-15"], 3)])
         XCTAssertEqual(outcome, .movedForToday(label: "Bedtime"))
+    }
+
+    /// Trent, 2026-12-27: "it goes to the next unfinished period". A Morning
+    /// item at 13:00, and again after Bedtime opened: Midday while anything
+    /// waits there (a prompt alone counts), else on.
+    func testTheButtonGoesToAnOpenUnfinishedPeriodFirst() async throws {
+        for now in [today(13), today(21, 30)] {
+            api.calls = []
+            api.groups = [waiting(42, in: dayPeriods[0]), waitingPrompt("q:7:0:2026-01-15", in: dayPeriods[1])]
+            let toMidday = try await run(
+                NotificationCategory.reminderNag, .button(NotificationAction.moveNextPeriod),
+                userInfo: ["taskId": 42, ReminderNagKey.day: "2026-01-15"], now: now, slots: dayPeriods
+            )
+            XCTAssertEqual(api.calls, [.fetchGroups, .move([42], [], 2)])
+            XCTAssertEqual(toMidday, .movedForToday(label: "Midday"))
+            api.groups = [waiting(42, in: dayPeriods[0])]
+            let finished = try await run(
+                NotificationCategory.reminderNag, .button(NotificationAction.moveNextPeriod),
+                userInfo: ["taskId": 42, ReminderNagKey.day: "2026-01-15"], now: now, slots: dayPeriods
+            )
+            XCTAssertEqual(finished, .movedForToday(label: "Bedtime"))
+        }
     }
 
     // MARK: - After the last period has opened (Trent, 2026-12-10: "Only up to the last period")
@@ -821,7 +847,7 @@ final class NotificationActionRunnerTests: XCTestCase {
 
     /// Not waiting any more (considered elsewhere, another day's key): nothing
     /// sent and no failure — the server would only refuse it.
-    func testAfterTheLastPeriodOpensAnItemNoLongerWaitingSendsNothingQuietly() async throws {
+    func testAnItemNoLongerWaitingSendsNothingQuietly() async throws {
         api.groups = [waiting(7, in: dayPeriods[1])]
         let outcome = try await run(
             NotificationCategory.reminderNag, .button(NotificationAction.moveNextPeriod),
@@ -834,12 +860,12 @@ final class NotificationActionRunnerTests: XCTestCase {
 
     /// The read fails: the error propagates (the device's failure handling)
     /// and nothing is moved.
-    func testAfterTheLastPeriodOpensAFailedReadThrowsAndMovesNothing() async {
+    func testAFailedReadThrowsAndMovesNothing() async {
         api.shouldThrow = true
         do {
             _ = try await run(
                 NotificationCategory.quotaNag, .button(NotificationAction.moveNextPeriod),
-                userInfo: ["taskId": 7, QuotaNagKey.promptKey: "q:7:0:2026-01-15"], now: today(21, 30), slots: dayPeriods
+                userInfo: ["taskId": 7, QuotaNagKey.promptKey: "q:7:0:2026-01-15"], now: today(13), slots: dayPeriods
             )
             XCTFail("expected the read's error to propagate")
         } catch {
