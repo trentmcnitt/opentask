@@ -57,6 +57,17 @@ enum BannerReconcile {
         let asked = Set(banners.compactMap { $0["id"] as? String })
         return stale.filter { asked.contains($0) }
     }
+
+    /// The same, while a long-press is open on `open` (RULE NCL-7): its own
+    /// banner is never removed under it. `openIsStale` says whether it should
+    /// go once the view closes; nil when the server wasn't asked about it.
+    static func removable(
+        _ stale: [String], asked banners: [[String: Any]], keeping open: String
+    ) -> (remove: [String], openIsStale: Bool?) {
+        let asked = banners.contains { $0["id"] as? String == open }
+        let all = removable(stale, asked: banners)
+        return (all.filter { $0 != open }, asked ? all.contains(open) : nil)
+    }
 }
 
 /// Reconcile this device's delivered banners with the server; returns how
@@ -81,6 +92,29 @@ func reconcileDeliveredBanners() async -> Int {
     } catch {
         print("[OpenTask] Reconcile failed: \(error)")
         return 0
+    }
+}
+
+/// The reconcile for a long-press that is still open on `open`: every other
+/// stale banner goes, and the answer is whether `open` itself is stale (nil:
+/// no answer, or a banner the server can't judge). `open` is asked about even
+/// when it isn't in Notification Center yet (a banner expanded as it came in).
+func reconcileDeliveredBanners(keeping open: UNNotificationRequest) async -> Bool? {
+    guard APIClient.shared.isConfigured else { return nil }
+    let center = UNUserNotificationCenter.current()
+    let others = await center.deliveredNotifications().map(\.request).filter { $0.identifier != open.identifier }
+    let banners = BannerReconcile.descriptors(([open] + others).map {
+        (identifier: $0.identifier, userInfo: $0.content.userInfo)
+    })
+    guard !banners.isEmpty else { return nil }
+    do {
+        let stale = try await APIClient.shared.staleBanners(banners)
+        let answer = BannerReconcile.removable(stale, asked: banners, keeping: open.identifier)
+        if !answer.remove.isEmpty { center.removeDeliveredNotifications(withIdentifiers: answer.remove) }
+        return answer.openIsStale
+    } catch {
+        print("[OpenTask] Reconcile failed: \(error)")
+        return nil
     }
 }
 

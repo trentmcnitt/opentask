@@ -31,6 +31,9 @@ struct ChecklistFrame<Item: ChecklistItem, RowView: View, SpacerRow: View>: View
     /// A link under the header that navigates (never commits): the deadlines
     /// list's "Open the Due page" (RULE DUE-LONGPRESS). Nil: no line.
     var headerLink: ChecklistHeaderLink? = nil
+    /// "Try again" beside "Couldn't refresh the list" (NCL-7): reads the
+    /// list again, sends nothing.
+    var onRetry: (() -> Void)? = nil
     @ViewBuilder let row: (Item) -> RowView
     /// A one-line row, drawn hidden, that pads a short page (NCL-2).
     @ViewBuilder let spacerRow: () -> SpacerRow
@@ -47,6 +50,14 @@ struct ChecklistFrame<Item: ChecklistItem, RowView: View, SpacerRow: View>: View
                     .padding(.vertical, -6)
             }
             list
+            if let notice = state.notice {
+                // What the last press did (NCL-7), now that closing no
+                // longer says it.
+                Text(notice)
+                    .font(.caption.weight(.medium))
+                    .foregroundColor(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(.horizontal, 12)
         .padding(.top, 12)
@@ -132,11 +143,17 @@ struct ChecklistFrame<Item: ChecklistItem, RowView: View, SpacerRow: View>: View
 
     @ViewBuilder
     private var footer: some View {
+        if state.isStale {
+            HStack(spacing: 6) {
+                statusLine(ChecklistAfterSuccess.stale, spinner: false)
+                if let onRetry { pageLink(ChecklistAfterSuccess.retry, action: onRetry) }
+            }
+        }
         switch state.load {
         case .loading:
-            statusLine(loadingText, spinner: true)
+            if !state.isStale { statusLine(loadingText, spinner: true) }
         case .failed:
-            statusLine(failedText, spinner: false)
+            if !state.isStale { statusLine(failedText, spinner: false) }
         case .loaded:
             if let pageLabel = state.pageLabel {
                 // The page in the middle whichever links show: Previous and
@@ -194,4 +211,20 @@ enum ChecklistFill {
 struct ChecklistHeaderLink {
     let title: String
     let action: () -> Void
+}
+
+/// A long-press list that acts (the period, push and overdue checklists), as
+/// `NotificationViewController` drives them all: one load, one path after a
+/// press (`settle`, RULE NCL-7). Each kind brings its rows and its fetch.
+@MainActor
+protocol LongPressChecklist: AnyObject {
+    associatedtype Item: ChecklistItem
+    var list: ChecklistState<Item> { get }
+    /// Change the list and tell the view controller (`onChange`: the action
+    /// menu, the size, the kept marks).
+    func edit(_ change: (inout ChecklistState<Item>) -> Void)
+    /// The list as the server has it now, in this kind's order.
+    func fetch() async throws -> [Item]
+    var onChange: (() -> Void)? { get set }
+    var onRetry: (() -> Void)? { get set }
 }

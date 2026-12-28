@@ -327,7 +327,7 @@ final class OverdueChecklistTests: XCTestCase {
         }
         XCTAssertTrue(OverdueChecklist.sweepRemovesOwnBanner(heldId: 1, result: result([1, 2])))
         XCTAssertFalse(OverdueChecklist.sweepRemovesOwnBanner(heldId: 1, result: result([2])), "held back: still overdue")
-        XCTAssertTrue(OverdueChecklist.sweepRemovesOwnBanner(heldId: nil, result: result([2])), "a summary")
+        XCTAssertFalse(OverdueChecklist.sweepRemovesOwnBanner(heldId: nil, result: result([2])), "a summary stays while it has rows")
         XCTAssertTrue(OverdueChecklist.sweepRemovesOwnBanner(heldId: 1, result: result(nil)), "an older server")
     }
 
@@ -384,7 +384,7 @@ final class OverdueChecklistTests: XCTestCase {
     func testTNC7_thePressedBannerGoesOnlyWhenItsTaskWasActedOn() {
         XCTAssertTrue(OverdueChecklist.removesOwnBanner(intent: .complete, heldId: 1, acted: [1, 4]))
         XCTAssertFalse(OverdueChecklist.removesOwnBanner(intent: .complete, heldId: 1, acted: [4]))
-        XCTAssertTrue(OverdueChecklist.removesOwnBanner(intent: .complete, heldId: nil, acted: [4]), "a summary")
+        XCTAssertFalse(OverdueChecklist.removesOwnBanner(intent: .complete, heldId: nil, acted: [4]), "a summary stays while it has rows")
     }
 
     // MARK: - TNC-8 Cancel

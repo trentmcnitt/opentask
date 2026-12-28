@@ -1,0 +1,201 @@
+import XCTest
+
+/// What a long-press does after a press (`ChecklistAfterSuccess`): one path
+/// for the period, push and overdue checklists. Every title is invented.
+final class ChecklistAfterSuccessTests: XCTestCase {
+
+    // MARK: - Fixtures
+
+    private struct Plain: ChecklistItem {
+        let n: Int
+        var checklistKey: String { "k\(n)" }
+    }
+
+    private func items(_ numbers: some Sequence<Int>) -> [Plain] { numbers.map { Plain(n: $0) } }
+
+    private func list(_ count: Int, held: Int? = nil) -> ChecklistState<Plain> {
+        var state = ChecklistState<Plain>(rows: [], load: .loading, heldKey: held.map { "k\($0)" })
+        state.apply(fetched: items(1 ... count))
+        return state
+    }
+
+    private func acted(_ numbers: [Int], _ said: String = "Considered") -> ChecklistActed {
+        ChecklistActed(keys: Set(numbers.map { "k\($0)" }), said: said, spendsOwnBanner: false)
+    }
+
+    private func reminder(_ id: Int, priority: Int = 0) -> TaskDTO {
+        TaskDTO(id: id, title: "Invented reminder \(id)", priority: priority, isReminder: true)
+    }
+
+    private func sweep(_ moved: [Int]?, high: Int = 0, urgent: Int = 0) -> APIClient.BulkSnoozeResult {
+        APIClient.BulkSnoozeResult(
+            tasksAffected: moved?.count ?? 0, skippedOnPriority: high + urgent, skippedHigh: high, snoozedHigh: 0,
+            movedIds: moved
+        )
+    }
+
+    // MARK: - NCL-7 the acted rows leave at once
+
+    func testNCL7_theActedRowsLeaveTheMarksClearAndTheLineSaysSo() {
+        var state = list(8)
+        [1, 2, 8].forEach { state.toggle("k\($0)") }
+        ChecklistAfterSuccess.handled(&state, acted: acted([1, 2], "Considered 2"))
+        XCTAssertEqual(state.rows.map(\.n), [3, 4, 5, 6, 7, 8])
+        XCTAssertTrue(state.marks.isEmpty, "every mark, the unsent one too")
+        XCTAssertEqual(state.notice, "Considered 2")
+    }
+
+    func testNCL7_thePageIsClampedWhenItsRowsLeave() {
+        var state = list(14)
+        state.showMore()
+        state.showMore()
+        XCTAssertEqual(state.page, 2)
+        ChecklistAfterSuccess.handled(&state, acted: acted([13, 14]))
+        XCTAssertEqual(state.page, 1)
+        XCTAssertEqual(ChecklistAfterSuccess.reloaded(&state, with: items(1 ... 3)), .stay)
+        XCTAssertEqual(state.page, 0)
+    }
+
+    // MARK: - NCL-7 stay while something waits, close when nothing does
+
+    func testNCL7_staysWithWhatStillWaitsAndClosesWhenNothingDoes() {
+        var state = list(2)
+        ChecklistAfterSuccess.handled(&state, acted: acted([1]))
+        XCTAssertEqual(ChecklistAfterSuccess.reloaded(&state, with: items([2])), .stay)
+        XCTAssertEqual(state.rows.map(\.n), [2])
+        ChecklistAfterSuccess.handled(&state, acted: acted([2]))
+        XCTAssertEqual(ChecklistAfterSuccess.reloaded(&state, with: []), .close)
+    }
+
+    func testNCL7_aRowThatCameInMeanwhileKeepsItOpen() {
+        var state = list(1)
+        ChecklistAfterSuccess.handled(&state, acted: acted([1]))
+        XCTAssertEqual(ChecklistAfterSuccess.reloaded(&state, with: items([9])), .stay)
+    }
+
+    /// Moved into a period that is already open, or a repeat whose next
+    /// occurrence is overdue too: the server still lists it, so it waits.
+    func testNCL7_anActedRowTheServerStillListsComesBackUnmarked() {
+        var state = list(2, held: 1)
+        state.toggle("k1")
+        ChecklistAfterSuccess.handled(&state, acted: acted([1]))
+        XCTAssertEqual(ChecklistAfterSuccess.reloaded(&state, with: items([2, 1])), .stay)
+        XCTAssertEqual(state.rows.map(\.n), [1, 2])
+        XCTAssertNil(state.mark(of: "k1"))
+    }
+
+    func testNCL7_marksMadeWhileTheReloadWasOutAreKept() {
+        var state = list(3)
+        ChecklistAfterSuccess.handled(&state, acted: acted([1]))
+        state.toggle("k3")
+        _ = ChecklistAfterSuccess.reloaded(&state, with: items([2, 3]))
+        XCTAssertEqual(state.marked.map(\.item.n), [3])
+    }
+
+    /// Consider all leaves High and Urgent reminders (RULE
+    /// REM-BULK-SKIPS-HIGH): the period is not empty.
+    func testNCL7_aPeriodWithOnlyHighLeftStaysOpen() {
+        var state = PeriodChecklist.opening()
+        state.apply(fetched: [.reminder(reminder(1)), .reminder(reminder(2)), .reminder(reminder(3, priority: 3))])
+        let result = BulkConsider.SlotSweepResult(affected: 2, stays: BulkConsider.Stays(high: 1))
+        let acted = ChecklistActed.considerAll(result, state: state, withDid: false)
+        XCTAssertEqual(acted.said, "Considered 2 \u{00B7} 1 High left for you")
+        XCTAssertFalse(acted.spendsOwnBanner)
+        ChecklistAfterSuccess.handled(&state, acted: acted)
+        XCTAssertEqual(state.rows.map(\.checklistKey), ["r:3"])
+        XCTAssertEqual(ChecklistAfterSuccess.reloaded(&state, with: [.reminder(reminder(3, priority: 3))]), .stay)
+
+        // Pressed again from the banner's plain title: nothing to take.
+        let none = ChecklistActed.considerAll(
+            BulkConsider.SlotSweepResult(affected: 0, stays: BulkConsider.Stays(high: 1)), state: state, withDid: false
+        )
+        XCTAssertTrue(none.keys.isEmpty)
+        XCTAssertEqual(none.said, "1 High left for you")
+    }
+
+    // MARK: - NCL-7 the reload failed
+
+    func testNCL7_aFailedReloadKeepsTheRestStaleWithOnlyCancel() {
+        var state = list(4)
+        ChecklistAfterSuccess.handled(&state, acted: acted([1, 2], "Moved 2"))
+        XCTAssertEqual(ChecklistAfterSuccess.reloaded(&state, with: nil), .stay)
+        XCTAssertTrue(state.isStale)
+        XCTAssertEqual(state.rows.map(\.n), [3, 4], "the acted rows never come back to be sent again")
+        XCTAssertEqual(state.notice, "Moved 2", "it did succeed")
+        state.toggle("k3")
+        state.checkAllOrNone()
+        XCTAssertTrue(state.marks.isEmpty, "nothing can be marked")
+        XCTAssertNil(state.checkAllWord)
+        XCTAssertNil(state.headerCount(noun: "waiting"))
+        let done = TaskNotificationList.Row(identifier: NotificationAction.done, title: "Done")
+        XCTAssertEqual(
+            ChecklistAfterSuccess.offered([done], for: state).map(\.identifier), [NotificationAction.cancel]
+        )
+
+        // "Try again" lands: everything is back.
+        XCTAssertEqual(ChecklistAfterSuccess.reloaded(&state, with: items([3, 4])), .stay)
+        XCTAssertFalse(state.isStale)
+        XCTAssertEqual(ChecklistAfterSuccess.offered([done], for: state), [done])
+    }
+
+    func testNCL7_aFailedReloadClosesWhenEveryLoadedRowWasHandled() {
+        var state = list(2)
+        ChecklistAfterSuccess.handled(&state, acted: acted([1, 2]))
+        XCTAssertEqual(ChecklistAfterSuccess.reloaded(&state, with: nil), .close)
+    }
+
+    /// The pressed task was sent before the list ever loaded (TNC-2) and the
+    /// reload failed: what else waits isn't known, and Done can't be sent
+    /// twice (it would step a repeating task two occurrences).
+    func testNCL7_aListThatNeverLoadedStaysAndCannotSendTwice() async throws {
+        var state = OverdueChecklist.State.held(
+            OverdueChecklist.Row(id: 1, title: "Invented chore", priority: 0, dueAt: nil, fromPayload: true)
+        )
+        var next = ChecklistAfterSuccess.Next.close
+        state.edit {
+            ChecklistAfterSuccess.handled(&$0, acted: ChecklistActed(keys: ["t:1"], said: "Marked 1 done", spendsOwnBanner: true))
+            next = ChecklistAfterSuccess.reloaded(&$0, with: nil)
+        }
+        XCTAssertEqual(next, .stay)
+        XCTAssertTrue(state.list.isStale)
+        XCTAssertTrue(state.checkedRows.isEmpty)
+    }
+
+    // MARK: - NCL-7 the line's words
+
+    func testNCL7_theLineSaysWhatWasSent() {
+        let marks: [String: ChecklistMark] = ["r:1": .check, "r:2": .check, "qa": .did]
+        func said(_ ids: [Int], _ keys: [String], _ intent: NagChecklist.Intent = .commit) -> String {
+            ChecklistActed.reminders(ids, keys, intent: intent, marks: marks, spendsOwnBanner: false).said
+        }
+        XCTAssertEqual(said([1, 2], []), "Considered 2")
+        XCTAssertEqual(said([], ["qa"]), "Did 1")
+        XCTAssertEqual(said([1], ["qa"]), "Logged 2")
+        XCTAssertEqual(said([1], []), "Considered 1", "only what the re-check sent")
+        XCTAssertEqual(said([1, 2], ["qa"], .move), "Moved 3")
+        XCTAssertEqual(
+            ChecklistActed.reminders([1], ["qa"], intent: .commit, marks: marks, spendsOwnBanner: true).keys,
+            ["r:1", "qa"]
+        )
+    }
+
+    func testNCL7_aSweepDropsWhatMovedAndSaysWhatIsLeft() {
+        let some = ChecklistActed.sweep(sweep([2, 3], high: 1, urgent: 1), heldId: 1)
+        XCTAssertEqual(some.keys, ["t:2", "t:3"])
+        XCTAssertEqual(some.said, "Deferred 2 \u{00B7} 1 High still overdue \u{00B7} 1 Urgent still overdue")
+        XCTAssertFalse(some.spendsOwnBanner, "the pressed task was held back")
+        XCTAssertEqual(ChecklistActed.sweep(sweep([], urgent: 1), heldId: 1).said, "Nothing moved \u{00B7} 1 Urgent still overdue")
+        XCTAssertFalse(ChecklistActed.sweep(sweep([2]), heldId: nil).spendsOwnBanner, "a summary names no task")
+    }
+
+    // MARK: - NCL-7 the open banner
+
+    func testNCL7_theReconcileNeverTakesTheOpenBanner() {
+        let asked: [[String: Any]] = [["id": "slot-4"], ["id": "reminder-7"]]
+        let stale = BannerReconcile.removable(["slot-4", "reminder-7", "other"], asked: asked, keeping: "slot-4")
+        XCTAssertEqual(stale.remove, ["reminder-7"])
+        XCTAssertEqual(stale.openIsStale, true)
+        XCTAssertEqual(BannerReconcile.removable([], asked: asked, keeping: "slot-4").openIsStale, false)
+        XCTAssertNil(BannerReconcile.removable([], asked: asked, keeping: "summary").openIsStale, "not asked about")
+    }
+}

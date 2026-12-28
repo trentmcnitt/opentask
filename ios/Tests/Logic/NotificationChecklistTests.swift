@@ -404,7 +404,7 @@ final class NotificationChecklistTests: XCTestCase {
         XCTAssertEqual(api.sent[0].prompts, [
             APIClient.PromptCommit(key: "qa", did: false), APIClient.PromptCommit(key: "qb", did: true),
         ])
-        guard case .sent(let empty) = outcome else { return XCTFail("\(outcome)") }
+        guard case .sent(_, _, let empty) = outcome else { return XCTFail("\(outcome)") }
         XCTAssertFalse(empty, "reminders 1 and 3 still wait: the banner stays")
     }
 
@@ -415,7 +415,7 @@ final class NotificationChecklistTests: XCTestCase {
         state.apply(fetched: PeriodChecklist.items(api.group))
         state.toggle("r:1")
         let outcome = try await PeriodChecklist.commit(.commit, state: state, slotId: 4, slots: [], now: Date(), day: day, api: api)
-        guard case .sent(let empty) = outcome else { return XCTFail("\(outcome)") }
+        guard case .sent(_, _, let empty) = outcome else { return XCTFail("\(outcome)") }
         XCTAssertTrue(empty)
     }
 
@@ -537,7 +537,7 @@ final class NotificationChecklistTests: XCTestCase {
         XCTAssertEqual(api.moved[0].ids, [1, 3])
         XCTAssertEqual(api.moved[0].keys, ["qb"])
         XCTAssertEqual(api.moved[0].slotId, afternoon.id)
-        guard case .sent(let empty) = outcome else { return XCTFail("\(outcome)") }
+        guard case .sent(_, _, let empty) = outcome else { return XCTFail("\(outcome)") }
         XCTAssertFalse(empty, "reminder 2 and prompt qa still wait: the banner stays")
     }
 
@@ -550,7 +550,7 @@ final class NotificationChecklistTests: XCTestCase {
         let outcome = try await PeriodChecklist.commit(
             .move, state: state, slotId: morning.id, slots: periods, now: today(11, 15), day: day, api: api
         )
-        guard case .sent(let empty) = outcome else { return XCTFail("\(outcome)") }
+        guard case .sent(_, _, let empty) = outcome else { return XCTFail("\(outcome)") }
         XCTAssertTrue(empty)
     }
 

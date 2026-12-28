@@ -104,10 +104,13 @@ enum OverdueChecklist {
         /// rows that are still listed stay checked; the held row keeps its
         /// place first while listed, and drops off (unchecked) once it isn't.
         mutating func apply(fetched tasks: [TaskDTO]) {
-            list.apply(fetched: tasks.map(Row.init).sorted(by: OverdueChecklist.ordered))
+            list.apply(fetched: OverdueChecklist.rows(tasks))
         }
 
         mutating func fetchFailed() { list.fetchFailed() }
+
+        /// The shared state's own changes (`ChecklistAfterSuccess`).
+        mutating func edit(_ change: (inout ChecklistState<Row>) -> Void) { change(&list) }
 
         /// `ChecklistMemory`'s put-back (the shared state's).
         mutating func restore(marks: [String: ChecklistMark], page: Int) {
@@ -158,6 +161,9 @@ enum OverdueChecklist {
         default: return a.id < b.id
         }
     }
+
+    /// The fetched overdue list as rows, in order.
+    static func rows(_ tasks: [TaskDTO]) -> [Row] { tasks.map(Row.init).sorted(by: ordered) }
 
     // MARK: - The action rows (TNC-4, TNC-5, TNC-8)
 
@@ -229,13 +235,14 @@ enum OverdueChecklist {
     /// whatever notification was pressed.
     static let sweepCategory = NotificationCategory.taskSummary
 
-    /// After an All row's sweep: the pressed banner goes when there is none
-    /// (a summary), when the sweep moved its task, or when the server didn't
-    /// say what moved (an older server: as before). A pressed task the sweep
-    /// held back (High one per press, Urgent never) is still overdue, so its
-    /// banner stays (TNC-7).
+    /// After an All row's sweep: the pressed banner no longer stands when the
+    /// sweep moved its task, or when the server didn't say what moved (an
+    /// older server). A pressed task the sweep held back (High one per press,
+    /// Urgent never) is still overdue, so its banner stays (TNC-7). A summary
+    /// names no task: its banner stays while its list has rows (NCL-7).
     static func sweepRemovesOwnBanner(heldId: Int?, result: APIClient.BulkSnoozeResult) -> Bool {
-        guard let heldId, let moved = result.movedIds else { return true }
+        guard let heldId else { return false }
+        guard let moved = result.movedIds else { return true }
         return moved.contains(heldId)
     }
 
@@ -288,7 +295,8 @@ enum OverdueChecklist {
     /// RULE TNC-9: GRID. The snooze grid is #499's, unchanged (Next period
     ///   beside Next Hour). A picked time is one absolute time for the whole
     ///   checked set. On a task notification the grid counts from the held
-    ///   task's own time, on a summary from now; the named action rows count
+    ///   task's own time while it is listed, on a summary (or once it was
+    ///   handled, 2026-12-27) from now; the named action rows count
     ///   from now (every row is overdue, so that is each row's own rule).
     /// Why: `bulk/snooze` takes one `until` for the set, and an overdue row
     ///   has no later time of its own to count from.
@@ -342,8 +350,8 @@ enum OverdueChecklist {
     // MARK: - The commit (TNC-4, TNC-6, TNC-7)
 
     enum CommitOutcome {
-        /// The server acted. Clear `clearBanners`; close the view, removing
-        /// the pressed banner only when `removesOwnBanner`.
+        /// The server acted. Clear `clearBanners`; the pressed banner goes
+        /// when the view closes (NCL-7), if `removesOwnBanner`.
         case sent(acted: [Int], clearBanners: [Int], removesOwnBanner: Bool)
         /// Nothing checked: nothing sent, the view stays.
         case nothingChecked
@@ -411,19 +419,20 @@ enum OverdueChecklist {
     static func bannersToClear(completed: [Int]) -> [Int] { completed }
     static func bannersToClear(snoozed result: APIClient.BulkSnoozeResult) -> [Int] { result.movedIds ?? [] }
 
-    /// RULE TNC-7: BANNERS. After a success the view closes and the banners of
-    ///   the tasks acted on go (the ids completed; a snooze's `moved_ids`, as
-    ///   the sweep does). Every other banner stays, the pressed one too when
-    ///   its task was not acted on.
+    /// RULE TNC-7: BANNERS. After a success the banners of the tasks acted on
+    ///   go (the ids completed; a snooze's `moved_ids`, as the sweep does).
+    ///   Every other banner stays, the pressed one too when its task was not
+    ///   acted on; the pressed one waits for the view to close (NCL-7). A
+    ///   summary's banner stays while its list has rows.
     /// Why: a banner stands while what it names is still waiting.
-    /// Ruling: none recorded (the design session, 2026-11-21).
+    /// Ruling: Trent 2026-12-27: "The notification, I guess, would stay a
+    ///   notification while anything in it is still waiting".
     ///
-    /// Whether the pressed notification's own banner goes too: always for
-    /// Cancel and on a summary; on a task notification only when its task
-    /// was acted on (`acted`). Unchecked, it stays (TNC-7).
+    /// Whether the pressed notification's own banner is spent: always for
+    /// Cancel; on a task notification when its task was acted on (`acted`).
     static func removesOwnBanner(intent: Intent, heldId: Int?, acted: [Int]) -> Bool {
         if intent == .cancel { return true }
-        guard let heldId else { return true }
+        guard let heldId else { return false }
         return acted.contains(heldId)
     }
 }

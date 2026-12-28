@@ -203,7 +203,7 @@ enum NagChecklist {
         return DateHelpers.formatShortTime(date)
     }
 
-    // MARK: - The commit (NCL-4, NCL-5, NCL-7)
+    // MARK: - The commit (NCL-4, NCL-5)
 
     enum Intent: Equatable {
         case commit
@@ -212,7 +212,8 @@ enum NagChecklist {
 
     enum CommitOutcome {
         /// The server acted; clear these banners. `removesOwnBanner`: the
-        /// pushed item was one of them.
+        /// pushed item was one of them, so the pressed banner no longer
+        /// stands (it goes when the view closes, NCL-7).
         case sent(reminderIds: [Int], promptKeys: [String], removesOwnBanner: Bool)
         case nothingMarked
         /// The re-check left nothing to send (or nowhere to move): reload

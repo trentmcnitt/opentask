@@ -22,10 +22,10 @@ import Foundation
 /// period"). "Consider all"
 /// takes the whole period; Cancel is last.
 ///
-/// Since 2026-11-21 the view CLOSES after a commit, like every checklist
-/// (NCL-7; until then it reloaded in place, because the 8-row cap's "+N more"
-/// rows had no other way back — paging is that way now). The period's banner
-/// goes when nothing in it is left waiting and otherwise stays.
+/// After a commit or a move the view stays open with what still waits, like
+/// every checklist, and closes when nothing does (RULE NCL-7,
+/// `ChecklistAfterSuccess`, 2026-12-27; it closed after every commit from
+/// 2026-11-21).
 enum PeriodChecklist {
 
     /// One row: a reminder or a waiting quota prompt.
@@ -141,20 +141,14 @@ enum PeriodChecklist {
         })
     }
 
-    // MARK: - The commit (NCL-4, NCL-5, NCL-7)
+    // MARK: - The commit (NCL-4, NCL-5)
 
-    /// RULE NCL-7: AFTER A SUCCESS the view closes. The banners of the items
-    ///   acted on go; a period banner goes when its period is left empty and
-    ///   otherwise stays, with its old count (accepted: a delivered banner's
-    ///   words can't be edited, and the period's next push replaces it).
-    /// Why: paging is the way back to the rest of the list, so reloading in
-    ///   place is no longer needed.
-    /// Ruling: Trent 2026-11-21: "completing them should close them, but only
-    ///   because now we have a way to select the rest".
     enum CommitOutcome {
-        /// The server acted. `periodEmpty`: nothing in the period is left
-        /// waiting, so its banner goes too.
-        case sent(periodEmpty: Bool)
+        /// The server acted on these. `periodEmpty`: nothing in the period is
+        /// left waiting, so its banner no longer stands. A banner that stays
+        /// keeps its old count (accepted: a delivered banner's words can't be
+        /// edited, and the period's next push replaces it).
+        case sent(reminderIds: [Int], promptKeys: [String], periodEmpty: Bool)
         case nothingMarked
         /// The re-check left nothing to send (or the server acted on
         /// nothing): reload with `current`, stay open.
@@ -175,8 +169,7 @@ enum PeriodChecklist {
     /// request: the commit's `bulk/complete`, or the move's
     /// `POST /api/reminders/move` to `moveTarget`. A row that left the period
     /// (considered elsewhere, a yesterday's prompt) is dropped rather than
-    /// refusing the batch. Either way the period's banner goes only when the
-    /// period is left empty (NCL-7).
+    /// refusing the batch.
     static func commit(
         _ intent: NagChecklist.Intent, state: State, slotId: Int,
         slots: [TimeSlotDTO], now: Date, day: OpenTaskDay, api: PeriodChecklistAPI
@@ -207,7 +200,7 @@ enum PeriodChecklist {
                 }
                 _ = try await api.moveForToday(ids: ids, promptKeys: prompts.map(\.key), slotId: target.id)
             }
-            return .sent(periodEmpty: live.count == send.count)
+            return .sent(reminderIds: ids, promptKeys: prompts.map(\.key), periodEmpty: live.count == send.count)
         } catch APIError.serverError(let code) where (400..<500).contains(code) {
             return .refused
         }

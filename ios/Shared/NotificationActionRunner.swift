@@ -23,7 +23,7 @@ import Foundation
 ///   slot's pending reminders but its High and Urgent ones (RULE
 ///   REM-BULK-SKIPS-HIGH), and considers its waiting quota prompts. The
 ///   content extension's staged checklist commit is NOT here — it is its own
-///   request (`commitSlotChecklist`) and never reaches this runner.
+///   request (`NotificationViewController.pressPeriod`) and never reaches this runner.
 /// - the deadlines-page nag (`kind: "deadlines"`; category `DEADLINES_NAG`
 ///   since 2026-12-15, none before): a body tap opens the deadlines page; it
 ///   has no buttons. Routed by its kind in `default`, whatever the category.

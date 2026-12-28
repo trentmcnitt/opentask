@@ -216,14 +216,20 @@ func dismissNotificationsAfterSweep(_ result: APIClient.BulkSnoozeResult) async 
 /// many were removed — the phone and Watch answer their background-fetch
 /// handler `.newData`/`.noData` from it.
 ///
+/// `keeping`: the banner a long-press is open on, which stays until the view
+/// closes (RULE NCL-7, home: ios/Shared/ChecklistAfterSuccess.swift).
+///
 /// Shared by the phone, Mac and Watch delegates; each keeps its own handling
 /// of the other silent types (`badge-update`, `dismiss-all`).
-func removeDeliveredNotifications(forTaskIds taskIds: [Int], promptKeys: [String]? = nil) async -> Int {
+func removeDeliveredNotifications(
+    forTaskIds taskIds: [Int], promptKeys: [String]? = nil, keeping open: String? = nil
+) async -> Int {
     let center = UNUserNotificationCenter.current()
     let delivered = await center.deliveredNotifications().map {
         DeliveredBanner(identifier: $0.request.identifier, userInfo: $0.request.content.userInfo)
     }
     let idsToRemove = bannerIdentifiers(delivered, forTaskIds: taskIds, promptKeys: promptKeys)
+        .filter { $0 != open }
 
     if !idsToRemove.isEmpty {
         center.removeDeliveredNotifications(withIdentifiers: idsToRemove)
@@ -243,7 +249,7 @@ extension NotificationActionRunner {
     /// A notification action as the phone, Mac and Watch app delegates handle
     /// it: `perform` against the real API, plus the delivered banners around
     /// it. The content extension calls `perform` itself and handles its own
-    /// banner (`afterCommit` in `NotificationViewController`).
+    /// banner (`settle` in `NotificationViewController`).
     ///
     /// Banner rules (the same on every device):
     /// - summary, or task with a `taskId`: its own banner goes BEFORE the call
