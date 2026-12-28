@@ -57,30 +57,71 @@ enum BannerReconcile {
         let asked = Set(banners.compactMap { $0["id"] as? String })
         return stale.filter { asked.contains($0) }
     }
+
+    /// What the server said of one banner; nil when it wasn't asked about.
+    static func isStale(_ id: String, stale: [String], asked banners: [[String: Any]]) -> Bool? {
+        banners.contains { $0["id"] as? String == id } ? stale.contains(id) : nil
+    }
+}
+
+/// Remove delivered banners by identifier — every clean-up's one way to do
+/// it, in every process. A banner a long-press is open on is spared and held
+/// for the view's close (`OpenLongPress`, RULE NCL-7). Returns how many went.
+@discardableResult
+func removeBanners(_ ids: [String]) -> Int {
+    let going = OpenLongPress.sparing(ids)
+    if !going.isEmpty {
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: going)
+    }
+    return going.count
+}
+
+/// A long-press closed with its banner's removal held: remove it now, unless
+/// a newer push has taken its place. Asks for time to finish, since the
+/// extension can be suspended once its view is gone.
+func removeHeldBanner(_ held: OpenLongPress.Held) {
+    runWithExpiringActivity(reason: "Clearing a handled banner") {
+        let due = await UNUserNotificationCenter.current().deliveredNotifications().contains {
+            $0.request.identifier == held.id && held.covers(deliveredAt: $0.date)
+        }
+        if due { removeBanners([held.id]) }
+    }
 }
 
 /// Reconcile this device's delivered banners with the server; returns how
 /// many were removed. Never throws: a failure removes nothing.
 @discardableResult
 func reconcileDeliveredBanners() async -> Int {
-    guard APIClient.shared.isConfigured else { return 0 }
-    let center = UNUserNotificationCenter.current()
-    let delivered = await center.deliveredNotifications().map {
-        (identifier: $0.request.identifier, userInfo: $0.request.content.userInfo)
+    await reconcile(asking: nil).removed
+}
+
+/// The reconcile after a press in a long-press on `pressed`: also whether
+/// that banner is stale (nil: no answer, or one the server can't judge). It
+/// is asked about even when it isn't in Notification Center yet (a banner
+/// expanded as it came in).
+func reconcileDeliveredBanners(asking pressed: UNNotificationRequest) async -> Bool? {
+    await reconcile(asking: pressed).pressedIsStale
+}
+
+private func reconcile(asking pressed: UNNotificationRequest?) async -> (removed: Int, pressedIsStale: Bool?) {
+    guard APIClient.shared.isConfigured else { return (0, nil) }
+    var requests = await UNUserNotificationCenter.current().deliveredNotifications().map(\.request)
+    if let pressed {
+        requests.removeAll { $0.identifier == pressed.identifier }
+        requests.insert(pressed, at: 0)
     }
-    let banners = BannerReconcile.descriptors(delivered)
-    guard !banners.isEmpty else { return 0 }
+    let banners = BannerReconcile.descriptors(requests.map {
+        (identifier: $0.identifier, userInfo: $0.content.userInfo)
+    })
+    guard !banners.isEmpty else { return (0, nil) }
     do {
         let stale = try await APIClient.shared.staleBanners(banners)
-        let ids = BannerReconcile.removable(stale, asked: banners)
-        if !ids.isEmpty {
-            center.removeDeliveredNotifications(withIdentifiers: ids)
-            print("[OpenTask] Reconcile removed \(ids.count) of \(banners.count) banner(s)")
-        }
-        return ids.count
+        let removed = removeBanners(BannerReconcile.removable(stale, asked: banners))
+        if removed > 0 { print("[OpenTask] Reconcile removed \(removed) of \(banners.count) banner(s)") }
+        return (removed, pressed.flatMap { BannerReconcile.isStale($0.identifier, stale: stale, asked: banners) })
     } catch {
         print("[OpenTask] Reconcile failed: \(error)")
-        return 0
+        return (0, nil)
     }
 }
 

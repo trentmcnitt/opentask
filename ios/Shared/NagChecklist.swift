@@ -63,6 +63,11 @@ enum NagChecklist {
         }
     }
 
+    /// The day's groups as one read of this list.
+    static func read(_ groups: [ReminderGroupDTO], now: Date, day: OpenTaskDay) -> ChecklistRead<Item> {
+        ChecklistRead(rows: items(groups, now: now, day: day), unfinished: UnfinishedPeriods(groups))
+    }
+
     /// RULE NCL-8: PERIOD NAMES. Rows from more than one period each end in a
     ///   small grey period label ("· Morning"), grouped in period order; rows
     ///   of one period carry none.
@@ -96,12 +101,13 @@ enum NagChecklist {
 
     /// Where the move row sends the marked rows (`firstPeriod`). Nil with
     /// nothing marked or every marked row already in the last period.
-    /// `unfinished` is the whole day's, from the same fetch as the rows.
+    /// Over the whole day's unfinished periods, from the same read as the
+    /// rows (`State.unfinished`); nil before the first one.
     static func moveTarget(
-        for state: State, slots: [TimeSlotDTO], unfinished: UnfinishedPeriods, now: Date, day: OpenTaskDay
+        for state: State, slots: [TimeSlotDTO], now: Date, day: OpenTaskDay
     ) -> TimeSlotDTO? {
         let marked = state.marked
-        guard !marked.isEmpty else { return nil }
+        guard !marked.isEmpty, let unfinished = state.unfinished else { return nil }
         return firstPeriod(
             after: marked.map(\.item.slot), slots: slots, unfinished: unfinished, now: now, day: day
         )
@@ -227,7 +233,7 @@ enum NagChecklist {
         return DateHelpers.formatShortTime(date)
     }
 
-    // MARK: - The commit (NCL-4, NCL-5, NCL-7)
+    // MARK: - The commit (NCL-4, NCL-5)
 
     enum Intent: Equatable {
         case commit
@@ -240,7 +246,8 @@ enum NagChecklist {
 
     enum CommitOutcome {
         /// The server acted; clear these banners. `removesOwnBanner`: the
-        /// pushed item was one of them.
+        /// pushed item was one of them, so the pressed banner no longer
+        /// stands (it goes when the view closes, NCL-7).
         case sent(reminderIds: [Int], promptKeys: [String], removesOwnBanner: Bool)
         case nothingMarked
         /// The re-check left nothing to send: reload with `groups`, stay open.

@@ -1495,9 +1495,12 @@ export const RULE_REGISTRY = {
     pins: ['ios/Tests/Logic/NotificationChecklistTests.swift#NCL-6'],
   },
   'NCL-7': {
-    home: 'ios/Shared/PeriodChecklist.swift',
-    symbol: 'case sent(periodEmpty',
-    pins: ['ios/Tests/Logic/NotificationChecklistTests.swift#NCL-7'],
+    home: 'ios/Shared/ChecklistAfterSuccess.swift',
+    symbol: 'enum ChecklistAfterSuccess',
+    pins: [
+      'ios/Tests/Logic/ChecklistAfterSuccessTests.swift#NCL-7',
+      'ios/Tests/Logic/OpenLongPressTests.swift#NCL-7',
+    ],
   },
   'NCL-8': {
     home: 'ios/Shared/NagChecklist.swift',

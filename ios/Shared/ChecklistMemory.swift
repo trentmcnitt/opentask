@@ -12,7 +12,9 @@ import Foundation
  *
  * Kept only for the OpenTask day it was made on: a save prunes every entry
  * from another day, and a read ignores one, so a set from yesterday never
- * comes back. Forgotten after a commit and on Cancel. No timer.
+ * comes back. After a success the marks are cleared (RULE NCL-7; the view stays
+ * open and keeps its page), and Cancel or closing with nothing left forgets the
+ * entry. No timer.
  */
 enum ChecklistMemory {
     struct Entry: Codable, Equatable {
@@ -20,6 +22,8 @@ enum ChecklistMemory {
         var day: String
         var marks: [String: ChecklistMark]
         var page: Int
+        /// A press went out and no answer has come back (below).
+        var unconfirmed: Bool?
     }
 
     #if os(macOS)
@@ -64,15 +68,29 @@ enum ChecklistMemory {
     /// Nothing marked on the first page is the default: kept as nothing.
     static func remember(_ id: String, marks: [String: ChecklistMark], page: Int, today: LocalDate) {
         var entries = all().filter { $0.value.day == today.description }
-        if marks.isEmpty && page == 0 {
+        let unconfirmed = entries[id]?.unconfirmed
+        if marks.isEmpty && page == 0 && unconfirmed != true {
             entries[id] = nil
         } else {
-            entries[id] = Entry(day: today.description, marks: marks, page: page)
+            entries[id] = Entry(day: today.description, marks: marks, page: page, unconfirmed: unconfirmed)
         }
         write(entries)
     }
 
-    /// After a commit or Cancel.
+    /// A press is going out from `id`'s list (true), or its answer came or
+    /// the list was read since (false). Written BEFORE the request, because
+    /// the view can close and the extension be stopped with it still out: the
+    /// next view then reads the list before it can send the pressed row
+    /// (`ChecklistState.isUnconfirmed`).
+    static func setUnconfirmed(_ id: String, _ unconfirmed: Bool, today: LocalDate) {
+        var entries = all().filter { $0.value.day == today.description }
+        var entry = entries[id] ?? Entry(day: today.description, marks: [:], page: 0)
+        entry.unconfirmed = unconfirmed ? true : nil
+        entries[id] = !unconfirmed && entry.marks.isEmpty && entry.page == 0 ? nil : entry
+        write(entries)
+    }
+
+    /// After a success, on Cancel, and when nothing is left.
     static func forget(_ id: String) {
         var entries = all()
         guard entries.removeValue(forKey: id) != nil else { return }

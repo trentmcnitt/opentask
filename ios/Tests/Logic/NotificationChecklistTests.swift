@@ -367,9 +367,16 @@ final class NotificationChecklistTests: XCTestCase {
         var sendError: Error?
         var fetches = 0
 
-        func fetchSlotGroup(slotId: Int) async throws -> ReminderGroupDTO? {
+        /// The period `group` is, in the day's groups.
+        var slotId = 4
+        func fetchReminderGroups() async throws -> [ReminderGroupDTO] {
             fetches += 1
-            return group
+            return group.map {
+                [ReminderGroupDTO(
+                    slot: TimeSlotDTO(id: slotId, label: "Morning", startTime: "09:00"),
+                    reminders: $0.reminders, prompts: $0.prompts
+                )]
+            } ?? []
         }
         func completeChecklist(ids: [Int], prompts: [APIClient.PromptCommit]) async throws -> Int {
             sent.append((ids, prompts))
@@ -404,7 +411,7 @@ final class NotificationChecklistTests: XCTestCase {
         XCTAssertEqual(api.sent[0].prompts, [
             APIClient.PromptCommit(key: "qa", did: false), APIClient.PromptCommit(key: "qb", did: true),
         ])
-        guard case .sent(let empty) = outcome else { return XCTFail("\(outcome)") }
+        guard case .sent(_, _, let empty) = outcome else { return XCTFail("\(outcome)") }
         XCTAssertFalse(empty, "reminders 1 and 3 still wait: the banner stays")
     }
 
@@ -415,7 +422,7 @@ final class NotificationChecklistTests: XCTestCase {
         state.apply(fetched: PeriodChecklist.items(api.group))
         state.toggle("r:1")
         let outcome = try await PeriodChecklist.commit(.commit, state: state, slotId: 4, api: api)
-        guard case .sent(let empty) = outcome else { return XCTFail("\(outcome)") }
+        guard case .sent(_, _, let empty) = outcome else { return XCTFail("\(outcome)") }
         XCTAssertTrue(empty)
     }
 
@@ -439,8 +446,8 @@ final class NotificationChecklistTests: XCTestCase {
         let state = marked { $0.toggle("r:2") }
         let outcome = try await PeriodChecklist.commit(.commit, state: state, slotId: 4, api: api)
         XCTAssertTrue(api.sent.isEmpty)
-        guard case .nothingLeft(let current) = outcome else { return XCTFail("\(outcome)") }
-        XCTAssertEqual(current?.reminders.map(\.id), [1])
+        guard case .nothingLeft(let groups) = outcome else { return XCTFail("\(outcome)") }
+        XCTAssertEqual(groups.first?.reminders.map(\.id), [1])
     }
 
     func testCommit_aRefusedBatchIsRefused() async throws {
@@ -475,6 +482,12 @@ final class NotificationChecklistTests: XCTestCase {
     /// Every period finished: no open one to stop at.
     private let none = NagChecklist.UnfinishedPeriods([])
 
+    private func read(_ unfinished: NagChecklist.UnfinishedPeriods) -> PeriodChecklist.State {
+        var state = PeriodChecklist.opening()
+        state.apply(fetched: [], unfinished: unfinished)
+        return state
+    }
+
     private func today(_ hour: Int, _ minute: Int = 0) -> Date {
         Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: Date())!
     }
@@ -482,7 +495,7 @@ final class NotificationChecklistTests: XCTestCase {
     /// The push checklist's row, word for word, between the commit and
     /// Consider all; only while something is marked.
     func testMove_theRowFollowsTheCommitWhileSomethingIsMarked() {
-        let target = PeriodChecklist.moveTarget(slotId: morning.id, slots: periods, unfinished: none, now: today(11, 15), day: day)
+        let target = PeriodChecklist.moveTarget(for: read(none), slotId: morning.id, slots: periods, now: today(11, 15), day: day)
         XCTAssertEqual(target?.label, "Afternoon")
         var state = marked { _ in }
         XCTAssertEqual(titles(PeriodChecklist.actions(for: state, moveTo: target)), ["Consider all", "Cancel"])
@@ -508,36 +521,73 @@ final class NotificationChecklistTests: XCTestCase {
         ])
         for now in [today(17), today(21, 30)] {
             XCTAssertEqual(
-                PeriodChecklist.moveTarget(slotId: morning.id, slots: periods, unfinished: unfinished, now: now, day: day)?.label,
+                PeriodChecklist.moveTarget(for: read(unfinished), slotId: morning.id, slots: periods, now: now, day: day)?.label,
                 "Afternoon"
             )
             XCTAssertEqual(
-                PeriodChecklist.moveTarget(slotId: afternoon.id, slots: periods, unfinished: unfinished, now: now, day: day)?.label,
+                PeriodChecklist.moveTarget(for: read(unfinished), slotId: afternoon.id, slots: periods, now: now, day: day)?.label,
                 "Bedtime"
             )
         }
+    }
+
+    /// The view stays open after an action (NCL-7), so the row is worked out
+    /// again from each read: Afternoon was the next unfinished period, then
+    /// its last reminder was handled, and the row goes on to Bedtime — after
+    /// a success, and when a re-check left nothing to send.
+    func testMove_theDestinationAdvancesWhenTheNextPeriodIsFinished() {
+        func groups(morning ids: [Int], afternoon late: [Int]) -> [ReminderGroupDTO] {
+            [
+                ReminderGroupDTO(slot: morning, reminders: ids.map(reminder), prompts: []),
+                ReminderGroupDTO(slot: afternoon, reminders: late.map(reminder), prompts: []),
+            ]
+        }
+        func destination(_ state: PeriodChecklist.State) -> String? {
+            PeriodChecklist.moveTarget(for: state, slotId: morning.id, slots: periods, now: today(17), day: day)?.label
+        }
+        var state = PeriodChecklist.opening()
+        XCTAssertNil(destination(state), "nothing read yet: no guess")
+        _ = ChecklistAfterSuccess.reloaded(
+            &state, with: PeriodChecklist.read(groups(morning: [1, 2, 3], afternoon: [9]), slotId: morning.id)
+        )
+        XCTAssertEqual(destination(state), "Afternoon")
+
+        ChecklistAfterSuccess.handled(
+            &state, acted: ChecklistActed(keys: ["r:1"], said: "Moved 1", spendsOwnBanner: false)
+        )
+        XCTAssertEqual(ChecklistAfterSuccess.reloaded(
+            &state, with: PeriodChecklist.read(groups(morning: [2, 3], afternoon: []), slotId: morning.id)
+        ), .stay)
+        XCTAssertEqual(state.rows.map(\.checklistKey), ["r:2", "r:3"])
+        XCTAssertEqual(destination(state), "Bedtime")
+
+        // Something waits in Afternoon again (moved there on another device).
+        _ = ChecklistAfterSuccess.reloaded(
+            &state, with: PeriodChecklist.read(groups(morning: [3], afternoon: [2]), slotId: morning.id)
+        )
+        XCTAssertEqual(destination(state), "Afternoon")
     }
 
     /// With every later open period finished: the first period after now AND
     /// after this one. Bedtime's has no move row.
     func testMove_theTargetIsAfterNowAndAfterThePeriod() {
         XCTAssertEqual(
-            PeriodChecklist.moveTarget(slotId: afternoon.id, slots: periods, unfinished: none, now: today(16, 30), day: day)?.label,
+            PeriodChecklist.moveTarget(for: read(none), slotId: afternoon.id, slots: periods, now: today(16, 30), day: day)?.label,
             "Bedtime"
         )
         XCTAssertEqual(
-            PeriodChecklist.moveTarget(slotId: morning.id, slots: periods, unfinished: none, now: today(17), day: day)?.label,
+            PeriodChecklist.moveTarget(for: read(none), slotId: morning.id, slots: periods, now: today(17), day: day)?.label,
             "Bedtime", "Afternoon has opened and is finished: past it"
         )
-        XCTAssertNil(PeriodChecklist.moveTarget(slotId: bedtime.id, slots: periods, unfinished: none, now: today(21, 30), day: day))
+        XCTAssertNil(PeriodChecklist.moveTarget(for: read(none), slotId: bedtime.id, slots: periods, now: today(21, 30), day: day))
         // After Bedtime (the last period) opened, an earlier period's push
         // moves into Bedtime, never past it (Trent, 2026-12-10).
         XCTAssertEqual(
-            PeriodChecklist.moveTarget(slotId: morning.id, slots: periods, unfinished: none, now: today(21, 30), day: day)?.label,
+            PeriodChecklist.moveTarget(for: read(none), slotId: morning.id, slots: periods, now: today(21, 30), day: day)?.label,
             "Bedtime"
         )
         XCTAssertEqual(
-            PeriodChecklist.moveTarget(slotId: afternoon.id, slots: periods, unfinished: none, now: today(1, 30), day: day)?.label,
+            PeriodChecklist.moveTarget(for: read(none), slotId: afternoon.id, slots: periods, now: today(1, 30), day: day)?.label,
             "Bedtime", "past midnight, before the 3:00 day start: still today, nothing goes to tomorrow"
         )
         let state = marked { $0.toggle("r:1") }
@@ -560,7 +610,7 @@ final class NotificationChecklistTests: XCTestCase {
         XCTAssertEqual(api.moved[0].ids, [1, 3])
         XCTAssertEqual(api.moved[0].keys, ["qb"])
         XCTAssertEqual(api.moved[0].slotId, afternoon.id)
-        guard case .sent(let empty) = outcome else { return XCTFail("\(outcome)") }
+        guard case .sent(_, _, let empty) = outcome else { return XCTFail("\(outcome)") }
         XCTAssertFalse(empty, "reminder 2 and prompt qa still wait: the banner stays")
     }
 
@@ -573,7 +623,7 @@ final class NotificationChecklistTests: XCTestCase {
         let outcome = try await PeriodChecklist.commit(
             .move(to: afternoon), state: state, slotId: morning.id, api: api
         )
-        guard case .sent(let empty) = outcome else { return XCTFail("\(outcome)") }
+        guard case .sent(_, _, let empty) = outcome else { return XCTFail("\(outcome)") }
         XCTAssertTrue(empty)
     }
 
@@ -592,6 +642,7 @@ final class NotificationChecklistTests: XCTestCase {
         XCTAssertEqual(api.moved.first?.ids, [3])
         let late = StubAPI()
         late.group = group(reminders: [3], prompts: [])
+        late.slotId = afternoon.id
         let outcome = try await PeriodChecklist.commit(
             .move(to: bedtime), state: marked { $0.toggle("r:1") }, slotId: afternoon.id, api: late
         )

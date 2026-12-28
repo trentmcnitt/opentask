@@ -2,28 +2,28 @@ import Foundation
 
 /// The server calls a notification action button makes, in ONE place.
 ///
-/// Four handlers answer the same buttons: the phone's `AppDelegate`, the
-/// Mac's `MacAppDelegate`, the Watch's `WatchAppDelegate` and the phone's
-/// notification content extension (`NotificationViewController`). They used
+/// Three handlers answer the same buttons: the phone's `AppDelegate`, the
+/// Mac's `MacAppDelegate` and the Watch's `WatchAppDelegate`. (The phone's
+/// content extension, a fourth until 2026-12-27, sends its checklists' own
+/// requests: `NotificationViewController`.) They used
 /// to carry four copies of this switch, and the copies drifted (which banners
 /// a sweep cleared, whether a slot's banner went on a no-op "Complete all").
 /// Now each one asks the runner which call to make and keeps only what really
 /// differs per device: navigation (phone, Mac), haptics and error banners
-/// (Watch), the badge (phone, Mac), the content extension's dismiss choice,
+/// (Watch), the badge (phone, Mac),
 /// and calling its completion handler on every path.
 ///
 /// What the runner decides, by category:
 /// - `TASK_SUMMARY` (overflow summary, no taskId): "All +1hr", "All → <slot>"
 ///   and "All → <custom time>" — bulk snoozes with NO `include_task_ids`,
 ///   since no single task was picked. (The content extension's long-press is
-///   the overdue checklist, which sends its checked set itself and comes here
-///   only for its All rows, "All → Next period" and "All +1 hour" — always as
-///   this category, from a task notification too: `OverdueChecklist`, TNC-10.)
+///   the overdue checklist, which sends its checked set and its All rows
+///   itself: `OverdueChecklist`, TNC-10.)
 /// - `SLOT_REMINDER` (§6, the slot is the unit): "Complete all" completes the
 ///   slot's pending reminders but its High and Urgent ones (RULE
 ///   REM-BULK-SKIPS-HIGH), and considers its waiting quota prompts. The
 ///   content extension's staged checklist commit is NOT here — it is its own
-///   request (`commitSlotChecklist`) and never reaches this runner.
+///   request (`NotificationViewController.pressPeriod`) and never reaches this runner.
 /// - the deadlines-page nag (`kind: "deadlines"`; category `DEADLINES_NAG`
 ///   since 2026-12-15, none before): a body tap opens the deadlines page; it
 ///   has no buttons. Routed by its kind in `default`, whatever the category.
@@ -508,8 +508,9 @@ protocol NotificationActionAPI {
 
 /// The three sweep requirements are spelled out because `APIClient`'s own
 /// methods take a trailing `notify:` (a defaulted parameter does not satisfy a
-/// protocol requirement). A notification action never passes it: the server's
-/// feedback push is how a sweep run from a notification reports what it left.
+/// protocol requirement). A notification's button never passes it: with no view
+/// open, the server's feedback push is how the sweep reports what it left. (A
+/// long-press shows the result, `APIClient.sweepQuietly`.)
 extension APIClient: NotificationActionAPI {
     func snoozeOverdue(deltaMinutes: Int, includeTaskId: Int?) async throws -> BulkSnoozeResult {
         try await snoozeOverdue(deltaMinutes: deltaMinutes, includeTaskId: includeTaskId, notify: nil)

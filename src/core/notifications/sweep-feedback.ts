@@ -19,9 +19,10 @@
  *   the sweep's result itself sends it, so the user doesn't get it twice —
  *   the iPhone's Home Screen quick actions (they open the app and the page
  *   shows the toast, `QuickActionHandler.swift`), the watch's bulk snooze
- *   sheet and Smart Stack card, and the Mac menu-bar panel. A Shortcut that
+ *   sheet and Smart Stack card, the Mac menu-bar panel, and the iPhone's
+ *   long-press on a notification (its All rows; 2026-12-27). A Shortcut that
  *   shows `data.message` can send it too. Those that don't show the result
- *   keep the push: the notification buttons, the iPhone widget's "All
+ *   keep the push: the notification buttons (on the banner itself), the iPhone widget's "All
  *   overdue" bar, and the Mac's Snooze menu items (they alert only when
  *   nothing moved).
  * - Something High or Urgent — or held like High by a passed deadline

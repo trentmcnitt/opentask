@@ -6,7 +6,7 @@ import SwiftUI
 /// The shared checklist's frame (`ChecklistFrame`, NCL-1) around this kind's
 /// rows: one line each, the title giving way to the "!" mark and the red
 /// time. Every tap only STAGES; the request goes out from the notification's
-/// action buttons (`NotificationViewController.commitOverdueChecklist`).
+/// action buttons (`NotificationViewController.pressOverdue`).
 @MainActor
 final class OverdueChecklistModel: ObservableObject {
     @Published private(set) var state: OverdueChecklist.State
@@ -14,14 +14,58 @@ final class OverdueChecklistModel: ObservableObject {
     /// Fired whenever what the action list depends on changes (checked set,
     /// rows), so the view controller can rewrite it.
     var onChange: (() -> Void)?
+    /// "Try again" on a list that couldn't be refreshed.
+    var onRetry: (() -> Void)?
+    var reads = ChecklistReads()
+    var verdicts = ChecklistVerdicts()
 
-    init(_ state: OverdueChecklist.State) {
+    /// What the grid counts from (TNC-9), and its identity: a new one after
+    /// each success gives a grid with nothing picked.
+    @Published private(set) var gridMode: SnoozeMode
+    @Published private(set) var gridNumber = 0
+    /// The grid's base: the held task's own time, or now on a summary.
+    private var gridBase: Date?
+    /// The time picked in the grid, for the checked set; nil = none picked.
+    private(set) var picked: Date?
+
+    init(_ state: OverdueChecklist.State, gridMode: SnoozeMode, gridBase: Date?) {
         self.state = state
+        self.gridMode = gridMode
+        self.gridBase = gridBase
+    }
+
+    /// A grid tap: the action list names the picked time for the checked set
+    /// (TNC-9). Back at the grid's own base (+1hr then -1hr), or reset (nil),
+    /// the list goes back to its named rows.
+    func pick(_ time: Date?) {
+        picked = time
+        if let gridBase, let time, Int(time.timeIntervalSince(gridBase) / 60) == 0 { picked = nil }
+        onChange?()
+    }
+
+    /// After a success the picked time is spent: a fresh grid, counting from
+    /// now once the pressed task has left the list.
+    func clearStaging() {
+        gridNumber += 1
+        picked = nil
+        if !state.rows.contains(where: { $0.id == state.heldId }) {
+            gridMode = .bulk(taskCount: 0)
+            gridBase = Date()
+        }
+        onChange?()
     }
 
     func update(_ change: (inout OverdueChecklist.State) -> Void) {
         change(&state)
         onChange?()
+    }
+}
+
+extension OverdueChecklistModel: LongPressChecklist {
+    var list: ChecklistState<OverdueChecklist.Row> { state.list }
+    func edit(_ change: (inout ChecklistState<OverdueChecklist.Row>) -> Void) { update { $0.edit(change) } }
+    func fetch() async throws -> ChecklistRead<OverdueChecklist.Row> {
+        ChecklistRead(rows: OverdueChecklist.rows(try await APIClient.shared.fetchOverdueTasks()))
     }
 }
 
@@ -41,6 +85,7 @@ struct OverdueChecklistView: View {
             onShowLess: { model.update { $0.showLess() } },
             onShowMore: { model.update { $0.showMore() } },
             onCheckAll: { model.update { $0.checkAllOrNone() } },
+            onRetry: { model.onRetry?() },
             row: { rowView($0) },
             spacerRow: { rowView(OverdueChecklist.Row(id: -1, title: " ", priority: 0, dueAt: nil)) }
         )
@@ -107,7 +152,6 @@ struct OverdueChecklistView: View {
 /// when nothing is overdue — with nothing to act on, Cancel is all there is.
 struct OverdueLongPressView: View {
     @ObservedObject var model: OverdueChecklistModel
-    let gridMode: SnoozeMode
     var slots: [TimeSlotDTO] = TimeSlotStore.cachedSlots
     var onGridSelection: (String) -> Void
     var onDirtyStateChanged: ((Bool) -> Void)?
@@ -123,12 +167,13 @@ struct OverdueLongPressView: View {
                 // (2026-11-21). What was picked stays picked.
                 let idle = model.state.checked.isEmpty
                 SnoozeGridView(
-                    mode: gridMode,
+                    mode: model.gridMode,
                     onGridSelection: onGridSelection,
                     onDirtyStateChanged: onDirtyStateChanged,
                     slots: slots,
                     showsHeader: false
                 )
+                .id(model.gridNumber)
                 .disabled(idle)
                 .opacity(idle ? 0.35 : 1)
             }

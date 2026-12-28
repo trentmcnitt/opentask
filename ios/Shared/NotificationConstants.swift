@@ -199,8 +199,7 @@ func registerNotificationCategories() {
 ///
 /// Every sweep path calls this, so they can't drift on which banners a sweep
 /// clears: the notification actions on every device (through
-/// `NotificationActionRunner`, which the phone, Mac and Watch delegates and the
-/// content extension share), the iPhone's Home Screen quick actions, the
+/// `NotificationActionRunner`, which the phone, Mac and Watch delegates share), the iPhone's Home Screen quick actions, the
 /// Tasks widget's "All overdue" bar (iPhone and Mac), the watch's bulk sheet
 /// and Smart Stack card, and the Mac's menu items and menu-bar panel.
 func dismissNotificationsAfterSweep(_ result: APIClient.BulkSnoozeResult) async {
@@ -225,11 +224,14 @@ func removeDeliveredNotifications(forTaskIds taskIds: [Int], promptKeys: [String
         DeliveredBanner(identifier: $0.request.identifier, userInfo: $0.request.content.userInfo)
     }
     let idsToRemove = bannerIdentifiers(delivered, forTaskIds: taskIds, promptKeys: promptKeys)
+    return removeBanners(idsToRemove)
+}
 
-    if !idsToRemove.isEmpty {
-        center.removeDeliveredNotifications(withIdentifiers: idsToRemove)
-    }
-    return idsToRemove.count
+/// Every delivered banner, but one a long-press is open on (the `dismiss-all`
+/// push: the app was opened on another device).
+func removeAllBanners() async {
+    let delivered = await UNUserNotificationCenter.current().deliveredNotifications()
+    removeBanners(delivered.map(\.request.identifier))
 }
 
 extension NotificationActionRunner.Action {
@@ -243,8 +245,8 @@ extension NotificationActionRunner.Action {
 extension NotificationActionRunner {
     /// A notification action as the phone, Mac and Watch app delegates handle
     /// it: `perform` against the real API, plus the delivered banners around
-    /// it. The content extension calls `perform` itself and handles its own
-    /// banner (`afterCommit` in `NotificationViewController`).
+    /// it. The content extension's checklists send their own requests and
+    /// handle their own banner (`settle` in `NotificationViewController`).
     ///
     /// Banner rules (the same on every device):
     /// - summary, or task with a `taskId`: its own banner goes BEFORE the call

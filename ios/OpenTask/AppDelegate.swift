@@ -166,6 +166,8 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
     /// red pill they were just looking at.
     func applicationDidBecomeActive(_ application: UIApplication) {
         let center = UNUserNotificationCenter.current()
+        // Every banner goes below; a record left by a killed extension too.
+        OpenLongPress.clear()
         Task { await refreshBadgeFromServer() }
 
         // Refresh the slot-snooze action list on every foreground too, not
@@ -272,8 +274,6 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
             return
         }
 
-        let center = UNUserNotificationCenter.current()
-
         // Legacy: servers before 2026-09-29 sent the badge as a SILENT push
         // with the count in `badge`. Current servers send an alert-type push
         // carrying only `aps.badge`, which iOS applies itself and which never
@@ -288,9 +288,11 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
 
         // Dismiss-all: user opened the app on another device, clear everything
         if type == "dismiss-all" {
-            center.removeAllDeliveredNotifications()
-            print("[OpenTask] Dismiss-all: cleared all delivered notifications")
-            completionHandler(.newData)
+            Task {
+                await removeAllBanners()
+                print("[OpenTask] Dismiss-all: cleared all delivered notifications")
+                completionHandler(.newData)
+            }
             return
         }
 

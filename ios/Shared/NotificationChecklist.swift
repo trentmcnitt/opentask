@@ -15,8 +15,8 @@ import Foundation
 /// `NagChecklistTests`): NCL-1 one component (`ChecklistState`), NCL-2 pages
 /// (`pageSize`), NCL-3 the held row (`apply(fetched:)`), NCL-4 one request
 /// (`marked`), NCL-6 Cancel (`NotificationWords.cancel`); NCL-5 the re-check
-/// and NCL-7 after a success in `PeriodChecklist`, NCL-8 period names in
-/// `NagChecklist`, NCL-9 Check all (`checkAllWord`).
+/// in `PeriodChecklist`, NCL-7 after a success in `ChecklistAfterSuccess`,
+/// NCL-8 period names in `NagChecklist`, NCL-9 Check all (`checkAllWord`).
 enum NotificationChecklist {
     /// RULE NCL-2: PAGES. At most `pageSize` (6) rows on a page. Under the list,
     ///   "Previous" at the left, "Next" at the right and the page ("2 of 3")
@@ -88,6 +88,24 @@ struct ChecklistState<Item: ChecklistItem>: Equatable {
     /// there is no Check all and nothing for an action to act on. Paging
     /// works as on every list.
     let isReadOnly: Bool
+    /// The list couldn't be read again after a success (NCL-7,
+    /// `ChecklistAfterSuccess`): the rows are what was left of the old one.
+    /// Nothing can be marked and only Cancel is offered until it is read.
+    private(set) var isStale = false
+    /// A read is out after a press or "Try again"; the menu waits for it
+    /// (`ChecklistAfterSuccess.offered`).
+    private(set) var isRefreshing = false
+    /// A press may have reached the server without an answer, or one from an
+    /// earlier view is still out: the pressed row can't be sent on the
+    /// notification's word alone until the list has been read (TNC-6).
+    private(set) var isUnconfirmed = false
+    /// The day's unfinished periods, from the same read as the rows, for the
+    /// "→ <period>" row (RULE RM-MOVE-NEXT); nil before the first read, and
+    /// on a list of tasks.
+    private(set) var unfinished: NagChecklist.UnfinishedPeriods?
+    /// The line under the list: what the last press did ("Considered 3"),
+    /// or why it didn't. The next press clears it.
+    private(set) var notice: String?
 
     init(
         rows: [Item], marks: [String: ChecklistMark] = [:], load: ChecklistLoad, heldKey: String? = nil,
@@ -112,18 +130,48 @@ struct ChecklistState<Item: ChecklistItem>: Equatable {
     /// The fetched list landed, in its kind's order. The held row goes
     /// first while listed and drops off once it isn't; marks stay on rows
     /// still listed.
-    mutating func apply(fetched ordered: [Item]) {
+    mutating func apply(fetched ordered: [Item], unfinished: NagChecklist.UnfinishedPeriods? = nil) {
+        self.unfinished = unfinished
         let held = heldKey.flatMap { key in ordered.first { $0.checklistKey == key } }
         rows = (held.map { [$0] } ?? []) + ordered.filter { $0.checklistKey != heldKey }
         let live = Set(rows.map(\.checklistKey))
         marks = marks.filter { live.contains($0.key) }
         load = .loaded
+        isStale = false
+        if isUnconfirmed {
+            // A marked row may be one the lost press already handled (a
+            // repeating task, now on its next occurrence): mark it again to
+            // act on it again.
+            marks = [:]
+            isUnconfirmed = false
+        }
         if let restoredPage {
             page = restoredPage
             self.restoredPage = nil
         }
-        page = min(page, max(pageCount - 1, 0))
+        clampPage()
     }
+
+    private mutating func clampPage() { page = min(page, max(pageCount - 1, 0)) }
+
+    // MARK: After a press (NCL-7, `ChecklistAfterSuccess`)
+
+    /// Rows the server just acted on leave, and every mark with them.
+    mutating func drop(_ keys: Set<String>) {
+        rows.removeAll { keys.contains($0.checklistKey) }
+        marks = [:]
+        clampPage()
+    }
+
+    /// The read after a success failed: the rows left are old.
+    mutating func refreshFailed() {
+        isStale = true
+        marks = [:]
+    }
+
+    mutating func say(_ words: String?) { notice = words }
+    mutating func setRefreshing(_ refreshing: Bool) { isRefreshing = refreshing }
+    mutating func requireRead() { isUnconfirmed = true }
 
     /// Put back what `ChecklistMemory` kept for this notification: its marks
     /// at once (any row the fetch no longer lists drops them), its page once
@@ -180,7 +228,7 @@ struct ChecklistState<Item: ChecklistItem>: Equatable {
 
     /// One choice per row: the same mark again clears it, the other switches.
     mutating func choose(_ key: String, _ mark: ChecklistMark) {
-        guard !isReadOnly, rows.contains(where: { $0.checklistKey == key }) else { return }
+        guard !isReadOnly, !isStale, rows.contains(where: { $0.checklistKey == key }) else { return }
         marks[key] = marks[key] == mark ? nil : mark
     }
 
@@ -205,7 +253,7 @@ struct ChecklistState<Item: ChecklistItem>: Equatable {
     /// says what was left ("2 High left for you", `checkAllNote`). A High
     /// row marked by hand, or the held row, keeps its mark until Uncheck all.
     var checkAllWord: String? {
-        guard !isReadOnly, load == .loaded, rows.count >= 2, rows.contains(where: \.bulkCheckable) else { return nil }
+        guard !isReadOnly, !isStale, load == .loaded, rows.count >= 2, rows.contains(where: \.bulkCheckable) else { return nil }
         return everyRowMarked ? NotificationWords.uncheckAll : NotificationWords.checkAll
     }
 
@@ -219,7 +267,7 @@ struct ChecklistState<Item: ChecklistItem>: Equatable {
     /// The header link (NCL-9): "Check all" fills every unmarked row it
     /// takes with the circle, "Uncheck all" clears every mark.
     mutating func checkAllOrNone() {
-        guard !isReadOnly else { return }
+        guard !isReadOnly, !isStale else { return }
         if everyRowMarked {
             marks = [:]
         } else {
@@ -253,8 +301,9 @@ struct ChecklistState<Item: ChecklistItem>: Equatable {
     var markedCount: Int { marks.count }
 
     /// "2 of 20 checked"; "20 <noun>" with nothing marked; before the list
-    /// has loaded, "1 checked" or nothing.
+    /// has loaded, "1 checked" or nothing. A stale list counts nothing.
     func headerCount(noun: String) -> String? {
+        guard !isStale else { return nil }
         guard load == .loaded else { return marks.isEmpty ? nil : "\(marks.count) checked" }
         if rows.isEmpty { return nil }
         if marks.isEmpty { return "\(rows.count) \(noun)" }

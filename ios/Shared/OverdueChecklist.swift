@@ -75,7 +75,8 @@ enum OverdueChecklist {
         ///   apart from the other rows (gray unchecked, green checked); no icon.
         ///   It is drawn from the payload at once, so its actions work before
         ///   (and without) the fetch; a held task missing from the fetched list
-        ///   was handled elsewhere and drops off.
+        ///   was handled elsewhere and drops off. Once a press got no answer,
+        ///   its actions wait for the list (TNC-6).
         /// Why: the push was about this task, so Done must act on it even when
         ///   the list never loads.
         /// Ruling: none recorded (the design session approved TNC-1…9 on
@@ -104,10 +105,13 @@ enum OverdueChecklist {
         /// rows that are still listed stay checked; the held row keeps its
         /// place first while listed, and drops off (unchecked) once it isn't.
         mutating func apply(fetched tasks: [TaskDTO]) {
-            list.apply(fetched: tasks.map(Row.init).sorted(by: OverdueChecklist.ordered))
+            list.apply(fetched: OverdueChecklist.rows(tasks))
         }
 
         mutating func fetchFailed() { list.fetchFailed() }
+
+        /// The shared state's own changes (`ChecklistAfterSuccess`).
+        mutating func edit(_ change: (inout ChecklistState<Row>) -> Void) { change(&list) }
 
         /// `ChecklistMemory`'s put-back (the shared state's).
         mutating func restore(marks: [String: ChecklistMark], page: Int) {
@@ -158,6 +162,9 @@ enum OverdueChecklist {
         default: return a.id < b.id
         }
     }
+
+    /// The fetched overdue list as rows, in order.
+    static func rows(_ tasks: [TaskDTO]) -> [Row] { tasks.map(Row.init).sorted(by: ordered) }
 
     // MARK: - The action rows (TNC-4, TNC-5, TNC-8)
 
@@ -225,17 +232,14 @@ enum OverdueChecklist {
     /// with Cancel (the mockup's Done · next · +1 hour · two more · Cancel).
     static let namedPeriodsAfterNext = 2
 
-    /// The category the All rows' sweep runs as (TNC-10): the summary's,
-    /// whatever notification was pressed.
-    static let sweepCategory = NotificationCategory.taskSummary
-
-    /// After an All row's sweep: the pressed banner goes when there is none
-    /// (a summary), when the sweep moved its task, or when the server didn't
-    /// say what moved (an older server: as before). A pressed task the sweep
-    /// held back (High one per press, Urgent never) is still overdue, so its
-    /// banner stays (TNC-7).
+    /// After an All row's sweep: the pressed banner no longer stands when the
+    /// sweep moved its task, or when the server didn't say what moved (an
+    /// older server). A pressed task the sweep held back (High one per press,
+    /// Urgent never) is still overdue, so its banner stays (TNC-7). A summary
+    /// names no task: its banner stays while its list has rows (NCL-7).
     static func sweepRemovesOwnBanner(heldId: Int?, result: APIClient.BulkSnoozeResult) -> Bool {
-        guard let heldId, let moved = result.movedIds else { return true }
+        guard let heldId else { return false }
+        guard let moved = result.movedIds else { return true }
         return moved.contains(heldId)
     }
 
@@ -246,13 +250,15 @@ enum OverdueChecklist {
     ///   Urgent never, the queue's landing) — the summary's, with no task
     ///   forced in — whatever is checked. With them the list names one
     ///   period after the next instead of two, so the menu is at most seven
-    ///   rows.
+    ///   rows. The view says what the sweep did, so no feedback push follows;
+    ///   after a press that got no answer it is sent only if the overdue list
+    ///   is still the one on screen.
     /// Why: three tasks went overdue at once, and moving them all meant
     ///   Check all and then a time.
     /// Ruling: Trent 2026-12-09: "I need a bulk snooze option, at least
     ///   one, in the action buttons list."
     ///
-    /// The sweep is always the SUMMARY's (`sweepCategory`): no task is
+    /// The sweep is always the SUMMARY's (`sweep(_:state:api:)`): no task is
     /// forced in, not even the pressed one — a task notification's own
     /// "All" button adds it (`include_task_ids`), which here would move an
     /// unchecked Urgent task, or fail the whole sweep when the pressed task
@@ -278,7 +284,7 @@ enum OverdueChecklist {
         /// Close and remove this banner; nothing sent.
         case cancel
         /// "All → Next period" or "All +1 hour" (TNC-10): the ordinary
-        /// sweep (`NotificationActionRunner`), whatever is checked.
+        /// sweep (`sweep(_:state:api:)`), whatever is checked.
         case sweep
         /// Nothing to do (a period that is gone, a custom time with none
         /// picked, an identifier this list never offers).
@@ -288,7 +294,8 @@ enum OverdueChecklist {
     /// RULE TNC-9: GRID. The snooze grid is #499's, unchanged (Next period
     ///   beside Next Hour). A picked time is one absolute time for the whole
     ///   checked set. On a task notification the grid counts from the held
-    ///   task's own time, on a summary from now; the named action rows count
+    ///   task's own time while it is listed, on a summary (or once it was
+    ///   handled, 2026-12-27) from now; the named action rows count
     ///   from now (every row is overdue, so that is each row's own rule).
     /// Why: `bulk/snooze` takes one `until` for the set, and an overdue row
     ///   has no later time of its own to count from.
@@ -319,7 +326,8 @@ enum OverdueChecklist {
 
     /// RULE TNC-6: RE-CHECK. Right before sending, the overdue list is fetched
     ///   again and only checked rows still overdue AT THE SAME TIME are sent.
-    ///   Nothing left: the list reloads and the view stays open.
+    ///   Nothing left: the list reloads and the view stays open. After a
+    ///   press that got no answer, nothing is sent without this check.
     /// Why: a repeating task done elsewhere would otherwise advance twice, a
     ///   task deferred elsewhere be moved again.
     /// Ruling: none recorded (the design session, 2026-11-21).
@@ -329,12 +337,14 @@ enum OverdueChecklist {
     /// target moved (a repeating task done elsewhere, a task deferred
     /// elsewhere) or that left the list is dropped.
     /// A payload row (the list never loaded) is sent while it is still
-    /// overdue at all.
-    static func toSend(checked: [Row], current: [TaskDTO]) -> [Int] {
+    /// overdue at all — but after a press nobody could confirm
+    /// (`unconfirmed`) its time must match too, since the lost Done may have
+    /// stepped it to a next occurrence that is overdue as well.
+    static func toSend(checked: [Row], current: [TaskDTO], unconfirmed: Bool = false) -> [Int] {
         let now = Dictionary(current.map { ($0.id, $0.dueDate) }, uniquingKeysWith: { first, _ in first })
         return checked.compactMap { row in
             guard let fresh = now[row.id] else { return nil }
-            guard row.fromPayload || fresh == row.dueDate else { return nil }
+            guard (row.fromPayload && !unconfirmed) || fresh == row.dueDate else { return nil }
             return row.id
         }
     }
@@ -342,8 +352,8 @@ enum OverdueChecklist {
     // MARK: - The commit (TNC-4, TNC-6, TNC-7)
 
     enum CommitOutcome {
-        /// The server acted. Clear `clearBanners`; close the view, removing
-        /// the pressed banner only when `removesOwnBanner`.
+        /// The server acted. Clear `clearBanners`; the pressed banner goes
+        /// when the view closes (NCL-7), if `removesOwnBanner`.
         case sent(acted: [Int], clearBanners: [Int], removesOwnBanner: Bool)
         /// Nothing checked: nothing sent, the view stays.
         case nothingChecked
@@ -367,17 +377,19 @@ enum OverdueChecklist {
     /// The one shortcut: when the list never loaded (still loading, or its
     /// fetch failed) and only the pressed task is checked, it is sent as it
     /// is — the notification is about it, and #499's single-task Done never
-    /// needed the list. Any other error propagates (the view stays open).
+    /// needed the list. Not after a press nobody could confirm (`isUnconfirmed`):
+    /// it may have landed, so the list is read first. Any other error
+    /// propagates (the view stays open).
     static func commit(_ intent: Intent, state: State, api: OverdueChecklistAPI) async throws -> CommitOutcome {
         let checked = state.checkedRows
         guard !checked.isEmpty else { return .nothingChecked }
         do {
             let ids: [Int]
-            if state.load != .loaded, let held = state.heldId, checked.map(\.id) == [held] {
+            if state.load != .loaded, !state.list.isUnconfirmed, let held = state.heldId, checked.map(\.id) == [held] {
                 ids = [held]
             } else {
                 let current = try await api.fetchOverdueTasks()
-                ids = toSend(checked: checked, current: current)
+                ids = toSend(checked: checked, current: current, unconfirmed: state.list.isUnconfirmed)
                 guard !ids.isEmpty else { return .nothingLeft(current: current) }
             }
             switch intent {
@@ -402,6 +414,38 @@ enum OverdueChecklist {
         }
     }
 
+    // MARK: - The All rows' sweep (TNC-10)
+
+    enum SweepOutcome {
+        case swept(APIClient.BulkSnoozeResult)
+        /// After a press nobody could confirm, the list isn't what was on
+        /// screen: nothing sent, so a sweep that did land isn't repeated
+        /// (a second one takes the High tasks).
+        case changed(current: [TaskDTO])
+        /// Not a sweep button.
+        case none
+    }
+
+    /// Send an All row's sweep. Nothing is forced in, whatever is checked,
+    /// and the view says what it did, so the server sends no feedback push
+    /// (`APIClient.sweepQuietly`).
+    static func sweep(_ identifier: String, state: State, api: OverdueChecklistAPI) async throws -> SweepOutcome {
+        let target: APIClient.SweepTarget
+        switch identifier {
+        case TaskNotificationList.allNextPeriod.identifier: target = .nextPeriod
+        case TaskNotificationList.allPlusHour.identifier: target = .plusHour
+        default: return .none
+        }
+        if state.list.isUnconfirmed {
+            let current = try await api.fetchOverdueTasks()
+            let same = state.load == .loaded
+                && Dictionary(state.rows.map { ($0.id, $0.dueDate) }, uniquingKeysWith: { first, _ in first })
+                == Dictionary(current.map { ($0.id, $0.dueDate) }, uniquingKeysWith: { first, _ in first })
+            guard same else { return .changed(current: current) }
+        }
+        return .swept(try await api.sweepQuietly(target))
+    }
+
     // MARK: - Banners (TNC-7, TNC-8)
 
     /// The task ids whose banners go after a successful request: the ids
@@ -411,19 +455,20 @@ enum OverdueChecklist {
     static func bannersToClear(completed: [Int]) -> [Int] { completed }
     static func bannersToClear(snoozed result: APIClient.BulkSnoozeResult) -> [Int] { result.movedIds ?? [] }
 
-    /// RULE TNC-7: BANNERS. After a success the view closes and the banners of
-    ///   the tasks acted on go (the ids completed; a snooze's `moved_ids`, as
-    ///   the sweep does). Every other banner stays, the pressed one too when
-    ///   its task was not acted on.
+    /// RULE TNC-7: BANNERS. After a success the banners of the tasks acted on
+    ///   go (the ids completed; a snooze's `moved_ids`, as the sweep does).
+    ///   Every other banner stays, the pressed one too when its task was not
+    ///   acted on; the pressed one waits for the view to close (NCL-7). A
+    ///   summary's banner stays while its list has rows.
     /// Why: a banner stands while what it names is still waiting.
-    /// Ruling: none recorded (the design session, 2026-11-21).
+    /// Ruling: Trent 2026-12-27: "The notification, I guess, would stay a
+    ///   notification while anything in it is still waiting".
     ///
-    /// Whether the pressed notification's own banner goes too: always for
-    /// Cancel and on a summary; on a task notification only when its task
-    /// was acted on (`acted`). Unchecked, it stays (TNC-7).
+    /// Whether the pressed notification's own banner is spent: always for
+    /// Cancel; on a task notification when its task was acted on (`acted`).
     static func removesOwnBanner(intent: Intent, heldId: Int?, acted: [Int]) -> Bool {
         if intent == .cancel { return true }
-        guard let heldId else { return true }
+        guard let heldId else { return false }
         return acted.contains(heldId)
     }
 }
@@ -438,6 +483,8 @@ protocol OverdueChecklistAPI {
     /// `POST /api/tasks/bulk/snooze` with `ids`, `include_task_ids` and one
     /// `until` (and `cap_at_deadline_ids`): one undo entry.
     func bulkSnooze(ids: [Int], until: Date) async throws -> APIClient.BulkSnoozeResult
+    /// `POST /api/tasks/bulk/snooze-overdue` with `notify: false`.
+    func sweepQuietly(_ target: APIClient.SweepTarget) async throws -> APIClient.BulkSnoozeResult
 }
 
 extension APIClient: OverdueChecklistAPI {
