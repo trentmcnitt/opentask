@@ -316,6 +316,10 @@ for (const [surface, name] of [
     try {
       undos.push(await finish(page, 'Midday'))
       const s = await slots(page)
+      let lastAnswer = Date.now()
+      page.on('response', (r) => {
+        if (r.url().includes('/api/')) lastAnswer = Date.now()
+      })
       await page.goto('/reminders')
       const bySelectBar = surface === 'the select bar'
       if (bySelectBar) await select(page, [a])
@@ -325,7 +329,11 @@ for (const [surface, name] of [
       await expect(button).toHaveAccessibleName(name('Midday'))
       await expect(button).toHaveText('Next period')
 
-      await page.route(/\/api\/reminders\?/, (route) => route.abort())
+      // The page refetches as its sync stream connects, and each answer redraws
+      // the button whatever the clock says: jump only once it has gone quiet.
+      await expect.poll(() => Date.now() - lastAnswer).toBeGreaterThan(1500)
+      // Left unanswered, not aborted: a failed refetch would redraw the page.
+      await page.route(/\/api\/reminders\?/, () => {})
       await page.clock.fastForward('04:40:00')
       await expect(button).toHaveAccessibleName(name('Afternoon'))
       await expect(button).toContainText('Afternoon', { useInnerText: true })
