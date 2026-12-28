@@ -238,6 +238,7 @@ protocol LongPressChecklist: AnyObject {
     var onRetry: (() -> Void)? { get set }
     /// This list's own reads: never the controller's, which iOS reuses.
     var reads: ChecklistReads { get set }
+    var verdicts: ChecklistVerdicts { get set }
     /// The server acted: what else on this view was staged for it is spent.
     func clearStaging()
 }

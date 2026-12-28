@@ -51,12 +51,13 @@ enum ChecklistAfterSuccess {
     /// marked stale, unless the list had loaded and every row of it was
     /// acted on, which leaves nothing known to wait.
     static func reloaded<Item>(_ state: inout ChecklistState<Item>, with fetched: ChecklistRead<Item>?) -> Next {
-        state.setRefreshing(false)
         if let fetched {
             state.apply(fetched: fetched.rows, unfinished: fetched.unfinished)
         } else if !state.isEmpty {
             state.refreshFailed()
         }
+        // About to close: the menu stays as it is until it does.
+        state.setRefreshing(state.isEmpty)
         return state.isEmpty ? .close : .stay
     }
 
@@ -147,6 +148,27 @@ struct ChecklistReads {
     mutating func discard() { newest += 1 }
 
     func isNewest(_ read: Int) -> Bool { read == newest }
+}
+
+/// The server's word on the pressed banner after each press. It isn't waited
+/// for while the view stays open, so two can be out at once and come back in
+/// either order: a word older than one already taken says nothing.
+struct ChecklistVerdicts {
+    private var asked = 0
+    private var taken = 0
+
+    mutating func ask() -> Int {
+        asked += 1
+        return asked
+    }
+
+    /// Whether to act on the word asked for as `number`. No answer
+    /// (`answered` false) leaves the way open for an older one.
+    mutating func takes(_ number: Int, answered: Bool) -> Bool {
+        guard number > taken else { return false }
+        if answered { taken = number }
+        return true
+    }
 }
 
 /// What a successful request acted on, whatever the kind of list.

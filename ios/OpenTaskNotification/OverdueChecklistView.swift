@@ -17,6 +17,7 @@ final class OverdueChecklistModel: ObservableObject {
     /// "Try again" on a list that couldn't be refreshed.
     var onRetry: (() -> Void)?
     var reads = ChecklistReads()
+    var verdicts = ChecklistVerdicts()
 
     /// What the grid counts from (TNC-9), and its identity: a new one after
     /// each success gives a grid with nothing picked.

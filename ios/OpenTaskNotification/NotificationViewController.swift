@@ -85,7 +85,7 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        if let openId, OpenLongPress.end(openId) { removeBanners([openId]) }
+        if let openId, let held = OpenLongPress.end(openId) { removeHeldBanner(held) }
         openId = nil
         openList = nil
 
@@ -119,7 +119,7 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
 
         let id = notification.request.identifier
         openId = id
-        if let orphan = OpenLongPress.begin(id) { removeBanners([orphan]) }
+        if let orphan = OpenLongPress.begin(id) { removeHeldBanner(orphan) }
         let userInfo = notification.request.content.userInfo
         let title = notification.request.content.title
         // A last-period twin (`REMINDER_NAG_LAST`, `QUOTA_NAG_LAST`,
@@ -329,7 +329,7 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
         completionHandler originalCompletion: @escaping (UNNotificationContentExtensionResponseOption) -> Void
     ) {
         // One action at a time: a second tap while a commit (and the
-        // reconcile and reload after it) is still out is answered `.doNotDismiss` and
+        // reload after it) is still out is answered `.doNotDismiss` and
         // sends nothing — the overdue checklist's unloaded-list shortcut
         // would otherwise send the same Done twice and step a repeating task
         // two occurrences.
@@ -391,8 +391,7 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
     /// Anything short of the server acting keeps the view open: a failure
     /// must never look like a success. After a success the acted rows leave
     /// at once; then the other banners go, and the reconcile and the reload
-    /// run together, both awaited (once iOS has its answer the extension can
-    /// be suspended). The reconcile catches a banner this left stale
+    /// run together. The reconcile catches a banner this left stale
     /// ELSEWHERE (the Bedtime banner, Trent 12-07): a commit here never
     /// foregrounds the app, and the silent `dismiss` push is budgeted.
     private func settle<List: LongPressChecklist>(
@@ -440,18 +439,38 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
             model.edit { ChecklistAfterSuccess.handled(&$0, acted: acted) }
             model.clearStaging()
             _ = await removeDeliveredNotifications(forTaskIds: acted.taskIds, promptKeys: acted.promptKeys)
-            async let stale = reconcileDeliveredBanners(asking: request)
+            let judging = judge(model, request, spendsOwnBanner: acted.spendsOwnBanner)
             next = await reload(model)
-            // The pressed banner, once the server has judged it: `removeBanners`
-            // holds it while a view is open on it, and removes it otherwise.
-            switch await stale {
-            case false?: OpenLongPress.release(id)
-            case true?: removeBanners([id])
-            case nil: if acted.spendsOwnBanner { removeBanners([id]) }
-            }
+            // Closing ends the extension's time, so the other banners are
+            // cleared first. Staying open, the press is over: the buttons
+            // work again and the reconcile finishes behind them.
+            if next == .close { await judging.value }
         }
         noteConfirmed(model, id)
         return next == .close ? conclude(model, id) : .doNotDismiss
+    }
+
+    /// Reconcile the delivered banners after a success, and settle what the
+    /// server says of the pressed one: `removeBanners` holds it while a view
+    /// is open on it and removes it otherwise. Not waited for unless the view
+    /// is closing; if it is closed by hand meanwhile, the system is asked for
+    /// time to finish.
+    private func judge<List: LongPressChecklist>(
+        _ model: List, _ request: UNNotificationRequest, spendsOwnBanner: Bool
+    ) -> Task<Void, Never> {
+        let id = request.identifier
+        let number = model.verdicts.ask()
+        let judging = Task {
+            let stale = await reconcileDeliveredBanners(asking: request)
+            guard model.verdicts.takes(number, answered: stale != nil) else { return }
+            if stale ?? spendsOwnBanner {
+                removeBanners([id])
+            } else if stale == false, openList === model {
+                OpenLongPress.release(id)
+            }
+        }
+        runWithExpiringActivity(reason: "Clearing stale banners") { await judging.value }
+        return judging
     }
 
     /// The press has its answer; an EARLIER one that got none stays noted

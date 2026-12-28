@@ -76,6 +76,18 @@ func removeBanners(_ ids: [String]) -> Int {
     return going.count
 }
 
+/// A long-press closed with its banner's removal held: remove it now, unless
+/// a newer push has taken its place. Asks for time to finish, since the
+/// extension can be suspended once its view is gone.
+func removeHeldBanner(_ held: OpenLongPress.Held) {
+    runWithExpiringActivity(reason: "Clearing a handled banner") {
+        let due = await UNUserNotificationCenter.current().deliveredNotifications().contains {
+            $0.request.identifier == held.id && held.covers(deliveredAt: $0.date)
+        }
+        if due { removeBanners([held.id]) }
+    }
+}
+
 /// Reconcile this device's delivered banners with the server; returns how
 /// many were removed. Never throws: a failure removes nothing.
 @discardableResult

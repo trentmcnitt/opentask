@@ -225,7 +225,26 @@ final class ChecklistAfterSuccessTests: XCTestCase {
         XCTAssertFalse(new.isNewest(opening))
     }
 
+    func testNCL7_theMenuIsLeftAloneWhileTheViewIsClosing() {
+        var state = list(1)
+        ChecklistAfterSuccess.handled(&state, acted: acted([1]))
+        XCTAssertEqual(ChecklistAfterSuccess.reloaded(&state, with: read([])), .close)
+        XCTAssertNil(ChecklistAfterSuccess.offered([], for: state))
+    }
+
     // MARK: - NCL-7 the open banner
+
+    func testNCL7_anOlderVerdictNeverUndoesANewerOne() {
+        var verdicts = ChecklistVerdicts()
+        let first = verdicts.ask()
+        let second = verdicts.ask()
+        XCTAssertTrue(verdicts.takes(second, answered: true))
+        XCTAssertFalse(verdicts.takes(first, answered: true), "came back late")
+        let third = verdicts.ask()
+        let fourth = verdicts.ask()
+        XCTAssertTrue(verdicts.takes(fourth, answered: false), "no answer: what the press itself knows")
+        XCTAssertTrue(verdicts.takes(third, answered: true), "and the older answer still counts")
+    }
 
     func testNCL7_theServersWordOnThePressedBanner() {
         let asked: [[String: Any]] = [["id": "slot-4"], ["id": "reminder-7"]]

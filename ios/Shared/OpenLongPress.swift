@@ -11,13 +11,15 @@ import Foundation
 ///
 /// - `open`: the notification's identifier, written by the content extension
 ///   when the view opens and deleted when it closes.
-/// - `held`: the same identifier, written by whoever wanted that banner gone
-///   meanwhile. The extension removes it on closing.
+/// - `held`: the same identifier and the time, written by whoever wanted that
+///   banner gone meanwhile. The extension removes it on closing, but not a
+///   newer banner that came in under the same identifier since (`Held`).
 ///
 /// Two files, not two defaults keys: a write is visible to the other
 /// processes at once, and the order decides the race with a view closing.
-/// The holder writes `held` and then looks at `open` again; the closer
-/// deletes `open` and then reads `held`: one of them always sees the other.
+/// The holder writes `held` and then looks at `open` again; the opener writes
+/// `open` and the closer deletes it BEFORE reading `held`: one of them always
+/// sees the other.
 ///
 /// AN ORPHAN IS HARMLESS (the extension was killed with a view up): it spares
 /// one banner, and it ends without a timer — the next long-press replaces it
@@ -25,6 +27,16 @@ import Foundation
 /// along with every banner. Nothing recorded, or no container: nothing is
 /// spared, as before.
 enum OpenLongPress {
+    /// A removal waiting for the view to close.
+    struct Held: Equatable {
+        let id: String
+        let at: Date
+
+        /// Whether it was about the banner delivered at `date`: a push that
+        /// has replaced it since is news, and stays.
+        func covers(deliveredAt date: Date) -> Bool { date <= at }
+    }
+
     #if DEBUG
     /// Test seam: the files go here instead of the App Group.
     static var directoryOverride: URL?
@@ -66,22 +78,28 @@ enum OpenLongPress {
     /// The identifier of the notification a long-press is open on.
     static var openId: String? { read(openFile) }
 
-    /// A view opened on `id`. Returns the banner an orphaned record was
-    /// holding, which goes now.
-    static func begin(_ id: String) -> String? {
-        let orphan = read(heldFile)
-        write(id, to: openFile)
-        delete(heldFile)
-        return orphan == id ? nil : orphan
+    /// "<seconds>\n<identifier>".
+    private static func readHeld() -> Held? {
+        guard let parts = read(heldFile)?.split(separator: "\n", maxSplits: 1), parts.count == 2,
+              let seconds = TimeInterval(parts[0]) else { return nil }
+        return Held(id: String(parts[1]), at: Date(timeIntervalSinceReferenceDate: seconds))
     }
 
-    /// The view on `id` closed. True when its banner was held: remove it.
-    static func end(_ id: String) -> Bool {
-        guard openId == id else { return false }
+    /// A view opened on `id`. Returns the removal an orphaned record was
+    /// holding for another banner, which is due now. `held` is left for `end`
+    /// to delete: deleting it here could lose a hold on `id` just written.
+    static func begin(_ id: String) -> Held? {
+        write(id, to: openFile)
+        return readHeld().flatMap { $0.id == id ? nil : $0 }
+    }
+
+    /// The view on `id` closed. Returns the removal held for its banner.
+    static func end(_ id: String) -> Held? {
+        guard openId == id else { return nil }
         delete(openFile)
-        let held = read(heldFile) == id
+        let held = readHeld()
         delete(heldFile)
-        return held
+        return held?.id == id ? held : nil
     }
 
     /// The app came forward (it clears every banner): no view is open.
@@ -91,11 +109,13 @@ enum OpenLongPress {
     }
 
     /// `id` should go once its view closes.
-    static func hold(_ id: String) { write(id, to: heldFile) }
+    static func hold(_ id: String, at date: Date = Date()) {
+        write("\(date.timeIntervalSinceReferenceDate)\n\(id)", to: heldFile)
+    }
 
     /// `id` still stands after all (the server's answer after a press).
     static func release(_ id: String) {
-        if read(heldFile) == id { delete(heldFile) }
+        if readHeld()?.id == id { delete(heldFile) }
     }
 
     /// The banners that may be removed now: all of `ids` but the open one,

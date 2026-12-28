@@ -26,21 +26,21 @@ final class OpenLongPressTests: XCTestCase {
     func testTheOpenBannerIsSparedAndGoesOnClosing() {
         XCTAssertNil(OpenLongPress.begin("task-1"))
         XCTAssertEqual(OpenLongPress.sparing(["task-1", "task-2"]), ["task-2"])
-        XCTAssertTrue(OpenLongPress.end("task-1"), "held: remove it now")
+        XCTAssertEqual(OpenLongPress.end("task-1")?.id, "task-1", "held: remove it now")
         XCTAssertEqual(OpenLongPress.sparing(["task-1"]), ["task-1"], "closed: spared no more")
     }
 
     func testABannerNobodyWantedGoneStaysOnClosing() {
         _ = OpenLongPress.begin("slot-4")
         XCTAssertEqual(OpenLongPress.sparing(["task-2"]), ["task-2"])
-        XCTAssertFalse(OpenLongPress.end("slot-4"))
+        XCTAssertNil(OpenLongPress.end("slot-4"))
     }
 
     func testTheServersLaterWordReleasesTheHold() {
         _ = OpenLongPress.begin("task-1")
         _ = OpenLongPress.sparing(["task-1"])
         OpenLongPress.release("task-1")
-        XCTAssertFalse(OpenLongPress.end("task-1"))
+        XCTAssertNil(OpenLongPress.end("task-1"))
     }
 
     // MARK: - NCL-7 an orphaned record
@@ -49,17 +49,31 @@ final class OpenLongPressTests: XCTestCase {
         _ = OpenLongPress.begin("task-1")
         _ = OpenLongPress.sparing(["task-1"])
         // The extension was killed: no `end`.
-        XCTAssertEqual(OpenLongPress.begin("task-2"), "task-1")
+        XCTAssertEqual(OpenLongPress.begin("task-2")?.id, "task-1")
         XCTAssertEqual(OpenLongPress.sparing(["task-1", "task-2"]), ["task-1"])
-        XCTAssertFalse(OpenLongPress.end("task-1"), "not the one that is open")
-        XCTAssertTrue(OpenLongPress.end("task-2"))
+        XCTAssertNil(OpenLongPress.end("task-1"), "not the one that is open")
+        XCTAssertEqual(OpenLongPress.end("task-2")?.id, "task-2")
     }
 
-    func testReopeningTheSameNotificationStartsAfresh() {
+    /// The orphan's hold may be one just written by another process, so it is
+    /// kept; its time spares a banner that came in later.
+    func testReopeningTheSameNotificationKeepsItsHold() {
         _ = OpenLongPress.begin("task-1")
         _ = OpenLongPress.sparing(["task-1"])
         XCTAssertNil(OpenLongPress.begin("task-1"))
-        XCTAssertFalse(OpenLongPress.end("task-1"))
+        XCTAssertNotNil(OpenLongPress.end("task-1"))
+    }
+
+    // MARK: - NCL-7 a newer banner under the same identifier
+
+    func testAHoldCoversTheBannerItWasAboutNotOneDeliveredSince() throws {
+        _ = OpenLongPress.begin("reminder-7")
+        let at = Date(timeIntervalSinceReferenceDate: 800_000_000.25)
+        OpenLongPress.hold("reminder-7", at: at)
+        let held = try XCTUnwrap(OpenLongPress.end("reminder-7"))
+        XCTAssertEqual(held, OpenLongPress.Held(id: "reminder-7", at: at))
+        XCTAssertTrue(held.covers(deliveredAt: at.addingTimeInterval(-60)))
+        XCTAssertFalse(held.covers(deliveredAt: at.addingTimeInterval(1)))
     }
 
     func testTheAppComingForwardClearsIt() {

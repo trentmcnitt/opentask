@@ -29,6 +29,7 @@ final class PeriodChecklistModel: ObservableObject {
     /// "Try again" on a list that couldn't be refreshed.
     var onRetry: (() -> Void)?
     var reads = ChecklistReads()
+    var verdicts = ChecklistVerdicts()
     /// The period the "→" row on screen names: what a press moves to.
     var moveTo: TimeSlotDTO?
 
