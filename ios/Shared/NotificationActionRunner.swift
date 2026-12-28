@@ -127,8 +127,8 @@ enum NotificationActionRunner {
         /// (`label`): nothing sent — a move never goes past it (Trent,
         /// 2026-12-10). Each device says so (`alreadyInLastMessage`).
         case noPeriodLeft(label: String)
-        /// "→ Next period" on an item no longer waiting today (considered elsewhere, another day's key):
-        /// nothing sent, quietly — like Consider's `considered: false`.
+        /// "→ Next period" on an item no longer waiting today (considered
+        /// elsewhere, another day's key): nothing sent, quietly — like Consider's `considered: false`.
         case nothingToMove
         /// Body tap on a named quota-prompt push: the phone and Mac load
         /// `DeepLinkRouter.notificationPromptPath` (`/?prompt=<key>`), the
@@ -172,6 +172,16 @@ enum NotificationActionRunner {
         "Already in \(label), the last period"
     }
 
+    /// What the iPhone and Mac say when "→ Next period" failed (the read or
+    /// the move): the banner is already gone, so silence would look like a
+    /// move. The Watch posts its own "Action failed".
+    static let moveFailedMessage = "Couldn't move it to the next period \u{2014} open OpenTask"
+
+    /// "→ Next period" on an item that is in Anytime now.
+    enum MoveError: LocalizedError {
+        case inAnytime
+        var errorDescription: String? { "It's in Anytime, which has no next period" }
+    }
 
     /// Make the server call for `action` on a notification of `category`.
     ///
@@ -319,9 +329,9 @@ enum NotificationActionRunner {
     /// failed read throws, as any failed call does, and moves nothing: never
     /// a guess at the period. One already in the day's last period sends
     /// nothing (`.noPeriodLeft`: "Only up to the last period", 2026-12-10);
-    /// one not found waiting (handled elsewhere, another day's key) sends
-    /// nothing either, quietly (`.nothingToMove`): the server would only
-    /// refuse it.
+    /// one not waiting in any period, opened or not (handled elsewhere,
+    /// another day's key), sends nothing either, quietly (`.nothingToMove`):
+    /// the server would only refuse it. One now in Anytime throws.
     /// (restates RULE RM-MOVE-NEXT, home: src/lib/reminder-move.ts)
     private static func moveToNextPeriod(
         ids: [Int], promptKeys: [String], api: NotificationActionAPI, now: Date, slots: [TimeSlotDTO], day: OpenTaskDay
@@ -329,8 +339,16 @@ enum NotificationActionRunner {
         guard let last = NagChecklist.lastPeriod(slots: slots, day: day) else { return .ignored }
         let groups = try await api.fetchReminderGroups()
         let keys = ids.map(NagChecklist.reminderKey) + promptKeys
-        let own = NagChecklist.items(groups, now: now, day: day).filter { keys.contains($0.checklistKey) }.map(\.slot)
-        if own.isEmpty { return .nothingToMove }
+        // Every group, opened or not: an item moved on to a period still to
+        // open is still waiting, and goes on from there.
+        let holding = groups.filter { group in
+            PeriodChecklist.items(group).contains { keys.contains($0.checklistKey) }
+        }
+        if holding.isEmpty { return .nothingToMove }
+        let own = holding.compactMap(\.slot)
+        // Waiting, but in Anytime since the push: no period to go on from.
+        // The user pressed a button that can't act, so it fails out loud.
+        if own.isEmpty { throw MoveError.inAnytime }
         guard let target = NagChecklist.firstPeriod(
             after: own, slots: slots, unfinished: NagChecklist.UnfinishedPeriods(groups), now: now, day: day
         ) else { return .noPeriodLeft(label: last.label) }

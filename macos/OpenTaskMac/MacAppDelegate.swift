@@ -303,6 +303,9 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationC
                 }
             } catch {
                 print("[OpenTask] Notification action error (\(categoryId)): \(error)")
+                if response.actionIdentifier == NotificationAction.moveNextPeriod {
+                    postLocalNotice(NotificationActionRunner.moveFailedMessage, identifier: "move-failed")
+                }
             }
             // The reconcile (2026-12-08) runs alongside the badge refresh.
             let acted = outcome

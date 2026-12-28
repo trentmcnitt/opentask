@@ -69,8 +69,8 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
     /// `time_slots.id` from the payload; -1 is the un-slotted "Anytime" group.
     private var slotId = -1
     private var checklistModel: PeriodChecklistModel?
-    /// The day's unfinished periods, from the fetch that filled the period
-    /// checklist (RULE RM-MOVE-NEXT); nil before it lands.
+    /// The day's unfinished periods, from the fetch that filled the period or
+    /// push checklist (RULE RM-MOVE-NEXT); nil before it lands.
     private var unfinished: NagChecklist.UnfinishedPeriods?
     /// The period the "→" row on screen names: what a press moves to.
     private var moveTo: TimeSlotDTO?
@@ -372,6 +372,7 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
     private func reloadNagChecklist(_ model: NagChecklistModel) async {
         do {
             let groups = try await APIClient.shared.fetchReminderGroups()
+            unfinished = NagChecklist.UnfinishedPeriods(groups)
             let items = NagChecklist.items(groups, now: Date(), day: DayStartStore.current)
             model.update { $0.apply(fetched: items) }
         } catch {
@@ -383,9 +384,11 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
     /// Consider / Did / Log (N), → <period> (N), Cancel (`NagChecklist.actions`).
     private func setNagActions() {
         guard let model = nagModel else { return }
-        moveTo = NagChecklist.moveTarget(
-            for: model.state, slots: TimeSlotStore.cachedSlots, now: Date(), day: DayStartStore.current
-        )
+        moveTo = unfinished.flatMap {
+            NagChecklist.moveTarget(
+                for: model.state, slots: TimeSlotStore.cachedSlots, unfinished: $0, now: Date(), day: DayStartStore.current
+            )
+        }
         extensionContext?.notificationActions = notificationActions(
             NagChecklist.actions(for: model.state, moveTo: moveTo)
         )
@@ -445,6 +448,7 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
                 case .nothingMarked:
                     completion(.doNotDismiss)
                 case .nothingLeft(let groups):
+                    unfinished = NagChecklist.UnfinishedPeriods(groups)
                     let items = NagChecklist.items(groups, now: Date(), day: DayStartStore.current)
                     model.update { $0.apply(fetched: items) }
                     completion(.doNotDismiss)

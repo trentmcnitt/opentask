@@ -110,6 +110,21 @@ async function finish(page: Page, label: string): Promise<number | null> {
   return (await res.json()).data.undo_id as number
 }
 
+/**
+ * Undo `finish`es, newest first. Soft, and never throwing: this runs in a
+ * `finally`, where a throw would replace the test's own error.
+ */
+async function putBack(page: Page, undos: (number | null)[]) {
+  for (const id of [...undos].reverse()) {
+    if (id === null) continue
+    const status = await page.request
+      .post('/api/undo', { data: { id } })
+      .then((res) => res.status())
+      .catch((err: unknown) => String(err))
+    expect.soft(status, `put back undo entry ${id}`).toBe(200)
+  }
+}
+
 /** On /reminders, select `ids` (a hold on the first, then clicks). */
 async function select(page: Page, ids: number[]) {
   const [first, ...rest] = ids.map((id) => page.locator(`li[data-reminder-id="${id}"]`))
@@ -261,11 +276,50 @@ test('the first unfinished period: Midday, then Afternoon once it is done, then 
     await t.getByRole('button', { name: 'Undo' }).click()
     await expect.poll(() => periodOf(page, a)).toBe('Morning')
   } finally {
-    for (const id of undos.reverse())
-      if (id !== null) {
-        const res = await page.request.post('/api/undo', { data: { id } })
-        expect(res.ok(), await res.text()).toBeTruthy()
-      }
+    await putBack(page, undos)
+  }
+})
+
+/**
+ * The press goes to the period the button named. At 11:58, with Midday empty,
+ * a Morning item's next is Midday (still to open). The browser's clock then
+ * passes 12:00 with no render: worked out afresh, Midday would be open and
+ * finished, and the press would go to Afternoon against its own name.
+ */
+test('a period that opens since the last render: the press still goes where the name says', async ({
+  page,
+}) => {
+  const day = mostRecent(11, 58, TZ)
+  await pinClocks(page, day)
+  const res = await page.request.post('/api/tasks', {
+    data: {
+      title: uniqueTitle('Tighten the shelf'),
+      is_reminder: true,
+      due_at: day.set({ hour: 9, minute: 30 }).toUTC().toISO(),
+    },
+  })
+  expect(res.ok()).toBeTruthy()
+  const a = (await res.json()).data.id as number
+  made.push(a)
+  const undos: (number | null)[] = []
+  try {
+    undos.push(await finish(page, 'Midday'))
+    await page.goto('/reminders')
+    await select(page, [a])
+    const verb = bar(page).locator('[data-bar-later]')
+    const name = 'Move to Midday for today (hold for other periods)'
+    await expect(verb).toHaveAccessibleName(name)
+    // Moves Date without running timers, so nothing re-renders.
+    await page.clock.setSystemTime(day.plus({ minutes: 3 }).toJSDate())
+    await expect(verb).toHaveAccessibleName(name)
+    await verb.click()
+    const t = toast(page, /to Midday for today/)
+    await expect(t).toBeVisible()
+    await expect.poll(() => periodOf(page, a)).toBe('Midday')
+    await t.getByRole('button', { name: 'Undo' }).click()
+    await expect.poll(() => periodOf(page, a)).toBe('Morning')
+  } finally {
+    await putBack(page, undos)
   }
 })
 

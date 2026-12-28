@@ -16,10 +16,10 @@ import Foundation
 /// the one-day move — "→ Afternoon · 4:00 PM (N)", the push checklist's row
 /// (`NagChecklist`), to the first unfinished period after this one — an open
 /// one that still has something waiting, else the next to open (Trent,
-/// 2026-12-27) — or once none opens later the day's last period; absent only for the last period's own push (2026-12-05: Trent's
-/// 11-21 "anything that's currently not done or nagging has the ability to
-/// defer", applied to the period push; 2026-12-10: "Only up to the last
-/// period"). "Consider all"
+/// 2026-12-27) — or once none opens later the day's last period; absent only
+/// for the last period's own push (2026-12-05: Trent's 11-21 "anything that's
+/// currently not done or nagging has the ability to defer", applied to the
+/// period push; 2026-12-10: "Only up to the last period"). "Consider all"
 /// takes the whole period; Cancel is last.
 ///
 /// Since 2026-11-21 the view CLOSES after a commit, like every checklist
@@ -70,9 +70,10 @@ enum PeriodChecklist {
     /// Where the move row sends the marked rows: the first unfinished period
     /// after this one, else the day's last period (`NagChecklist.firstPeriod`,
     /// the push checklist's rule — every row here shares the period).
-    /// `unfinished` is the whole day's, from the same fetch as the rows. Nil when this is the last period. A period missing
-    /// from the cache counts as opened (its push came, so it has), and gets
-    /// no last-period fallback (where it sits is unknown).
+    /// `unfinished` is the whole day's, from the same fetch as the rows.
+    /// Nil when this is the last period. A period missing from the cache
+    /// counts as opened (its push came, so it has), and gets no last-period
+    /// fallback (where it sits is unknown).
     static func moveTarget(
         slotId: Int, slots: [TimeSlotDTO], unfinished: NagChecklist.UnfinishedPeriods, now: Date, day: OpenTaskDay
     ) -> TimeSlotDTO? {

@@ -466,7 +466,7 @@ final class NotificationChecklistTests: XCTestCase {
         guard case .nothingLeft = outcome else { return XCTFail("\(outcome)") }
     }
 
-    // MARK: - The period checklist's move (RM-MOVE-TARGET, 2026-12-05)
+    // MARK: - The period checklist's move (RM-MOVE-NEXT, 2026-12-05)
 
     private let morning = TimeSlotDTO(id: 4, label: "Morning", startTime: "09:00")
     private let afternoon = TimeSlotDTO(id: 5, label: "Afternoon", startTime: "16:00")

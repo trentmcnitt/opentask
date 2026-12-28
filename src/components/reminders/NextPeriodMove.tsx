@@ -40,7 +40,9 @@ import type { TimeSlot } from '@/lib/time-slot-assign'
 /**
  * The tap and hold of a Next period button, and its menu's state. `currents`:
  * where each item is now; `unfinished`: the day's periods with something
- * waiting. The tap works the next period out when it lands. With none
+ * waiting. The tap goes to the period the button NAMED, worked out once, at
+ * render, for the word, the accessible name and the press alike: a period that
+ * opened since can't send it elsewhere (as the native rows do). With none
  * it opens the menu, as before 2026-12-10 — except with every item already in
  * the opened last period, where it does nothing. The hold opens the menu
  * whenever it has a period to offer.
@@ -65,18 +67,16 @@ export function useNextPeriodMove({
     // An empty menu is no menu (a selection spanning every period).
     if (movePeriodsForAll(currents, timeSlots, at, timezone, dayStart).length > 0) setOpenedAt(at)
   }
+  const next = nextPeriodMove(currents, timeSlots, unfinished, new Date(), timezone, dayStart)
   const tap = () => {
-    const now = new Date()
-    const next = nextPeriodMove(currents, timeSlots, unfinished, now, timezone, dayStart)
     if (next) onMove(next.to)
-    else if (!lastPeriodReached(currents, timeSlots, now, timezone, dayStart)) openMenu()
+    else if (!lastPeriodReached(currents, timeSlots, new Date(), timezone, dayStart)) openMenu()
   }
   const long = useSimpleLongPress({ onLongPress: openMenu, onShortPress: tap })
   const press: BarPress = { ...long, onContextMenu: openMenu }
   const periods = openedAt
     ? movePeriodsForAll(currents, timeSlots, openedAt, timezone, dayStart)
     : []
-  const next = nextPeriodMove(currents, timeSlots, unfinished, new Date(), timezone, dayStart)
   return {
     press,
     /** Where a tap goes now; null with none (the tap opens the menu, or does nothing in the last period). */
@@ -176,7 +176,10 @@ export function NextPeriodSweep<T, P extends { considered: boolean; done: boolea
       if (now) onMove(now.reminders, now.prompts, to)
     },
   })
-  if (!sweep) return null
+  // The name is the press's own destination (`move.next`), never `sweep.to`:
+  // the two are memoised apart and could be from different moments.
+  const { next } = move
+  if (!sweep || !next) return null
   const count = sweep.reminders.length + sweep.prompts.length
   const { press } = move
   return (
@@ -194,8 +197,8 @@ export function NextPeriodSweep<T, P extends { considered: boolean; done: boolea
           e.preventDefault()
           press.onContextMenu()
         }}
-        aria-label={`Move ${count === 1 ? 'the one' : `all ${count}`} in ${label} to ${sweep.to.label} for today (hold for other periods)`}
-        title={`${sweep.opened ? nextPeriodWord(sweep) : `To ${sweep.to.label}`} \u00b7 hold for other periods`}
+        aria-label={`Move ${count === 1 ? 'the one' : `all ${count}`} in ${label} to ${next.to.label} for today (hold for other periods)`}
+        title={`${next.opened ? move.word : `To ${next.to.label}`} \u00b7 hold for other periods`}
         className={cn(
           'touch-manipulation select-none [-webkit-touch-callout:none]',
           variant === 'card' &&
@@ -205,8 +208,8 @@ export function NextPeriodSweep<T, P extends { considered: boolean; done: boolea
       >
         <ClockArrowDown className="size-3.5" strokeWidth={2.5} />
         <SweepWord
-          to={sweep.to.label}
-          opened={sweep.opened}
+          to={next.to.label}
+          opened={next.opened}
           className={variant === 'header' ? 'hidden sm:inline' : undefined}
         />
       </button>

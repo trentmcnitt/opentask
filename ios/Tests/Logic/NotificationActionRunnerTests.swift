@@ -96,7 +96,7 @@ final class NotificationActionRunnerTests: XCTestCase {
             return APIClient.MoveResult(moved: ids, movedPrompts: promptKeys, slotId: slotId, slotLabel: "")
         }
 
-        /// Today's groups, for "→ Next period" once only the last period is left.
+        /// Today's groups, which "→ Next period" reads on every press.
         var groups: [ReminderGroupDTO] = []
         func fetchReminderGroups() async throws -> [ReminderGroupDTO] {
             try record(.fetchGroups)
@@ -843,6 +843,44 @@ final class NotificationActionRunnerTests: XCTestCase {
         XCTAssertEqual(api.calls, [.fetchGroups])
         XCTAssertEqual(outcome, .noPeriodLeft(label: "Bedtime"))
         XCTAssertEqual(NotificationActionRunner.alreadyInLastMessage("Bedtime"), "Already in Bedtime, the last period")
+    }
+
+    /// Moved on, elsewhere, to a period still to open: it is waiting, so it
+    /// goes on from there; in the last one it says so, opened or not.
+    func testAnItemInAPeriodStillToOpenGoesOnFromIt() async throws {
+        api.groups = [waiting(42, in: dayPeriods[1])]
+        let onward = try await run(
+            NotificationCategory.reminderNag, .button(NotificationAction.moveNextPeriod),
+            userInfo: ["taskId": 42, ReminderNagKey.day: "2026-01-15"], now: today(10), slots: dayPeriods
+        )
+        XCTAssertEqual(api.calls, [.fetchGroups, .move([42], [], 3)])
+        XCTAssertEqual(onward, .movedForToday(label: "Bedtime"))
+
+        api.calls = []
+        api.groups = [waiting(42, in: dayPeriods[2])]
+        let last = try await run(
+            NotificationCategory.reminderNag, .button(NotificationAction.moveNextPeriod),
+            userInfo: ["taskId": 42, ReminderNagKey.day: "2026-01-15"], now: today(10), slots: dayPeriods
+        )
+        XCTAssertEqual(api.calls, [.fetchGroups])
+        XCTAssertEqual(last, .noPeriodLeft(label: "Bedtime"))
+    }
+
+    /// Waiting in Anytime since the push: no period to go on from, so the
+    /// press fails (the device says so) rather than doing nothing silently.
+    func testAnItemNowInAnytimeFailsOutLoud() async {
+        let task = TaskDTO(id: 42, title: "Invented reminder", priority: 2, isReminder: true)
+        api.groups = [ReminderGroupDTO(slot: nil, reminders: [task], prompts: [])]
+        do {
+            _ = try await run(
+                NotificationCategory.reminderNag, .button(NotificationAction.moveNextPeriod),
+                userInfo: ["taskId": 42, ReminderNagKey.day: "2026-01-15"], now: today(10), slots: dayPeriods
+            )
+            XCTFail("expected it to throw")
+        } catch {
+            XCTAssertTrue(error is NotificationActionRunner.MoveError)
+        }
+        XCTAssertEqual(api.calls, [.fetchGroups])
     }
 
     /// Not waiting any more (considered elsewhere, another day's key): nothing

@@ -83,15 +83,12 @@ enum NagChecklist {
     struct UnfinishedPeriods: Equatable {
         private let ids: Set<Int>
 
-        /// From the day's groups (`GET /api/reminders`): all of them, never one period's.
+        /// From the day's groups (`GET /api/reminders`): all of them, never
+        /// one period's and never this list's rows. Periods still to open
+        /// count too: one can open while the view is up, and must not read
+        /// as finished then.
         init(_ groups: [ReminderGroupDTO]) {
             ids = Set(groups.filter { !PeriodChecklist.items($0).isEmpty }.compactMap(\.slot?.id))
-        }
-
-        /// From this checklist's rows: everything waiting in the opened
-        /// periods, which are the only ones `firstPeriod` asks about.
-        init(rows: [Item]) {
-            ids = Set(rows.map(\.slot.id))
         }
 
         func contains(_ slot: TimeSlotDTO) -> Bool { ids.contains(slot.id) }
@@ -99,14 +96,14 @@ enum NagChecklist {
 
     /// Where the move row sends the marked rows (`firstPeriod`). Nil with
     /// nothing marked or every marked row already in the last period.
+    /// `unfinished` is the whole day's, from the same fetch as the rows.
     static func moveTarget(
-        for state: State, slots: [TimeSlotDTO], now: Date, day: OpenTaskDay
+        for state: State, slots: [TimeSlotDTO], unfinished: UnfinishedPeriods, now: Date, day: OpenTaskDay
     ) -> TimeSlotDTO? {
         let marked = state.marked
         guard !marked.isEmpty else { return nil }
         return firstPeriod(
-            after: marked.map(\.item.slot), slots: slots, unfinished: UnfinishedPeriods(rows: state.rows),
-            now: now, day: day
+            after: marked.map(\.item.slot), slots: slots, unfinished: unfinished, now: now, day: day
         )
     }
 
@@ -246,8 +243,7 @@ enum NagChecklist {
         /// pushed item was one of them.
         case sent(reminderIds: [Int], promptKeys: [String], removesOwnBanner: Bool)
         case nothingMarked
-        /// The re-check left nothing to send: reload
-        /// with `groups`, stay open.
+        /// The re-check left nothing to send: reload with `groups`, stay open.
         case nothingLeft(groups: [ReminderGroupDTO])
         /// A refused batch (4xx): reload, stay open.
         case refused
@@ -269,10 +265,12 @@ enum NagChecklist {
             var send = marked.compactMap { entry in live[entry.item.checklistKey].map { ($0, entry.mark) } }
             guard !send.isEmpty else { return .nothingLeft(groups: groups) }
             // A row already in the move's period (the day's last, 2026-12-10,
-            // or moved there elsewhere) stays where it is — the server
-            // refuses the whole move for it.
+            // or moved there elsewhere) stays where it is: the server refuses
+            // the whole move for it. So does one moved PAST it on another
+            // device: Next period never takes an item back.
             if case .move(let target) = intent {
-                send = send.filter { $0.0.slot.id != target.id }
+                let into = { (slot: TimeSlotDTO) in slot.startMinutes.map(day.minutesIntoDay) ?? 0 }
+                send = send.filter { $0.0.slot.id != target.id && into($0.0.slot) < into(target) }
                 guard !send.isEmpty else { return .nothingLeft(groups: groups) }
             }
 

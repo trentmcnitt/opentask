@@ -164,7 +164,7 @@ export interface UseRemindersReturn {
   remove: (tasks: Task[], quotas?: DeletedQuota[]) => Promise<void>
   /**
    * The one-day move (2026-11-21): reminders and quota prompts waiting today
-   * to a LATER period, for today only (`POST /api/reminders/move`, one undo
+   * to another period, for today only (`POST /api/reminders/move`, one undo
    * entry). The caller offers only `movePeriodsToday`'s periods
    * (`src/lib/reminder-move.ts`); see `useMoveForToday`.
    */
@@ -1099,7 +1099,7 @@ function useRemove({
 
 /**
  * THE ONE-DAY MOVE (2026-11-21, `POST /api/reminders/move`): reminders and
- * quota prompts waiting today, to a later period for today only. Trent: a
+ * quota prompts waiting today, to another period for today only. Trent: a
  * reminder that couldn't be done yet nagged all morning, and "Considered"
  * was the only answer though it still needed doing that day.
  *
@@ -1114,8 +1114,7 @@ function useRemove({
  * the undo lands; it waits for the move's request first, so it can never
  * undo whatever came before. A failed move puts the rows back where they
  * were (not the snapshot: other rows may have changed since) and says why —
- * most often a period that started meanwhile ("Afternoon has already
- * started").
+ * most often an item handled or moved on another device meanwhile.
  */
 function useMoveForToday({
   dayMovesRef,
