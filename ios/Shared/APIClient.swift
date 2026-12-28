@@ -143,8 +143,21 @@ final class APIClient {
     /// Create a task from a title alone — the web's quick add
     /// (`POST /api/tasks` `{ title }`). The server tags it for AI enrichment
     /// when AI is on, exactly as it does for the dashboard's quick add.
+    /// Called by the Mac menu bar's quick add and the iPhone share extension
+    /// (`OpenTaskShare`). No `X-OpenTask-Client` header, like every native
+    /// request, so the server infers the client from the token: every native
+    /// token is provisioned with `source = 'ios'` (`/api/tokens/provision`),
+    /// the Mac's included, and `inferClient` reads that as `ios` — History
+    /// labels a share-sheet add AND a Mac quick add "iPhone" until the native
+    /// apps send the header (there is no `mac` inference from the token).
     func createTask(title: String) async throws {
-        try await post(path: "/api/tasks", body: ["title": title])
+        try await post(path: "/api/tasks", body: Self.createTaskBody(title: title))
+    }
+
+    /// The quick add's body: the title and nothing else, so the server treats
+    /// it as title-only and enrichment fills the rest. Pure, for the tests.
+    static func createTaskBody(title: String) -> [String: Any] {
+        ["title": title]
     }
 
     /// Snooze a task to a specific ISO 8601 datetime.

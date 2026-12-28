@@ -86,6 +86,7 @@ targets:
       - target: OpenTaskNotification
       - target: OpenTaskNotificationService
       - target: OpenTaskWidgets
+      - target: OpenTaskShare
       - target: OpenTaskWatch
     settings:
       base:
@@ -148,6 +149,36 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: io.mcnitt.opentask.notification-service
         SWIFT_VERSION: '5.9'
         INFOPLIST_FILE: OpenTaskNotificationService/Info.plist
+        GENERATE_INFOPLIST_FILE: false
+
+  # The share extension (Trent, 2026-12-15): "OpenTask" in the share sheet
+  # for selected text and one web link. A small SwiftUI form with the shared
+  # text prefilled as the title (SharePrefill, ios/Shared); Add sends the
+  # web's quick add, POST /api/tasks { title }. The App Group below is how it
+  # reads the server URL and token the app saved (KeychainHelper) — no login
+  # here, no push. See ios/AGENTS.md § Share extension.
+  OpenTaskShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: OpenTaskShare
+        excludes:
+          - '*.entitlements'
+          - Info.plist
+      - path: Shared
+    dependencies:
+      - sdk: SwiftUI.framework
+      - sdk: UniformTypeIdentifiers.framework
+    entitlements:
+      path: OpenTaskShare/OpenTaskShare.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.io.mcnitt.opentask
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.mcnitt.opentask.share
+        SWIFT_VERSION: '5.9'
+        INFOPLIST_FILE: OpenTaskShare/Info.plist
         GENERATE_INFOPLIST_FILE: false
 
   OpenTaskWidgets:
