@@ -83,12 +83,21 @@ struct ChecklistState<Item: ChecklistItem>: Equatable {
     private var restoredPage: Int?
     /// The pushed item's key (NCL-3); nil for a push about a whole list.
     let heldKey: String?
+    /// A list that only shows (the deadlines nag's long-press, RULE
+    /// DUE-LONGPRESS in `DeadlinesNagList.swift`): no row can be marked, so
+    /// there is no Check all and nothing for an action to act on. Paging
+    /// works as on every list.
+    let isReadOnly: Bool
 
-    init(rows: [Item], marks: [String: ChecklistMark] = [:], load: ChecklistLoad, heldKey: String? = nil) {
+    init(
+        rows: [Item], marks: [String: ChecklistMark] = [:], load: ChecklistLoad, heldKey: String? = nil,
+        isReadOnly: Bool = false
+    ) {
         self.rows = rows
-        self.marks = marks
+        self.marks = isReadOnly ? [:] : marks
         self.load = load
         self.heldKey = heldKey
+        self.isReadOnly = isReadOnly
     }
 
     // MARK: Rows
@@ -120,7 +129,7 @@ struct ChecklistState<Item: ChecklistItem>: Equatable {
     /// at once (any row the fetch no longer lists drops them), its page once
     /// the list has landed.
     mutating func restore(marks: [String: ChecklistMark], page: Int) {
-        self.marks = marks
+        if !isReadOnly { self.marks = marks }
         if load == .loaded {
             self.page = min(max(page, 0), max(pageCount - 1, 0))
         } else {
@@ -171,7 +180,7 @@ struct ChecklistState<Item: ChecklistItem>: Equatable {
 
     /// One choice per row: the same mark again clears it, the other switches.
     mutating func choose(_ key: String, _ mark: ChecklistMark) {
-        guard rows.contains(where: { $0.checklistKey == key }) else { return }
+        guard !isReadOnly, rows.contains(where: { $0.checklistKey == key }) else { return }
         marks[key] = marks[key] == mark ? nil : mark
     }
 
@@ -196,7 +205,7 @@ struct ChecklistState<Item: ChecklistItem>: Equatable {
     /// says what was left ("2 High left for you", `checkAllNote`). A High
     /// row marked by hand, or the held row, keeps its mark until Uncheck all.
     var checkAllWord: String? {
-        guard load == .loaded, rows.count >= 2, rows.contains(where: \.bulkCheckable) else { return nil }
+        guard !isReadOnly, load == .loaded, rows.count >= 2, rows.contains(where: \.bulkCheckable) else { return nil }
         return everyRowMarked ? NotificationWords.uncheckAll : NotificationWords.checkAll
     }
 
@@ -210,6 +219,7 @@ struct ChecklistState<Item: ChecklistItem>: Equatable {
     /// The header link (NCL-9): "Check all" fills every unmarked row it
     /// takes with the circle, "Uncheck all" clears every mark.
     mutating func checkAllOrNone() {
+        guard !isReadOnly else { return }
         if everyRowMarked {
             marks = [:]
         } else {
@@ -280,8 +290,9 @@ enum NotificationWords {
     /// The header's link (NCL-9, 2026-12-01).
     static let checkAll = "Check all"
     static let uncheckAll = "Uncheck all"
-    /// RULE NCL-6: CANCEL. Always the last row. It closes the view and removes
-    ///   that banner; nothing is sent.
+    /// RULE NCL-6: CANCEL. Always the last row of a checklist that acts. It
+    ///   closes the view and removes that banner; nothing is sent. A
+    ///   read-only list has no buttons at all (RULE DUE-LONGPRESS).
     /// Why: a way out that also clears what was seen (as TNC-8).
     /// Ruling: none recorded (the design session, 2026-11-21).
     static let cancel = "Cancel"

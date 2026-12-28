@@ -29,6 +29,7 @@
 				<string>QUOTA_NAG</string>
 				<string>REMINDER_NAG_LAST</string>
 				<string>QUOTA_NAG_LAST</string>
+				<string>DEADLINES_NAG</string>
 			</array>
 			<key>UNNotificationExtensionUserInteractionEnabled</key>
 			<true/>

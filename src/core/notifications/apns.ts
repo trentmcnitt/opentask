@@ -980,6 +980,12 @@ export async function sendApnsDeadlineCapNotification(
 export const DEADLINES_NAG_COLLAPSE_ID = 'deadlines-page'
 /** `data.kind` of the deadlines-page nag: the native apps open the page on a body tap. */
 export const DEADLINES_NAG_KIND = 'deadlines'
+/**
+ * The deadlines-page nag's category (2026-12-15): registered natively with no
+ * actions and taken by the content extension, whose long-press lists the
+ * Due page read-only (RULE DUE-LONGPRESS, ios/Shared/DeadlinesNagList.swift).
+ */
+export const DEADLINES_NAG_CATEGORY = 'DEADLINES_NAG'
 
 export interface DeadlinesNagPayload {
   title: string
@@ -994,12 +1000,23 @@ export interface DeadlinesNagPayload {
  * The deadlines page's nag (deadline-nags.ts; nag-map rulings 4 and 5): a
  * SILENT banner — no `sound`, `interruption-level: active` whatever the
  * priority (never critical) — with counts only, no
- * titles. No `badge` (a nag is never in the badge), no category (nothing to
- * act on from the banner) and no `taskId` (it is about a page, so no per-task
- * `dismiss` push may clear it). `data.kind` tells the app to open the task
- * queue's deadlines page on a body tap (`NotificationActionRunner`'s
- * `.openDeadlines`); a build from before 2026-10-22 has no case for it and
- * just comes forward where it was (`.missingTaskId`).
+ * titles. No `badge` (a nag is never in the badge) and no `taskId` (it is
+ * about a page, so no per-task `dismiss` push may clear it). `data.kind`
+ * tells the app to open the task queue's deadlines page on a body tap
+ * (`NotificationActionRunner`'s `.openDeadlines`); a build from before
+ * 2026-10-22 has no case for it and just comes forward where it was
+ * (`.missingTaskId`).
+ *
+ * Category `DEADLINES_NAG` since 2026-12-15 (none before): registered with NO
+ * actions, so the banner still has no buttons, and listed by the content
+ * extension, whose long-press is the Due page, read-only (RULE DUE-LONGPRESS,
+ * ios/Shared/DeadlinesNagList.swift). Sent to every device, with no
+ * capability gate (unlike the last-period twins, RULE NAMED-PUSH-LAST, which
+ * take buttons away): a build that never registered the category shows the
+ * banner exactly as before — no buttons, the system's own long-press — and
+ * its body tap still opens the page, because every build routes the push by
+ * `kind` in the runner's category-agnostic `default` branch (since
+ * 2026-10-22).
  */
 export function buildDeadlinesNagNotification(
   deviceToken: string,
@@ -1009,6 +1026,7 @@ export function buildDeadlinesNagNotification(
   return new Notification(deviceToken, {
     ...iconed(payload.title, payload.body, payload.subtitle),
     topic,
+    category: DEADLINES_NAG_CATEGORY,
     threadId: NOTIFICATION_THREADS.tasks,
     collapseId: DEADLINES_NAG_COLLAPSE_ID,
     priority: Priority.immediate,

@@ -44,6 +44,16 @@ enum NotificationCategory {
     /// A build from before them shows such a push with no buttons.
     static let reminderNagLast = "REMINDER_NAG_LAST"
     static let quotaNagLast = "QUOTA_NAG_LAST"
+    /// The deadlines-page nag (2026-12-15, `buildDeadlinesNagNotification`
+    /// in `src/core/notifications/apns.ts`; `kind: "deadlines"`, no
+    /// `taskId`): registered with NO actions and listed in the content
+    /// extension's `UNNotificationExtensionCategory`, so its long-press is the
+    /// read-only list of the Due page (`DeadlinesNagList`, RULE
+    /// DUE-LONGPRESS). It had no category until then. Every handler still
+    /// routes it by `kind` (`NotificationActionRunner`'s `default` branch),
+    /// so a build that doesn't know the category opens the Due page on a
+    /// body tap exactly as before, and shows no buttons, as before.
+    static let deadlinesNag = "DEADLINES_NAG"
 
     /// The category a push is HANDLED as: a last-period twin as its twin
     /// (`REMINDER_NAG_LAST` → `REMINDER_NAG`, `QUOTA_NAG_LAST` →

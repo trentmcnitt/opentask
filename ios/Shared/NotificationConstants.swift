@@ -50,7 +50,7 @@ func notificationActions(_ rows: [TaskNotificationList.Row]) -> [UNNotificationA
 /// Register notification categories for the app.
 /// Called by both AppDelegate (iOS) and WatchAppDelegate (watchOS).
 ///
-/// Eight categories:
+/// Nine categories:
 /// - TASK_REMINDER: individual task — Done, Next period and +1hr for this
 ///   task alone, then All → Next period (`TaskNotificationList.registered`,
 ///   2026-11-18; before: Done, +1hr, All +1hr and every "All →" period row)
@@ -87,6 +87,8 @@ func notificationActions(_ rows: [TaskNotificationList.Row]) -> [UNNotificationA
 ///   the same pushes for an item in the day's last period — their twin's
 ///   buttons minus "→ Next period". Handled as their twins everywhere
 ///   (`NotificationCategory.twin`).
+/// - DEADLINES_NAG (2026-12-15, RULE DUE-LONGPRESS): the deadlines-page nag,
+///   with no actions — its long-press is the read-only Due page list.
 func registerNotificationCategories() {
     let doneAction = UNNotificationAction(
         identifier: NotificationAction.done,
@@ -167,11 +169,22 @@ func registerNotificationCategories() {
         )
     }
 
+    // The deadlines nag (2026-12-15): no buttons — the long-press is a
+    // read-only list (`DeadlinesNagList.actions` is empty, RULE
+    // DUE-LONGPRESS). Registered so the content extension takes it.
+    let deadlinesNagCategory = UNNotificationCategory(
+        identifier: NotificationCategory.deadlinesNag,
+        actions: notificationActions(DeadlinesNagList.actions),
+        intentIdentifiers: [],
+        options: []
+    )
+
     UNUserNotificationCenter.current().setNotificationCategories(Set([
         taskReminderCategory,
         taskSummaryCategory,
         slotReminderCategory,
         taskAddedCategory,
+        deadlinesNagCategory,
     ] + namedPushCategories))
 }
 

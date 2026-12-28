@@ -1506,6 +1506,14 @@ export const RULE_REGISTRY = {
     symbol: 'var checkAllWord:',
     pins: ['ios/Tests/Logic/NotificationChecklistTests.swift#NCL-9'],
   },
+  'DUE-LONGPRESS': {
+    home: 'ios/Shared/DeadlinesNagList.swift',
+    symbol: 'static let actions: [TaskNotificationList.Row] = []',
+    pins: [
+      'ios/Tests/Logic/DeadlinesNagListTests.swift#DUE-LONGPRESS',
+      'tests/behavioral/dn-deadline-nags.test.ts#DN-009',
+    ],
+  },
 } as const satisfies Record<string, RuleEntry>
 
 export type RuleId = keyof typeof RULE_REGISTRY
