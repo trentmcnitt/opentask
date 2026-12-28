@@ -12,7 +12,9 @@ import Foundation
  *
  * Kept only for the OpenTask day it was made on: a save prunes every entry
  * from another day, and a read ignores one, so a set from yesterday never
- * comes back. Forgotten after a commit and on Cancel. No timer.
+ * comes back. After a success the marks are cleared (RULE NCL-7; the view stays
+ * open and keeps its page), and Cancel or closing with nothing left forgets the
+ * entry. No timer.
  */
 enum ChecklistMemory {
     struct Entry: Codable, Equatable {
@@ -72,7 +74,7 @@ enum ChecklistMemory {
         write(entries)
     }
 
-    /// After a commit or Cancel.
+    /// After a success, on Cancel, and when nothing is left.
     static func forget(_ id: String) {
         var entries = all()
         guard entries.removeValue(forKey: id) != nil else { return }
