@@ -220,7 +220,7 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
 
         let model = PeriodChecklistModel(slotId: slotId, slotLabel: label, expectedCount: expected)
         checklistModel = model
-        open(model, isOpen: { $0.checklistModel === model }, setActions: { $0.setSlotActions() }) {
+        open(model, onScreen: { $0.checklistModel }, setActions: { $0.setSlotActions() }) {
             UIHostingController(rootView: PeriodChecklistView(model: model))
         }
     }
@@ -228,19 +228,19 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
     // MARK: - Every checklist that acts: opening and reading
 
     /// Wire a checklist up, put back what was kept for this notification,
-    /// show it, and read its list. `isOpen`: the model is still the one on
-    /// screen (iOS reuses this controller, and a request can outlive a view).
+    /// show it, and read its list. `onScreen`: this kind's model on screen now
+    /// (iOS reuses this controller, and a request can outlive a view).
     private func open<List: LongPressChecklist>(
         _ model: List,
-        isOpen: @escaping (NotificationViewController) -> Bool,
+        onScreen: @escaping (NotificationViewController) -> List?,
         setActions: @escaping (NotificationViewController) -> Void,
         view: () -> UIViewController
     ) {
         model.onChange = { [weak self, weak model] in
-            guard let self, isOpen(self) else { return }
+            guard let self, let model, onScreen(self) === model else { return }
             setActions(self)
             updatePreferredContentSize()
-            if let list = model?.list { rememberChecklist(marks: list.marks, page: list.page) }
+            rememberChecklist(marks: model.list.marks, page: model.list.page)
         }
         model.onRetry = { [weak self, weak model] in
             if let model { self?.retry(model) }
@@ -412,6 +412,9 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
         case .acted(let acted):
             // A read that started before the request is out of date now.
             listRead += 1
+            // Even if the view has closed: no mark comes back on reopening
+            // (still open, the edit keeps the page again).
+            ChecklistMemory.forget(id)
             model.edit { ChecklistAfterSuccess.handled(&$0, acted: acted) }
             if openId == id { resetGrid() }
             _ = await removeDeliveredNotifications(
@@ -435,7 +438,7 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
     /// The view is closing with nothing left (or on Cancel): its banner goes,
     /// by identifier rather than left to `.dismiss`, and nothing is kept.
     private func finish(_ id: String) {
-        ownBannerSpent = false
+        if openId == id { ownBannerSpent = false }
         removeBanner(id)
         ChecklistMemory.forget(id)
     }
@@ -500,7 +503,7 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
         }
         let model = NagChecklistModel(heldKey: key)
         nagModel = model
-        open(model, isOpen: { $0.nagModel === model }, setActions: { $0.setNagActions() }) {
+        open(model, onScreen: { $0.nagModel }, setActions: { $0.setNagActions() }) {
             UIHostingController(rootView: NagChecklistView(model: model))
         }
     }
@@ -701,7 +704,7 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
             }
             self?.updatePreferredContentSize()
         }
-        open(model, isOpen: { $0.overdueModel === model }, setActions: { $0.setChecklistActions() }) {
+        open(model, onScreen: { $0.overdueModel }, setActions: { $0.setChecklistActions() }) {
             UIHostingController(rootView: OverdueLongPressView(
                 model: model,
                 onGridSelection: { [weak self] newDueAt in self?.handleGridSelection(newDueAt) },
