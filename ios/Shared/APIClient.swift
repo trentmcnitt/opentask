@@ -191,7 +191,8 @@ final class APIClient {
     // which stops the server's "what was left overdue" feedback push for this
     // call (`src/core/notifications/sweep-feedback.ts`). Only for a caller that
     // shows the result itself — the Home Screen quick actions, which open the
-    // app and its toast (`QuickActionHandler`). `nil` (the default) omits the
+    // app and its toast (`QuickActionHandler`), and a long-press's All rows
+    // (`sweepQuietly`, below). `nil` (the default) omits the
     // field, so the push goes out when something High or Urgent was left.
 
     /// Bulk snooze all overdue tasks by delta minutes.

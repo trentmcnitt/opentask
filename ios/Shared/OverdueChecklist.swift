@@ -75,7 +75,8 @@ enum OverdueChecklist {
         ///   apart from the other rows (gray unchecked, green checked); no icon.
         ///   It is drawn from the payload at once, so its actions work before
         ///   (and without) the fetch; a held task missing from the fetched list
-        ///   was handled elsewhere and drops off.
+        ///   was handled elsewhere and drops off. Once a press got no answer,
+        ///   its actions wait for the list (TNC-6).
         /// Why: the push was about this task, so Done must act on it even when
         ///   the list never loads.
         /// Ruling: none recorded (the design session approved TNC-1…9 on
@@ -249,7 +250,9 @@ enum OverdueChecklist {
     ///   Urgent never, the queue's landing) — the summary's, with no task
     ///   forced in — whatever is checked. With them the list names one
     ///   period after the next instead of two, so the menu is at most seven
-    ///   rows.
+    ///   rows. The view says what the sweep did, so no feedback push follows;
+    ///   after a press that got no answer it is sent only if the overdue list
+    ///   is still the one on screen.
     /// Why: three tasks went overdue at once, and moving them all meant
     ///   Check all and then a time.
     /// Ruling: Trent 2026-12-09: "I need a bulk snooze option, at least
@@ -436,7 +439,7 @@ enum OverdueChecklist {
         if state.list.isUnconfirmed {
             let current = try await api.fetchOverdueTasks()
             let same = state.load == .loaded
-                && Dictionary(uniqueKeysWithValues: state.rows.map { ($0.id, $0.dueDate) })
+                && Dictionary(state.rows.map { ($0.id, $0.dueDate) }, uniquingKeysWith: { first, _ in first })
                 == Dictionary(current.map { ($0.id, $0.dueDate) }, uniquingKeysWith: { first, _ in first })
             guard same else { return .changed(current: current) }
         }
