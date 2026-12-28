@@ -319,7 +319,6 @@ final class OverdueChecklistTests: XCTestCase {
     }
 
     func testTNC10_theSweepIsTheSummarysAndThePressedBannerGoesOnlyIfItMoved() {
-        XCTAssertEqual(OverdueChecklist.sweepCategory, NotificationCategory.taskSummary)
         func result(_ moved: [Int]?) -> APIClient.BulkSnoozeResult {
             APIClient.BulkSnoozeResult(
                 tasksAffected: moved?.count ?? 0, skippedOnPriority: 0, skippedHigh: 0, snoozedHigh: 0, movedIds: moved
@@ -465,6 +464,7 @@ final class OverdueChecklistTests: XCTestCase {
             case fetch
             case complete([Int])
             case snooze([Int], Date)
+            case sweep(APIClient.SweepTarget)
         }
         var calls: [Call] = []
         var overdue: [TaskDTO] = []
@@ -482,6 +482,12 @@ final class OverdueChecklistTests: XCTestCase {
             if let sendError { throw sendError }
             return ids.count
         }
+        func sweepQuietly(_ target: APIClient.SweepTarget) async throws -> APIClient.BulkSnoozeResult {
+            calls.append(.sweep(target))
+            return APIClient.BulkSnoozeResult(
+                tasksAffected: 0, skippedOnPriority: 0, skippedHigh: 0, snoozedHigh: 0, movedIds: []
+            )
+        }
         func bulkSnooze(ids: [Int], until: Date) async throws -> APIClient.BulkSnoozeResult {
             calls.append(.snooze(ids, until))
             if let sendError { throw sendError }
@@ -489,6 +495,71 @@ final class OverdueChecklistTests: XCTestCase {
                 tasksAffected: ids.count, skippedOnPriority: 0, skippedHigh: 0, snoozedHigh: 0, movedIds: moved
             )
         }
+    }
+
+    // MARK: - TNC-10 the sweep's request
+
+    func testTNC10_eachAllRowSendsItsSweepWithNoFeedbackPushAndTheSameClient() async throws {
+        let api = StubAPI()
+        _ = try await OverdueChecklist.sweep(NotificationAction.snoozeAllSlotNext, state: held(), api: api)
+        _ = try await OverdueChecklist.sweep(NotificationAction.snoozeAll1hr, state: held(), api: api)
+        _ = try await OverdueChecklist.sweep(NotificationAction.done, state: held(), api: api)
+        XCTAssertEqual(api.calls, [.sweep(.nextPeriod), .sweep(.plusHour)])
+
+        let next = APIClient.quietSweep(.nextPeriod)
+        XCTAssertEqual(next.body as NSDictionary, ["slot": "next", "notify": false] as NSDictionary)
+        XCTAssertEqual(next.headers, ["X-OpenTask-Client": "ios"])
+        XCTAssertEqual(
+            APIClient.quietSweep(.plusHour).body as NSDictionary, ["delta_minutes": 60, "notify": false] as NSDictionary
+        )
+    }
+
+    /// A sweep that got no answer may have landed; a second one would take
+    /// the High tasks.
+    func testTNC10_afterAnUnconfirmedPressASweepIsSentOnlyIfTheListIsAsItWas() async throws {
+        let api = StubAPI()
+        var state = loaded(3)
+        state.edit { $0.requireRead() }
+        api.overdue = [overdue(3)[2]]
+        guard case let .changed(current) = try await OverdueChecklist.sweep(NotificationAction.snoozeAll1hr, state: state, api: api)
+        else { return XCTFail("sent") }
+        XCTAssertEqual(current.map(\.id), [3])
+        XCTAssertEqual(api.calls, [.fetch])
+        api.overdue = overdue(3)
+        _ = try await OverdueChecklist.sweep(NotificationAction.snoozeAll1hr, state: state, api: api)
+        XCTAssertEqual(api.calls, [.fetch, .fetch, .sweep(.plusHour)])
+    }
+
+    // MARK: - TNC-6 after a press nobody could confirm
+
+    func testTNC6_afterAnErrorThePressedTaskIsNeverSentWithoutTheList() async throws {
+        let api = StubAPI()
+        var state = held()
+        state.edit { ChecklistAfterSuccess.unconfirmed(&$0) }
+        XCTAssertEqual(state.checked, [1])
+        // The lost Done landed: the repeat is on its next occurrence,
+        // overdue too.
+        api.overdue = [task(1, "Invented chore 1", due: local(9, 45))]
+        let outcome = try await OverdueChecklist.commit(.complete, state: state, api: api)
+        guard case let .nothingLeft(current) = outcome else { return XCTFail("\(outcome)") }
+        XCTAssertEqual(api.calls, [.fetch])
+
+        var next = ChecklistAfterSuccess.Next.close
+        state.edit { next = ChecklistAfterSuccess.reloaded(&$0, with: OverdueChecklist.rows(current)) }
+        XCTAssertEqual(next, .stay)
+        XCTAssertFalse(state.list.isUnconfirmed)
+        XCTAssertTrue(state.checked.isEmpty, "he marks it again to act on it again")
+    }
+
+    func testTNC6_afterAnErrorAnUnchangedTaskIsSentOnceTheListIsRead() async throws {
+        let api = StubAPI()
+        api.overdue = overdue(1)
+        var state = OverdueChecklist.State.held(OverdueChecklist.Row(
+            id: 1, title: "Invented chore 1", priority: 0, dueAt: overdue(1)[0].dueAt, fromPayload: true
+        ))
+        state.edit { ChecklistAfterSuccess.unconfirmed(&$0) }
+        _ = try await OverdueChecklist.commit(.complete, state: state, api: api)
+        XCTAssertEqual(api.calls, [.fetch, .complete([1])])
     }
 
     private func loaded(_ count: Int, checking extra: [Int] = []) -> OverdueChecklist.State {

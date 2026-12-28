@@ -47,6 +47,7 @@
 		1737B89D18743DD76A7007DF /* SegmentWidths.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAF23F7E7947DAD1F6AE3750 /* SegmentWidths.swift */; };
 		17832FCFE616CEC0D99FD1F4 /* PeriodChecklist.swift in Sources */ = {isa = PBXBuildFile; fileRef = A056BA3EFF34CF6905706B16 /* PeriodChecklist.swift */; };
 		179B9A07B41B808D16E6588A /* WatchQuotaLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61BDD6279D23873E3415B90A /* WatchQuotaLogic.swift */; };
+		18340F4011A73FF1189C660D /* OpenLongPress.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEACABD8EBBA18A86CDB716E /* OpenLongPress.swift */; };
 		18B931AA2B27BB6109A4EC10 /* RemindersWidgetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD91DE11F4F065B831544415 /* RemindersWidgetViews.swift */; };
 		1955B0E0BA784B992814386F /* WidgetPushRegistration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DFC9734B17BD64A979BFC41 /* WidgetPushRegistration.swift */; };
 		19CB23D9DEF7A70ED5E6BA8D /* PushDelivery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 077B2C0F7ADD315A927E1E9A /* PushDelivery.swift */; };
@@ -61,6 +62,7 @@
 		1F999E60F395EE87D5C55843 /* OverdueChecklist.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A7E928B1A57B2072EE1A872 /* OverdueChecklist.swift */; };
 		1FAD662D00A351F69BC21853 /* SweepDismissal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8814A68EB77D7A79413494F9 /* SweepDismissal.swift */; };
 		206CAC0F139947771EBA73C4 /* WatchTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC9CA2A1A06FD7409B74AF07 /* WatchTheme.swift */; };
+		20D0AD1CAD668EF003077301 /* OpenLongPress.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEACABD8EBBA18A86CDB716E /* OpenLongPress.swift */; };
 		221BA88F89AE9F422DDDAD1B /* QuotaSegments.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9928122A0EB9B27DAD0395F9 /* QuotaSegments.swift */; };
 		23740A36F36D62B626588FF6 /* OverdueChecklist.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A7E928B1A57B2072EE1A872 /* OverdueChecklist.swift */; };
 		23788DC7597D241419823C36 /* NotificationIdentifiers.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC010CEA92F7D3F7E58D8DA9 /* NotificationIdentifiers.swift */; };
@@ -141,6 +143,7 @@
 		4F244E673051D059F9A37A35 /* NotificationActionRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A64F4684B1F08B3D0E9C8FA7 /* NotificationActionRunner.swift */; };
 		4F30756873C8D45B6B18C5EA /* RowCorner.swift in Sources */ = {isa = PBXBuildFile; fileRef = E682262161055A496C984E98 /* RowCorner.swift */; };
 		502237179EBAA7C9DC2E05AF /* SessionBootstrapper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05985361163237D67D8A8462 /* SessionBootstrapper.swift */; };
+		508B82D482EDAE38D91034D0 /* OpenLongPress.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEACABD8EBBA18A86CDB716E /* OpenLongPress.swift */; };
 		50B70B4EA4DB0DC416877078 /* PageAnchor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 201595A236BD4BBDA3770A3A /* PageAnchor.swift */; };
 		50EF005C1EED32C2BF68BDEF /* PushDelivery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 077B2C0F7ADD315A927E1E9A /* PushDelivery.swift */; };
 		519353DC5375E1022DCE6D09 /* TimeSlotStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4082830975CB97DA7B61ED8 /* TimeSlotStore.swift */; };
@@ -272,6 +275,7 @@
 		AB79BDE945B2C6B7245C526A /* quota.png in Resources */ = {isa = PBXBuildFile; fileRef = 4F310AC24140D9552AE7C83F /* quota.png */; };
 		AB8D0452DEB7878EACF33CFE /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65AA422DED4654FD15D0C535 /* APIClient.swift */; };
 		AC145999D20E953F89BD693D /* RowCorner.swift in Sources */ = {isa = PBXBuildFile; fileRef = E682262161055A496C984E98 /* RowCorner.swift */; };
+		AD0E44F4866BCD1D6D1493B2 /* OpenLongPress.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEACABD8EBBA18A86CDB716E /* OpenLongPress.swift */; };
 		AD56C73ABE6D862EFD583906 /* ApsEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40AEE73FBE53ABEC9C290F33 /* ApsEnvironment.swift */; };
 		AEC8E9F974334D9B2A4AA7CB /* Intents.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A91967D509EFFE340BC1A6E9 /* Intents.framework */; };
 		AED0DB03C5DAC29C5C08BCFA /* DayStartStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C238B85CDD8CDFBB5A4B618B /* DayStartStore.swift */; };
@@ -327,6 +331,7 @@
 		D31E57E9AAB45A76F88BAD44 /* ReminderDefaultPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE6A4D31FAFEFAE4127202CA /* ReminderDefaultPage.swift */; };
 		D3C1989D71ACEAA258F6EE49 /* NotificationChecklist.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCA5B4135D70B59741C2213C /* NotificationChecklist.swift */; };
 		D423C4CC7905CF58FB9515B6 /* WatchWidgetIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9080749DBD681AAA6C5C8BD4 /* WatchWidgetIntents.swift */; };
+		D458881EEF700821C91E86FD /* OpenLongPress.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEACABD8EBBA18A86CDB716E /* OpenLongPress.swift */; };
 		D45BFAFAB2DE722176FC4193 /* TaskDayProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD187F0B86DA225EEF35BC1C /* TaskDayProgress.swift */; };
 		D6BB717248EF1776F81B8E28 /* TasksWidgetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B36A78664DC8E8AA2A1216F1 /* TasksWidgetViews.swift */; };
 		D8470CA02AEDD6E450ABD66B /* OpenTaskWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = C36650F41A76D5F4FEA0ECE8 /* OpenTaskWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -361,6 +366,7 @@
 		EE1C8BFA9EC81227DE880E52 /* OpenTaskDay.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2FA710A65047564F35B53D2 /* OpenTaskDay.swift */; };
 		EE96EF2E0097754684FB1A4E /* PadPresetStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7FC753D086C4403EADE7AF2D /* PadPresetStore.swift */; };
 		EE9CE197D549AF68FFD5E433 /* PreviewLocalData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45409ACC51E54EF875E68A9F /* PreviewLocalData.swift */; };
+		EF277560BC772C98BC49F284 /* OpenLongPress.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEACABD8EBBA18A86CDB716E /* OpenLongPress.swift */; };
 		EF4686ABED9E4BC894E50528 /* TaskDayProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD187F0B86DA225EEF35BC1C /* TaskDayProgress.swift */; };
 		EFF1A691230C056E223211E2 /* TaskLists.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC4AA3D7BA53FB714D8109DB /* TaskLists.swift */; };
 		F0F52293DB52D0DBA364994F /* TaskSnoozePlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00C59E6ED11D6327F40FCF85 /* TaskSnoozePlan.swift */; };
@@ -588,6 +594,7 @@
 		DCA5B4135D70B59741C2213C /* NotificationChecklist.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationChecklist.swift; sourceTree = "<group>"; };
 		DD187F0B86DA225EEF35BC1C /* TaskDayProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskDayProgress.swift; sourceTree = "<group>"; };
 		DD91DE11F4F065B831544415 /* RemindersWidgetViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemindersWidgetViews.swift; sourceTree = "<group>"; };
+		DEACABD8EBBA18A86CDB716E /* OpenLongPress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenLongPress.swift; sourceTree = "<group>"; };
 		E164EB220C542AF701A6E66F /* RecurrenceSummary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecurrenceSummary.swift; sourceTree = "<group>"; };
 		E34F38A2233E6C7AD5D02FD9 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		E351757DF79BFD8A5FA11A08 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -809,6 +816,7 @@
 				DCA5B4135D70B59741C2213C /* NotificationChecklist.swift */,
 				317DDB89B049D99ED2C24FD6 /* NotificationConstants.swift */,
 				BC010CEA92F7D3F7E58D8DA9 /* NotificationIdentifiers.swift */,
+				DEACABD8EBBA18A86CDB716E /* OpenLongPress.swift */,
 				C2FA710A65047564F35B53D2 /* OpenTaskDay.swift */,
 				156C7A7BA3CB870EAFD8CF58 /* OpenTaskModels.swift */,
 				1A7E928B1A57B2072EE1A872 /* OverdueChecklist.swift */,
@@ -1108,6 +1116,7 @@
 				D3C1989D71ACEAA258F6EE49 /* NotificationChecklist.swift in Sources */,
 				E4FE546C6EC6664FD2CEB3A7 /* NotificationConstants.swift in Sources */,
 				46293F3775FACE277E85ED63 /* NotificationIdentifiers.swift in Sources */,
+				D458881EEF700821C91E86FD /* OpenLongPress.swift in Sources */,
 				F2F26F95B22A85BD7B3F34BD /* OpenTaskApp.swift in Sources */,
 				E9C076429F406CDF3EFFAAEB /* OpenTaskDay.swift in Sources */,
 				974157330A78DECF998EEA63 /* OpenTaskModels.swift in Sources */,
@@ -1173,6 +1182,7 @@
 				62FB3CA88BE8ACA9CEA5FC1C /* NotificationIdentifiers.swift in Sources */,
 				C8B1D4D0BA6B051A69DC28F8 /* NotificationKind.swift in Sources */,
 				00E7AD26AA63A4BB97E0DDF0 /* NotificationService.swift in Sources */,
+				18340F4011A73FF1189C660D /* OpenLongPress.swift in Sources */,
 				8577767CCCFE49E4280B258C /* OpenTaskDay.swift in Sources */,
 				7A31937EBA1881D2411C007C /* OpenTaskModels.swift in Sources */,
 				1F999E60F395EE87D5C55843 /* OverdueChecklist.swift in Sources */,
@@ -1230,6 +1240,7 @@
 				B62E1CFDB60FB1C3DEFE26FC /* NotificationChecklist.swift in Sources */,
 				017812E3F6E013E37B5A85D2 /* NotificationConstants.swift in Sources */,
 				E13604CD61CD1C9AADCD9C15 /* NotificationIdentifiers.swift in Sources */,
+				EF277560BC772C98BC49F284 /* OpenLongPress.swift in Sources */,
 				164880AA0C3B88A909580619 /* OpenTaskDay.swift in Sources */,
 				532750219041769490D1EFD2 /* OpenTaskModels.swift in Sources */,
 				BD1378E55FCFB7263904EEE6 /* OpenTaskWatchApp.swift in Sources */,
@@ -1306,6 +1317,7 @@
 				DBF3E22BC78E5F0B34DE706E /* NotificationChecklist.swift in Sources */,
 				2B8635ACDF698F724D100E26 /* NotificationConstants.swift in Sources */,
 				4CD2080ED2793B6F343B0863 /* NotificationIdentifiers.swift in Sources */,
+				AD0E44F4866BCD1D6D1493B2 /* OpenLongPress.swift in Sources */,
 				0F129206B451CDAC5870115C /* OpenTaskDay.swift in Sources */,
 				43B696F1C8EA016B2A25C9F0 /* OpenTaskModels.swift in Sources */,
 				5E30CAF6BE99186935757A5D /* OpenTaskWidgetBundle.swift in Sources */,
@@ -1386,6 +1398,7 @@
 				67BBCD29E3F75D5609165FFA /* NotificationConstants.swift in Sources */,
 				23788DC7597D241419823C36 /* NotificationIdentifiers.swift in Sources */,
 				5BC4E254AB252148F78EBF4F /* NotificationViewController.swift in Sources */,
+				20D0AD1CAD668EF003077301 /* OpenLongPress.swift in Sources */,
 				0C322152C7EE3BA45D574410 /* OpenTaskDay.swift in Sources */,
 				162AE3B0AA4EA1EF112116AF /* OpenTaskModels.swift in Sources */,
 				7F4654010AE5EF2603DE530C /* OverdueChecklist.swift in Sources */,
@@ -1445,6 +1458,7 @@
 				E8D76DFEDC39E2C169728E98 /* NotificationChecklist.swift in Sources */,
 				E4CCD6D236B62034324ADEB9 /* NotificationConstants.swift in Sources */,
 				A738532683F4EFFC29EA487C /* NotificationIdentifiers.swift in Sources */,
+				508B82D482EDAE38D91034D0 /* OpenLongPress.swift in Sources */,
 				EE1C8BFA9EC81227DE880E52 /* OpenTaskDay.swift in Sources */,
 				8B90324E7E11A658DFC17FD0 /* OpenTaskModels.swift in Sources */,
 				8D79DAE12A0463CA0E754A9A /* OpenTaskWatchWidgetBundle.swift in Sources */,

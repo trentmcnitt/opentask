@@ -28,6 +28,7 @@ final class PeriodChecklistModel: ObservableObject {
     var onChange: (() -> Void)?
     /// "Try again" on a list that couldn't be refreshed.
     var onRetry: (() -> Void)?
+    var reads = ChecklistReads()
 
     init(slotId: Int, slotLabel: String, expectedCount: Int) {
         self.slotId = slotId

@@ -92,6 +92,13 @@ struct ChecklistState<Item: ChecklistItem>: Equatable {
     /// `ChecklistAfterSuccess`): the rows are what was left of the old one.
     /// Nothing can be marked and only Cancel is offered until it is read.
     private(set) var isStale = false
+    /// A read is out after a success or "Try again": only Cancel is offered
+    /// until it lands (`ChecklistAfterSuccess.offered`).
+    private(set) var isRefreshing = false
+    /// A press may have reached the server without an answer, or one from an
+    /// earlier view is still out: the pressed row can't be sent on the
+    /// notification's word alone until the list has been read (TNC-6).
+    private(set) var isUnconfirmed = false
     /// The line under the list: what the last press did ("Considered 3"),
     /// or why it didn't. The next press clears it.
     private(set) var notice: String?
@@ -126,6 +133,13 @@ struct ChecklistState<Item: ChecklistItem>: Equatable {
         marks = marks.filter { live.contains($0.key) }
         load = .loaded
         isStale = false
+        if isUnconfirmed {
+            // A marked row may be one the lost press already handled (a
+            // repeating task, now on its next occurrence): mark it again to
+            // act on it again.
+            marks = [:]
+            isUnconfirmed = false
+        }
         if let restoredPage {
             page = restoredPage
             self.restoredPage = nil
@@ -151,6 +165,8 @@ struct ChecklistState<Item: ChecklistItem>: Equatable {
     }
 
     mutating func say(_ words: String?) { notice = words }
+    mutating func setRefreshing(_ refreshing: Bool) { isRefreshing = refreshing }
+    mutating func requireRead() { isUnconfirmed = true }
 
     /// Put back what `ChecklistMemory` kept for this notification: its marks
     /// at once (any row the fetch no longer lists drops them), its page once

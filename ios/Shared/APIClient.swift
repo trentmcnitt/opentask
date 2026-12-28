@@ -243,6 +243,32 @@ final class APIClient {
         return try await snoozeOverdue(body: body, notify: notify)
     }
 
+    /// Where a long-press's All row sends every overdue task.
+    enum SweepTarget: Equatable {
+        case nextPeriod
+        case plusHour
+    }
+
+    /// The sweep from a long-press, which shows the result itself
+    /// (2026-12-27): `notify: false`, so the server doesn't push it as well.
+    /// A sweep from a banner's button, with no view open, keeps the push.
+    func sweepQuietly(_ target: SweepTarget) async throws -> BulkSnoozeResult {
+        let request = Self.quietSweep(target)
+        let data = try await self.request(
+            method: "POST", path: "/api/tasks/bulk/snooze-overdue", body: request.body, headers: request.headers
+        )
+        return Self.parseBulkSnoozeResult(data)
+    }
+
+    /// Its body and headers — pure, so the logic tests pin them. The client
+    /// is named because the server otherwise reads `notify: false` as a
+    /// Shortcut (`setClientHint`); `ios` is what it infers for this app's
+    /// token without it, so History says "iPhone" as before.
+    static func quietSweep(_ target: SweepTarget) -> (body: [String: Any], headers: [String: String]) {
+        let to: [String: Any] = target == .nextPeriod ? ["slot": "next"] : ["delta_minutes": 60]
+        return (to.merging(["notify": false]) { $1 }, ["X-OpenTask-Client": "ios"])
+    }
+
     private func snoozeOverdue(body: [String: Any], notify: Bool?) async throws -> BulkSnoozeResult {
         var body = body
         if let notify { body["notify"] = notify }
@@ -1083,8 +1109,10 @@ final class APIClient {
     }
 
     @discardableResult
-    private func request(method: String, path: String, body: [String: Any]?) async throws -> Data {
-        let (status, data) = try await rawRequest(method: method, path: path, body: body)
+    private func request(
+        method: String, path: String, body: [String: Any]?, headers: [String: String] = [:]
+    ) async throws -> Data {
+        let (status, data) = try await rawRequest(method: method, path: path, body: body, headers: headers)
         guard (200...299).contains(status) else {
             throw APIError.serverError(statusCode: status)
         }
@@ -1117,7 +1145,9 @@ final class APIClient {
     /// The request with its HTTP status, for a caller that reads a non-2xx
     /// body (the scoped undo's 409 `details`). Records a 2xx mutation's
     /// `undo_id` (`undoRecorder`).
-    private func rawRequest(method: String, path: String, body: [String: Any]?) async throws -> (Int, Data) {
+    private func rawRequest(
+        method: String, path: String, body: [String: Any]?, headers: [String: String] = [:]
+    ) async throws -> (Int, Data) {
         guard let urlString = serverURL,
               let url = URL(string: "\(urlString)\(path)"),
               let token = bearerToken
@@ -1130,6 +1160,7 @@ final class APIClient {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.timeoutInterval = 15
+        for (field, value) in headers { request.setValue(value, forHTTPHeaderField: field) }
         if let body {
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
         }

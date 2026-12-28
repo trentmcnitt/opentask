@@ -37,6 +37,20 @@ final class ChecklistMemoryTests: XCTestCase {
         XCTAssertNil(ChecklistMemory.recall("n2", today: today), "another notification has its own")
     }
 
+    func testAnUnansweredPressIsRememberedUntilItIsSettled() {
+        ChecklistMemory.setUnconfirmed("n1", true, today: today)
+        // The view goes on saving its marks meanwhile.
+        ChecklistMemory.remember("n1", marks: [:], page: 0, today: today)
+        XCTAssertEqual(ChecklistMemory.recall("n1", today: today)?.unconfirmed, true)
+        ChecklistMemory.setUnconfirmed("n1", false, today: today)
+        XCTAssertNil(ChecklistMemory.recall("n1", today: today), "nothing left to keep")
+
+        ChecklistMemory.remember("n2", marks: ["k2": .check], page: 1, today: today)
+        ChecklistMemory.setUnconfirmed("n2", true, today: today)
+        ChecklistMemory.setUnconfirmed("n2", false, today: today)
+        XCTAssertEqual(ChecklistMemory.recall("n2", today: today)?.marks, ["k2": .check])
+    }
+
     func testYesterdaysSetNeverComesBack() {
         ChecklistMemory.remember("n1", marks: ["k2": .check], page: 1, today: yesterday)
         XCTAssertNil(ChecklistMemory.recall("n1", today: today))

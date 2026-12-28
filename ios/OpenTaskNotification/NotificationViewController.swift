@@ -49,10 +49,6 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
     /// (snooze grid vs. reminder checklist); only `view` is used from here.
     private var hostingController: UIViewController?
 
-    /// The grid's base: the held task's own time, or now on a summary (TNC-9).
-    private var dueAt: String = ""
-    /// The time picked in the grid, for the checked set; nil = none picked.
-    private var selectedDueAt: String?
     private var hasReceivedInitialNotification = false
 
     /// True when displaying a TASK_SUMMARY notification (no held task).
@@ -70,18 +66,13 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
     /// The deadlines nag's read-only list (`DEADLINES_NAG`, RULE DUE-LONGPRESS).
     private var deadlinesModel: DeadlinesListModel?
     /// The open notification's identifier, nil once the view has closed:
-    /// `ChecklistMemory`'s key, and the banner nothing may remove meanwhile.
+    /// `ChecklistMemory`'s key. `OpenLongPress` has it too, so no process
+    /// removes that banner meanwhile.
     private var openId: String?
-    /// The pressed banner no longer stands (its item was handled, or the
-    /// server calls it stale) while other rows still wait: it goes when the
-    /// view closes, not before — removing the banner a long-press is open on
-    /// could take the view down with it (NCL-7).
-    private var ownBannerSpent = false
-    /// Which read of the list is the newest: an older one's answer (the
-    /// opening fetch, landing after a press acted) is thrown away, or it
-    /// would put handled rows back.
-    private var listRead = 0
-
+    /// The acting list on screen. iOS reuses this controller, and a press can
+    /// outlive its view: whatever comes back late compares its own list to
+    /// this one before touching the menu, the size, the kept marks or the view.
+    private var openList: AnyObject?
     // MARK: - Lifecycle
 
     override func viewDidLoad() {
@@ -94,10 +85,9 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        if ownBannerSpent, let openId { removeBanner(openId) }
-        ownBannerSpent = false
+        if let openId, OpenLongPress.end(openId) { removeBanners([openId]) }
         openId = nil
-        listRead += 1
+        openList = nil
 
         // Reset state so the next long-press rebuilds the grid and action buttons fresh.
         // iOS reuses the extension instance for the same notification, so without this
@@ -105,7 +95,6 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
         hasReceivedInitialNotification = false
         isBulkMode = false
         overdueModel = nil
-        selectedDueAt = nil
 
         // Staged check-marks are discarded with the view: an unseen checklist
         // must never commit rows the user staged in a previous expansion —
@@ -128,8 +117,9 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
         if hasReceivedInitialNotification { return }
         hasReceivedInitialNotification = true
 
-        openId = notification.request.identifier
-        ownBannerSpent = false
+        let id = notification.request.identifier
+        openId = id
+        if let orphan = OpenLongPress.begin(id) { removeBanners([orphan]) }
         let userInfo = notification.request.content.userInfo
         let title = notification.request.content.title
         // A last-period twin (`REMINDER_NAG_LAST`, `QUOTA_NAG_LAST`,
@@ -220,7 +210,7 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
 
         let model = PeriodChecklistModel(slotId: slotId, slotLabel: label, expectedCount: expected)
         checklistModel = model
-        open(model, onScreen: { $0.checklistModel }, setActions: { $0.setSlotActions() }) {
+        open(model, setActions: { $0.setSlotActions() }) {
             UIHostingController(rootView: PeriodChecklistView(model: model))
         }
     }
@@ -228,16 +218,13 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
     // MARK: - Every checklist that acts: opening and reading
 
     /// Wire a checklist up, put back what was kept for this notification,
-    /// show it, and read its list. `onScreen`: this kind's model on screen now
-    /// (iOS reuses this controller, and a request can outlive a view).
+    /// show it, and read its list.
     private func open<List: LongPressChecklist>(
-        _ model: List,
-        onScreen: @escaping (NotificationViewController) -> List?,
-        setActions: @escaping (NotificationViewController) -> Void,
-        view: () -> UIViewController
+        _ model: List, setActions: @escaping (NotificationViewController) -> Void, view: () -> UIViewController
     ) {
+        openList = model
         model.onChange = { [weak self, weak model] in
-            guard let self, let model, onScreen(self) === model else { return }
+            guard let self, let model, openList === model else { return }
             setActions(self)
             updatePreferredContentSize()
             rememberChecklist(marks: model.list.marks, page: model.list.page)
@@ -245,53 +232,69 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
         model.onRetry = { [weak self, weak model] in
             if let model { self?.retry(model) }
         }
-        if let kept = recallChecklist() { model.edit { $0.restore(marks: kept.marks, page: kept.page) } }
+        let kept = recallChecklist()
+        if let kept { model.edit { $0.restore(marks: kept.marks, page: kept.page) } }
+        // A press from an earlier view is still out, or got no answer: it may
+        // have been about these very rows.
+        if actionInFlight || kept?.unconfirmed == true { model.edit { $0.requireRead() } }
         install(hosting: view())
         setActions(self)
-        listRead += 1
-        let read = listRead
+        let read = model.reads.begin()
         Task {
             do {
                 let rows = try await model.fetch()
-                if read == listRead { model.edit { $0.apply(fetched: rows) } }
+                guard model.reads.isNewest(read) else { return }
+                model.edit { $0.apply(fetched: rows) }
+                // Not while a press is out: this read may be older than it.
+                if openList === model, let openId, !actionInFlight { setUnconfirmed(openId, false) }
             } catch {
                 print("[OpenTask] Checklist load error: \(error)")
-                if read == listRead { model.edit { $0.fetchFailed() } }
+                if model.reads.isNewest(read) { model.edit { $0.fetchFailed() } }
             }
         }
     }
 
     /// Read the list again after a press, and what that means for the view
-    /// (`ChecklistAfterSuccess.reloaded`). Superseded by a newer read or a
-    /// closed view: nothing to change.
+    /// (`ChecklistAfterSuccess.reloaded`). The list is the press's own, on
+    /// screen or not.
     private func reload<List: LongPressChecklist>(_ model: List) async -> ChecklistAfterSuccess.Next {
-        listRead += 1
-        let read = listRead
+        let read = model.reads.begin()
+        model.edit { $0.setRefreshing(true) }
         var rows: [List.Item]?
         do {
             rows = try await model.fetch()
         } catch {
             print("[OpenTask] Checklist refresh error: \(error)")
         }
-        guard read == listRead else { return .stay }
+        guard model.reads.isNewest(read) else { return .stay }
         var next = ChecklistAfterSuccess.Next.stay
         model.edit { next = ChecklistAfterSuccess.reloaded(&$0, with: rows) }
         return next
     }
 
-    /// "Try again" on a stale list: a read, never a request that acts. The
-    /// one-at-a-time guard covers it too.
+    /// "Try again" on a stale list: a read, never a request that acts. Not an
+    /// action in flight, so Cancel, the only button meanwhile, works.
     private func retry<List: LongPressChecklist>(_ model: List) {
-        guard !actionInFlight, let id = openId else { return }
-        actionInFlight = true
+        guard !actionInFlight, !model.list.isRefreshing, let id = openId else { return }
         Task {
-            let next = await reload(model)
-            actionInFlight = false
-            if next == .close {
-                finish(id)
-                extensionContext?.dismissNotificationContentExtension()
-            }
+            guard await reload(model) == .close else { return }
+            if conclude(model, id) == .dismiss { extensionContext?.dismissNotificationContentExtension() }
         }
+    }
+
+    /// Nothing is left in `model`. On screen: close, and its banner goes.
+    /// Closed by hand meanwhile: the banner still goes, by the shared way,
+    /// which spares it if the same notification has been opened again.
+    private func conclude(_ model: AnyObject, _ id: String) -> UNNotificationContentExtensionResponseOption {
+        guard openList === model else {
+            removeBanners([id])
+            return .doNotDismiss
+        }
+        // By identifier, rather than left to `.dismiss`. The one removal of
+        // an open banner: the view is on its way out.
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [id])
+        ChecklistMemory.forget(id)
+        return .dismiss
     }
 
     /// The action list for what is marked (`PeriodChecklist.actions`):
@@ -325,15 +328,20 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
         // sends nothing — the overdue checklist's unloaded-list shortcut
         // would otherwise send the same Done twice and step a repeating task
         // two occurrences.
-        guard !actionInFlight else {
+        //
+        // But not Cancel once the server has acted: it is the only button
+        // while the list is read again.
+        let cancelsRefresh = response.actionIdentifier == NotificationAction.cancel
+            && (openList as? any LongPressChecklist)?.isRefreshing == true
+        guard !actionInFlight || cancelsRefresh else {
             originalCompletion(.doNotDismiss)
             return
         }
-        actionInFlight = true
+        if !cancelsRefresh { actionInFlight = true }
         // The only place iOS is answered, once per press.
         Task {
             let option = await answer(response)
-            actionInFlight = false
+            if !cancelsRefresh { actionInFlight = false }
             originalCompletion(option)
         }
     }
@@ -359,7 +367,7 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
         if let model = overdueModel {
             // Not forwarded (as before the checklist).
             if bodyTap { return .dismiss }
-            return await settle(model, response) { try await self.pressOverdue(response, model) }
+            return await settle(model, response) { try await self.pressOverdue(response.actionIdentifier, model) }
         }
         // A button with no checklist behind it: nothing was sent, so nothing
         // may look handled.
@@ -383,25 +391,29 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
     ) async -> UNNotificationContentExtensionResponseOption {
         let request = response.notification.request
         let id = request.identifier
+        // NCL-6, TNC-8: close and remove this banner; nothing sent.
+        if response.actionIdentifier == NotificationAction.cancel { return conclude(model, id) }
+        // A stale list offers only Cancel; a button from the menu before it
+        // sends nothing.
+        if model.list.isStale { return .doNotDismiss }
         model.edit { $0.say(nil) }
+        setUnconfirmed(id, true)
         let result: ChecklistPress<List.Item>
         do {
             result = try await press()
         } catch {
             print("[OpenTask] Checklist commit error: \(error)")
-            model.edit { $0.say(ChecklistAfterSuccess.failed) }
+            model.edit { ChecklistAfterSuccess.unconfirmed(&$0) }
             return .doNotDismiss
         }
+        noteConfirmed(model, id)
 
         var next = ChecklistAfterSuccess.Next.stay
         switch result {
         case .nothing:
             return .doNotDismiss
-        case .cancel:
-            // NCL-6, TNC-8: close and remove this banner; nothing sent.
-            next = .close
         case .nothingLeft(let rows):
-            listRead += 1
+            model.reads.discard()
             model.edit {
                 $0.say(ChecklistAfterSuccess.nothingSent)
                 next = ChecklistAfterSuccess.reloaded(&$0, with: rows)
@@ -411,40 +423,32 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
             next = await reload(model)
         case .acted(let acted):
             // A read that started before the request is out of date now.
-            listRead += 1
+            model.reads.discard()
             // Even if the view has closed: no mark comes back on reopening
-            // (still open, the edit keeps the page again).
-            ChecklistMemory.forget(id)
+            // (still open, the edit keeps the page again). Not when it is
+            // already open again: those marks are the new view's.
+            if openList === model || openId != id { ChecklistMemory.forget(id) }
             model.edit { ChecklistAfterSuccess.handled(&$0, acted: acted) }
-            if openId == id { resetGrid() }
-            _ = await removeDeliveredNotifications(
-                forTaskIds: acted.taskIds, promptKeys: acted.promptKeys, keeping: id
-            )
-            async let stale = reconcileDeliveredBanners(keeping: request)
+            model.clearStaging()
+            _ = await removeDeliveredNotifications(forTaskIds: acted.taskIds, promptKeys: acted.promptKeys)
+            async let stale = reconcileDeliveredBanners(asking: request)
             next = await reload(model)
-            let spent = await stale ?? (acted.spendsOwnBanner || ownBannerSpent)
-            if openId == id {
-                ownBannerSpent = spent
-            } else if spent {
-                // Closed by hand meanwhile: nothing left to hold it for.
-                removeBanner(id)
+            // The pressed banner, once the server has judged it: `removeBanners`
+            // holds it while a view is open on it, and removes it otherwise.
+            switch await stale {
+            case false?: OpenLongPress.release(id)
+            case true?: removeBanners([id])
+            case nil: if acted.spendsOwnBanner { removeBanners([id]) }
             }
         }
-        guard next == .close else { return .doNotDismiss }
-        finish(id)
-        return .dismiss
+        noteConfirmed(model, id)
+        return next == .close ? conclude(model, id) : .doNotDismiss
     }
 
-    /// The view is closing with nothing left (or on Cancel): its banner goes,
-    /// by identifier rather than left to `.dismiss`, and nothing is kept.
-    private func finish(_ id: String) {
-        if openId == id { ownBannerSpent = false }
-        removeBanner(id)
-        ChecklistMemory.forget(id)
-    }
-
-    private func removeBanner(_ id: String) {
-        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [id])
+    /// The press has its answer; an EARLIER one that got none stays noted
+    /// until this list has been read.
+    private func noteConfirmed<List: LongPressChecklist>(_ model: List, _ id: String) {
+        if !model.list.isUnconfirmed { setUnconfirmed(id, false) }
     }
 
     // MARK: - The deadlines nag (DEADLINES_NAG, 2026-12-15)
@@ -503,7 +507,7 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
         }
         let model = NagChecklistModel(heldKey: key)
         nagModel = model
-        open(model, onScreen: { $0.nagModel }, setActions: { $0.setNagActions() }) {
+        open(model, setActions: { $0.setNagActions() }) {
             UIHostingController(rootView: NagChecklistView(model: model))
         }
     }
@@ -520,13 +524,12 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
     }
 
     /// The push checklist's buttons: the commit or the move, re-checked and
-    /// sent in one request; Cancel.
+    /// sent in one request. (Cancel is `settle`'s.)
     private func pressNag(
         _ button: String, _ model: NagChecklistModel
     ) async throws -> ChecklistPress<NagChecklist.Item> {
         let intent: NagChecklist.Intent
         switch button {
-        case NotificationAction.cancel: return .cancel
         case NotificationAction.completeChecked: intent = .commit
         case NotificationAction.moveNextPeriod: intent = .move
         default: return .nothing
@@ -548,14 +551,12 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
     }
 
     /// The period checklist's buttons: the commit, the one-day move
-    /// (2026-12-05), Consider all, Cancel.
+    /// (2026-12-05), Consider all. (Cancel is `settle`'s.)
     private func pressPeriod(
         _ button: String, _ model: PeriodChecklistModel
     ) async throws -> ChecklistPress<PeriodChecklist.Item> {
         let state = model.state
         switch button {
-        case NotificationAction.cancel:
-            return .cancel
         case NotificationAction.completeChecked, NagChecklist.moveIdentifier:
             let intent: NagChecklist.Intent = button == NagChecklist.moveIdentifier ? .move : .commit
             switch try await PeriodChecklist.commit(
@@ -605,6 +606,12 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
     private func recallChecklist() -> ChecklistMemory.Entry? {
         guard let openId else { return nil }
         return ChecklistMemory.recall(openId, today: DayStartStore.current.openTaskDay(of: Date()))
+    }
+
+    private func setUnconfirmed(_ id: String, _ unconfirmed: Bool) {
+        ChecklistMemory.setUnconfirmed(
+            id, unconfirmed, today: DayStartStore.current.openTaskDay(of: Date())
+        )
     }
 
     private func rememberChecklist(marks: [String: ChecklistMark], page: Int) {
@@ -681,45 +688,34 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
     private func presentOverdueChecklist(userInfo: [AnyHashable: Any], title: String) {
         let state: OverdueChecklist.State
         let gridMode: SnoozeMode
+        let gridBase: Date?
         if !isBulkMode, let taskId = userInfo["taskId"] as? Int {
             let taskDueAt = userInfo["dueAt"] as? String ?? ""
-            dueAt = taskDueAt
+            gridBase = DateHelpers.parseISO(taskDueAt)
             state = .held(OverdueChecklist.Row(
                 id: taskId, title: title, priority: userInfo["priority"] as? Int ?? 0,
                 dueAt: taskDueAt.isEmpty ? nil : taskDueAt, fromPayload: true
             ))
             gridMode = .individual(taskTitle: title, originalDueAt: taskDueAt)
         } else {
-            dueAt = DateHelpers.formatISO(Date())
+            gridBase = Date()
             state = .summary()
             gridMode = .bulk(taskCount: 0)
         }
 
-        let model = OverdueChecklistModel(state, gridMode: gridMode)
+        let model = OverdueChecklistModel(state, gridMode: gridMode, gridBase: gridBase)
         overdueModel = model
-        let onDirty: (Bool) -> Void = { [weak self] isDirty in
-            if !isDirty {
-                self?.selectedDueAt = nil
-                self?.setChecklistActions()
-            }
+        let onDirty: (Bool) -> Void = { [weak self, weak model] isDirty in
+            if !isDirty { model?.pick(nil) }
             self?.updatePreferredContentSize()
         }
-        open(model, onScreen: { $0.overdueModel }, setActions: { $0.setChecklistActions() }) {
+        open(model, setActions: { $0.setChecklistActions() }) {
             UIHostingController(rootView: OverdueLongPressView(
                 model: model,
-                onGridSelection: { [weak self] newDueAt in self?.handleGridSelection(newDueAt) },
+                onGridSelection: { [weak model] time in model?.pick(DateHelpers.parseISO(time)) },
                 onDirtyStateChanged: onDirty
             ))
         }
-    }
-
-    /// After a success the time picked in the grid is spent: a fresh grid,
-    /// counting from now once the pressed task has left the list (TNC-9).
-    private func resetGrid() {
-        guard let model = overdueModel else { return }
-        selectedDueAt = nil
-        if model.resetGrid() { dueAt = DateHelpers.formatISO(Date()) }
-        setChecklistActions()
     }
 
     /// The action list for what is on screen (`OverdueChecklist.actions`):
@@ -728,7 +724,7 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
         guard let model = overdueModel else { return }
         offer(
             OverdueChecklist.actions(
-                for: model.state, picked: selectedDueAt.flatMap(DateHelpers.parseISO),
+                for: model.state, picked: model.picked,
                 now: Date(), slots: TimeSlotStore.cachedSlots
             ),
             for: model.list
@@ -736,37 +732,28 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
     }
 
     /// The overdue checklist's buttons: Done or a time on the checked set, in
-    /// ONE request (TNC-4) after the re-check (TNC-6); the All rows; Cancel.
+    /// ONE request (TNC-4) after the re-check (TNC-6); the All rows. (Cancel is
+    /// `settle`'s.)
     private func pressOverdue(
-        _ response: UNNotificationResponse, _ model: OverdueChecklistModel
+        _ button: String, _ model: OverdueChecklistModel
     ) async throws -> ChecklistPress<OverdueChecklist.Row> {
         let state = model.state
         let intent = OverdueChecklist.intent(
-            for: response.actionIdentifier, picked: selectedDueAt.flatMap(DateHelpers.parseISO),
+            for: button, picked: model.picked,
             now: Date(), slots: TimeSlotStore.cachedSlots
         )
         switch intent {
-        case .none:
+        case .none, .cancel:
             return .nothing
-        case .cancel:
-            return .cancel
         case .sweep:
-            // "All → Next period" or "All +1 hour" (TNC-10): the ordinary
-            // sweep of every overdue task, whatever is checked. Always the
-            // summary's (`OverdueChecklist.sweepCategory`): nothing forced
-            // in, so a pressed task that was handled elsewhere, or an
-            // unchecked Urgent one, isn't sent with it. The moved tasks'
-            // banners go in `settle`, all but this one.
-            let outcome = try await NotificationActionRunner.perform(
-                category: OverdueChecklist.sweepCategory,
-                action: .button(response.actionIdentifier),
-                userInfo: response.notification.request.content.userInfo,
-                customDueAt: nil,
-                api: APIClient.shared,
-                dismissAfterSweep: { _ in }
-            )
-            guard case .swept(let result) = outcome else { return .nothing }
-            return .acted(.sweep(result, heldId: state.heldId))
+            // "All → Next period" or "All +1 hour" (TNC-10): every overdue
+            // task, whatever is checked. The moved tasks' banners go in
+            // `settle`.
+            switch try await OverdueChecklist.sweep(button, state: state, api: APIClient.shared) {
+            case .swept(let result): return .acted(.sweep(result, heldId: state.heldId))
+            case .changed(let current): return .nothingLeft(OverdueChecklist.rows(current))
+            case .none: return .nothing
+            }
         case .complete, .snooze:
             switch try await OverdueChecklist.commit(intent, state: state, api: APIClient.shared) {
             case .sent(let acted, let clearBanners, let spendsOwn):
@@ -787,19 +774,6 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
         }
     }
 
-    // MARK: - Grid Selection Handler (see also `SizingHost` below)
-
-    /// Called when the user taps a grid button: the action list names the
-    /// picked time for the checked set (TNC-9). Back at the grid's own base
-    /// (e.g. +1hr then -1hr), the list goes back to its named rows.
-    private func handleGridSelection(_ newDueAt: String) {
-        selectedDueAt = newDueAt
-        if let base = DateHelpers.parseISO(dueAt), let picked = DateHelpers.parseISO(newDueAt),
-           Int(picked.timeIntervalSince(base) / 60) == 0 {
-            selectedDueAt = nil
-        }
-        setChecklistActions()
-    }
 }
 
 /// The two things `NotificationViewController` needs from its SwiftUI host,

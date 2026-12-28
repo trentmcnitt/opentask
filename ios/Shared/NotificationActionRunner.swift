@@ -492,8 +492,9 @@ protocol NotificationActionAPI {
 
 /// The three sweep requirements are spelled out because `APIClient`'s own
 /// methods take a trailing `notify:` (a defaulted parameter does not satisfy a
-/// protocol requirement). A notification action never passes it: the server's
-/// feedback push is how a sweep run from a notification reports what it left.
+/// protocol requirement). A notification's button never passes it: with no view
+/// open, the server's feedback push is how the sweep reports what it left. (A
+/// long-press shows the result, `APIClient.sweepQuietly`.)
 extension APIClient: NotificationActionAPI {
     func snoozeOverdue(deltaMinutes: Int, includeTaskId: Int?) async throws -> BulkSnoozeResult {
         try await snoozeOverdue(deltaMinutes: deltaMinutes, includeTaskId: includeTaskId, notify: nil)

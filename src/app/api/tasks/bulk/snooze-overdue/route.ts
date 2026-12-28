@@ -48,7 +48,7 @@ export const POST = withLogging(async function POST(request: NextRequest) {
     const input = validateBulkSnoozeOverdue(body)
     // Client attribution: `notify: false` comes from the iOS Home Screen quick
     // actions and Shortcuts. Used only when the X-OpenTask-Client header is
-    // absent (`inferClient`).
+    // absent (`inferClient`); the iPhone's long-press sweep sends it (`ios`).
     if (input.notify === false) setClientHint('shortcut')
 
     // Compute absolute snooze target from now

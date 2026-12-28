@@ -188,14 +188,44 @@ final class ChecklistAfterSuccessTests: XCTestCase {
         XCTAssertFalse(ChecklistActed.sweep(sweep([2]), heldId: nil).spendsOwnBanner, "a summary names no task")
     }
 
+    // MARK: - NCL-7 while the list is read again
+
+    func testNCL7_onlyCancelIsOfferedWhileTheListIsReadAgain() {
+        let done = TaskNotificationList.Row(identifier: NotificationAction.done, title: "Done")
+        func offered(_ state: ChecklistState<Plain>) -> [String] {
+            ChecklistAfterSuccess.offered([done], for: state).map(\.identifier)
+        }
+        var state = list(3)
+        XCTAssertEqual(offered(state), [NotificationAction.done])
+        ChecklistAfterSuccess.handled(&state, acted: acted([1]))
+        XCTAssertEqual(offered(state), [NotificationAction.cancel])
+        _ = ChecklistAfterSuccess.reloaded(&state, with: items([2, 3]))
+        XCTAssertEqual(offered(state), [NotificationAction.done])
+        ChecklistAfterSuccess.handled(&state, acted: acted([2]))
+        _ = ChecklistAfterSuccess.reloaded(&state, with: nil)
+        XCTAssertFalse(state.isRefreshing, "Try again is offered, not a spinner")
+    }
+
+    func testNCL7_onlyTheNewestReadOfItsOwnListCounts() {
+        var old = ChecklistReads()
+        var new = ChecklistReads()
+        let opening = new.begin()
+        // The old view's press returns and reads its own list.
+        old.discard()
+        let reload = old.begin()
+        XCTAssertTrue(old.isNewest(reload))
+        XCTAssertTrue(new.isNewest(opening), "the reopened view's read still lands")
+        // The same view: a press makes the opening read out of date.
+        new.discard()
+        XCTAssertFalse(new.isNewest(opening))
+    }
+
     // MARK: - NCL-7 the open banner
 
-    func testNCL7_theReconcileNeverTakesTheOpenBanner() {
+    func testNCL7_theServersWordOnThePressedBanner() {
         let asked: [[String: Any]] = [["id": "slot-4"], ["id": "reminder-7"]]
-        let stale = BannerReconcile.removable(["slot-4", "reminder-7", "other"], asked: asked, keeping: "slot-4")
-        XCTAssertEqual(stale.remove, ["reminder-7"])
-        XCTAssertEqual(stale.openIsStale, true)
-        XCTAssertEqual(BannerReconcile.removable([], asked: asked, keeping: "slot-4").openIsStale, false)
-        XCTAssertNil(BannerReconcile.removable([], asked: asked, keeping: "summary").openIsStale, "not asked about")
+        XCTAssertEqual(BannerReconcile.isStale("slot-4", stale: ["slot-4"], asked: asked), true)
+        XCTAssertEqual(BannerReconcile.isStale("slot-4", stale: ["reminder-7"], asked: asked), false)
+        XCTAssertNil(BannerReconcile.isStale("summary", stale: [], asked: asked), "not asked about")
     }
 }

@@ -16,24 +16,42 @@ final class OverdueChecklistModel: ObservableObject {
     var onChange: (() -> Void)?
     /// "Try again" on a list that couldn't be refreshed.
     var onRetry: (() -> Void)?
+    var reads = ChecklistReads()
 
     /// What the grid counts from (TNC-9), and its identity: a new one after
     /// each success gives a grid with nothing picked.
     @Published private(set) var gridMode: SnoozeMode
     @Published private(set) var gridNumber = 0
+    /// The grid's base: the held task's own time, or now on a summary.
+    private var gridBase: Date?
+    /// The time picked in the grid, for the checked set; nil = none picked.
+    private(set) var picked: Date?
 
-    init(_ state: OverdueChecklist.State, gridMode: SnoozeMode) {
+    init(_ state: OverdueChecklist.State, gridMode: SnoozeMode, gridBase: Date?) {
         self.state = state
         self.gridMode = gridMode
+        self.gridBase = gridBase
     }
 
-    /// After a success: a fresh grid. It counts from now once the pressed
-    /// task has left the list. Returns true when it now counts from now.
-    func resetGrid() -> Bool {
+    /// A grid tap: the action list names the picked time for the checked set
+    /// (TNC-9). Back at the grid's own base (+1hr then -1hr), or reset (nil),
+    /// the list goes back to its named rows.
+    func pick(_ time: Date?) {
+        picked = time
+        if let gridBase, let time, Int(time.timeIntervalSince(gridBase) / 60) == 0 { picked = nil }
+        onChange?()
+    }
+
+    /// After a success the picked time is spent: a fresh grid, counting from
+    /// now once the pressed task has left the list.
+    func clearStaging() {
         gridNumber += 1
-        guard !state.rows.contains(where: { $0.id == state.heldId }) else { return false }
-        gridMode = .bulk(taskCount: 0)
-        return true
+        picked = nil
+        if !state.rows.contains(where: { $0.id == state.heldId }) {
+            gridMode = .bulk(taskCount: 0)
+            gridBase = Date()
+        }
+        onChange?()
     }
 
     func update(_ change: (inout OverdueChecklist.State) -> Void) {

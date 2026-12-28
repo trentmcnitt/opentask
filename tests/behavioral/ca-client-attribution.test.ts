@@ -71,6 +71,18 @@ describe('inferClient', () => {
       },
       'shortcut',
     ],
+    [
+      "the iPhone long-press's sweep (notify:false, header ios) stays ios",
+      {
+        header: 'ios',
+        path: '/api/tasks/bulk/snooze-overdue',
+        hint: 'shortcut',
+        authMethod: 'token',
+        tokenName: 'iOS App',
+        tokenSource: 'ios',
+      },
+      'ios',
+    ],
     ['session cookie is web', { authMethod: 'session' }, 'web'],
     ['proxy login is web', { authMethod: 'proxy' }, 'web'],
     [

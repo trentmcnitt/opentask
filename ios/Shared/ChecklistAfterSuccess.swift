@@ -13,8 +13,8 @@ import Foundation
 ///   3"). It closes by itself, and removes its banner, only when nothing in
 ///   its own list is left waiting (High and Urgent reminders that a Consider
 ///   all leaves still wait). While it is open its own banner is never
-///   removed; closed early, the banner goes only if it no longer stands
-///   (RULE BANNER-STALE).
+///   removed, by any process (`OpenLongPress`); closed early, the banner goes
+///   only if it no longer stands (RULE BANNER-STALE).
 /// Why: some rows are considered, some moved and some deferred, in one
 ///   long-press; and an extra press to say "I'm finished" is one too many.
 /// Ruling: Trent 2026-12-27: "I don't want to have to manually do an extra
@@ -35,6 +35,14 @@ enum ChecklistAfterSuccess {
     static func handled<Item>(_ state: inout ChecklistState<Item>, acted: ChecklistActed) {
         state.drop(acted.keys)
         state.say(acted.said)
+        state.setRefreshing(true)
+    }
+
+    /// An error, so whether the request landed isn't known: the list has to
+    /// be read before the pressed row can be sent on its own again.
+    static func unconfirmed<Item>(_ state: inout ChecklistState<Item>) {
+        state.say(failed)
+        state.requireRead()
     }
 
     /// The list read again, or nil when that failed. Read: it is the truth —
@@ -43,6 +51,7 @@ enum ChecklistAfterSuccess {
     /// marked stale, unless the list had loaded and every row of it was
     /// acted on, which leaves nothing known to wait.
     static func reloaded<Item>(_ state: inout ChecklistState<Item>, with fetched: [Item]?) -> Next {
+        state.setRefreshing(false)
         if let fetched {
             state.apply(fetched: fetched)
         } else if !state.isEmpty {
@@ -52,11 +61,12 @@ enum ChecklistAfterSuccess {
     }
 
     /// The buttons for a list: its kind's own, but only Cancel while the list
-    /// is stale — "Try again" under the rows brings the rest back.
+    /// is stale ("Try again" under the rows brings the rest back) or being
+    /// read again, when any other press would be ignored.
     static func offered<Item>(
         _ rows: [TaskNotificationList.Row], for state: ChecklistState<Item>
     ) -> [TaskNotificationList.Row] {
-        guard state.isStale else { return rows }
+        guard state.isStale || state.isRefreshing else { return rows }
         return [TaskNotificationList.Row(identifier: NotificationAction.cancel, title: NotificationWords.cancel)]
     }
 
@@ -69,6 +79,7 @@ enum ChecklistAfterSuccess {
     static let failed = "Couldn\u{2019}t confirm that. Try again."
     static let stale = "Couldn\u{2019}t refresh the list"
     static let retry = "Try again"
+    static let refreshing = "Refreshing\u{2026}"
 
     /// "Considered 3", "Did 2", "Logged 4" for a mix: the commit button's
     /// words (`NotificationWords.commitVerb`), in the past.
@@ -102,6 +113,24 @@ enum ChecklistAfterSuccess {
         let did = result.affected > 0 ? "\(withDid ? "Logged" : "Considered") \(result.affected)" : nil
         return [did, BulkConsider.leftForYou(result.stays)].compactMap { $0 }.joined(separator: " \u{00B7} ")
     }
+}
+
+/// Which read of a list counts: only the newest. Each list has its own, so a
+/// press returning to a view that has closed can't discard the reads of the
+/// view opened after it (iOS reuses the controller, not the list).
+struct ChecklistReads {
+    private var newest = 0
+
+    /// A read starts; every earlier one is out of date.
+    mutating func begin() -> Int {
+        newest += 1
+        return newest
+    }
+
+    /// The server acted, or answered another way: reads still out are old.
+    mutating func discard() { newest += 1 }
+
+    func isNewest(_ read: Int) -> Bool { read == newest }
 }
 
 /// What a successful request acted on, whatever the kind of list.
@@ -171,6 +200,4 @@ enum ChecklistPress<Item: ChecklistItem> {
     case refused
     /// No request to make (nothing marked, an unknown button).
     case nothing
-    /// Close and remove the banner; nothing sent.
-    case cancel
 }

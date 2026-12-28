@@ -53,10 +53,15 @@ struct ChecklistFrame<Item: ChecklistItem, RowView: View, SpacerRow: View>: View
             if let notice = state.notice {
                 // What the last press did (NCL-7), now that closing no
                 // longer says it.
-                Text(notice)
-                    .font(.caption.weight(.medium))
-                    .foregroundColor(.primary)
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 6) {
+                    Text(notice)
+                        .font(.caption.weight(.medium))
+                        .foregroundColor(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    // The list is being read again: the buttons come back
+                    // with it.
+                    if state.isRefreshing, !state.isStale { ProgressView().controlSize(.mini) }
+                }
             }
         }
         .padding(.horizontal, 12)
@@ -145,9 +150,13 @@ struct ChecklistFrame<Item: ChecklistItem, RowView: View, SpacerRow: View>: View
     private var footer: some View {
         if state.isStale {
             HStack(spacing: 6) {
-                statusLine(ChecklistAfterSuccess.stale, spinner: false)
-                if let onRetry { pageLink(ChecklistAfterSuccess.retry, action: onRetry) }
+                statusLine(
+                    state.isRefreshing ? ChecklistAfterSuccess.refreshing : ChecklistAfterSuccess.stale,
+                    spinner: state.isRefreshing
+                )
+                if let onRetry, !state.isRefreshing { pageLink(ChecklistAfterSuccess.retry, action: onRetry) }
             }
+            .frame(minHeight: 28)
         }
         switch state.load {
         case .loading:
@@ -227,4 +236,13 @@ protocol LongPressChecklist: AnyObject {
     func fetch() async throws -> [Item]
     var onChange: (() -> Void)? { get set }
     var onRetry: (() -> Void)? { get set }
+    /// This list's own reads: never the controller's, which iOS reuses.
+    var reads: ChecklistReads { get set }
+    /// The server acted: what else on this view was staged for it is spent.
+    func clearStaging()
+}
+
+extension LongPressChecklist {
+    func clearStaging() {}
+    var isRefreshing: Bool { list.isRefreshing }
 }

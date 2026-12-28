@@ -15,6 +15,7 @@ final class NagChecklistModel: ObservableObject {
     var onChange: (() -> Void)?
     /// "Try again" on a list that couldn't be refreshed.
     var onRetry: (() -> Void)?
+    var reads = ChecklistReads()
 
     init(heldKey: String) {
         self.state = NagChecklist.opening(heldKey: heldKey)
