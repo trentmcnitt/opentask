@@ -14,9 +14,10 @@ import Foundation
 /// - the commit — "Consider (N)", "Did (N)" (every mark a prompt's square)
 ///   or "Log (N)" for a mix (`NotificationWords.commitVerb`): ONE
 ///   `bulk/complete` with reminder `ids` and prompt `prompts`;
-/// - the one-day move — "→ Afternoon · 4:00 PM (N)": to the first period that
-///   opens after now AND after every checked row's own period (RM-MOVE-TARGET
-///   on the server); with none, the day's last period ("→ Bedtime · 8:00 PM",
+/// - the one-day move — "→ Afternoon · 4:00 PM (N)": to the first UNFINISHED
+///   period after every checked row's own (`firstPeriod`): the earliest open
+///   one that still has something waiting, else the next to open (Trent,
+///   2026-12-27); with none, the day's last period ("→ Bedtime · 8:00 PM",
 ///   Trent 2026-12-10: "Only up to the last period"), the checked rows already
 ///   in it staying put; absent when every checked row is already in the last
 ///   period (a Bedtime reminder alone shows only the commit and Cancel);
@@ -62,6 +63,11 @@ enum NagChecklist {
         }
     }
 
+    /// The day's groups as one read of this list.
+    static func read(_ groups: [ReminderGroupDTO], now: Date, day: OpenTaskDay) -> ChecklistRead<Item> {
+        ChecklistRead(rows: items(groups, now: now, day: day), unfinished: UnfinishedPeriods(groups))
+    }
+
     /// RULE NCL-8: PERIOD NAMES. Rows from more than one period each end in a
     ///   small grey period label ("· Morning"), grouped in period order; rows
     ///   of one period carry none.
@@ -73,37 +79,69 @@ enum NagChecklist {
         Set(state.rows.map(\.slot.id)).count > 1
     }
 
-    // MARK: - The move's period (RM-MOVE-TARGET)
+    // MARK: - The move's period (RM-MOVE-NEXT)
 
-    /// The first period that opens after now and after every marked row's
-    /// own period, within the OpenTask day; with none, the day's last period.
-    /// Nil with nothing marked or every marked row already in the last period.
-    static func moveTarget(
-        marked: [Item], slots: [TimeSlotDTO], now: Date, day: OpenTaskDay
-    ) -> TimeSlotDTO? {
-        guard !marked.isEmpty else { return nil }
-        return firstPeriod(after: marked.map(\.slot), slots: slots, now: now, day: day)
+    /// The day's unfinished periods: those with anything this checklist would
+    /// list, a High or Urgent reminder included (`PeriodChecklist.items`; the
+    /// web's `unfinishedPeriods`). Its own type, so no caller can pass a
+    /// stand-in for `firstPeriod`'s.
+    struct UnfinishedPeriods: Equatable {
+        private let ids: Set<Int>
+
+        /// From the day's groups (`GET /api/reminders`): all of them, never
+        /// one period's and never this list's rows. Periods still to open
+        /// count too: one can open while the view is up, and must not read
+        /// as finished then.
+        init(_ groups: [ReminderGroupDTO]) {
+            ids = Set(groups.filter { !PeriodChecklist.items($0).isEmpty }.compactMap(\.slot?.id))
+        }
+
+        func contains(_ slot: TimeSlotDTO) -> Bool { ids.contains(slot.id) }
     }
 
-    /// The first period that opens after now and after each of `own`, within
-    /// the OpenTask day; with none, once the day's LAST period (the latest to
-    /// open within the OpenTask day) has opened, that last period, unless
-    /// every one of `own` is in it already — never past it, never tomorrow (Trent, 2026-12-10: "You can't move
-    /// things past the last period. Only up to the last period."). The one
-    /// rule behind this list's move row, the period checklist's
-    /// (`PeriodChecklist.moveTarget`, 2026-12-05) and the banner button's
-    /// (`NotificationActionRunner.moveToNextPeriod`). With `own` empty: only
-    /// a period opening after now.
+    /// Where the move row sends the marked rows (`firstPeriod`). Nil with
+    /// nothing marked or every marked row already in the last period.
+    /// Over the whole day's unfinished periods, from the same read as the
+    /// rows (`State.unfinished`); nil before the first one.
+    static func moveTarget(
+        for state: State, slots: [TimeSlotDTO], now: Date, day: OpenTaskDay
+    ) -> TimeSlotDTO? {
+        let marked = state.marked
+        guard !marked.isEmpty, let unfinished = state.unfinished else { return nil }
+        return firstPeriod(
+            after: marked.map(\.item.slot), slots: slots, unfinished: unfinished, now: now, day: day
+        )
+    }
+
+    /// The first UNFINISHED period after the latest of `own`, within the
+    /// OpenTask day: (1) the earliest that has already opened and still has
+    /// something waiting; (2) with none, the next still to open; (3) with
+    /// none, once the day's LAST period (the latest to open within the
+    /// OpenTask day) has opened, that last period, unless every one of `own`
+    /// is in it already — never past it, never tomorrow. Trent, 2026-12-27:
+    /// "it goes to the next unfinished period, not to the next period that
+    /// has not happened yet"; 2026-12-10: "You can't move things past the
+    /// last period. Only up to the last period." The one rule behind this
+    /// list's move row, the period checklist's (`PeriodChecklist.moveTarget`,
+    /// 2026-12-05) and the banner button's
+    /// (`NotificationActionRunner.moveToNextPeriod`). With `own` empty (a
+    /// period this device doesn't know): only a period opening after now.
     /// (restates RULE RM-MOVE-NEXT, home: src/lib/reminder-move.ts)
     static func firstPeriod(
-        after own: [TimeSlotDTO], slots: [TimeSlotDTO], now: Date, day: OpenTaskDay
+        after own: [TimeSlotDTO], slots: [TimeSlotDTO], unfinished: UnfinishedPeriods, now: Date, day: OpenTaskDay
     ) -> TimeSlotDTO? {
         let nowInto = day.minutesIntoDay(of: now)
         let latestOwn = own.compactMap { $0.startMinutes.map(day.minutesIntoDay) }.max() ?? nowInto
-        let timed = slots.compactMap { slot in slot.startMinutes.map { (slot, day.minutesIntoDay($0)) } }
-        if let next = timed.filter({ $0.1 > nowInto && $0.1 > latestOwn }).min(by: { $0.1 < $1.1 }) {
-            return next.0
-        }
+        let later = slots
+            .compactMap { slot in slot.startMinutes.map { (slot: slot, into: day.minutesIntoDay($0)) } }
+            .filter { $0.into > latestOwn }
+            .sorted { $0.into < $1.into }
+        // THE FLIP POINT: to prefer the current period over the next to open
+        // when every opened one is finished, fall back to
+        // `later.last(where: { $0.into <= nowInto })` here (and in
+        // `nextPeriodMove`, src/lib/reminder-move.ts).
+        if let open = later.first(where: { $0.into <= nowInto && unfinished.contains($0.slot) }) { return open.slot }
+        if let next = later.first(where: { $0.into > nowInto }) { return next.slot }
         guard let last = lastPeriod(slots: slots, day: day),
               let lastInto = last.startMinutes.map(day.minutesIntoDay), nowInto >= lastInto,
               !own.isEmpty, !own.allSatisfy({ $0.id == last.id })
@@ -155,21 +193,13 @@ enum NagChecklist {
         }
     }
 
-    /// The first period opening after now — where a fixed list's "→ Next
-    /// period" sends its one item before the day's last period has opened
-    /// (its own period has opened: a push only comes in an opened period).
-    /// Nil once none opens later: then the runner looks the item's period up
-    /// and moves it into the last period (`firstPeriod`).
-    static func nextPeriod(slots: [TimeSlotDTO], now: Date, day: OpenTaskDay) -> TimeSlotDTO? {
-        firstPeriod(after: [], slots: slots, now: now, day: day)
-    }
-
     // MARK: - The action rows (NCL-4, NCL-6)
 
     static let moveIdentifier = NotificationAction.moveNextPeriod
 
+    /// The commit, the move while `moveTo` (`moveTarget`) names a period, Cancel.
     static func actions(
-        for state: State, slots: [TimeSlotDTO], now: Date, day: OpenTaskDay
+        for state: State, moveTo target: TimeSlotDTO?
     ) -> [TaskNotificationList.Row] {
         let cancel = TaskNotificationList.Row(identifier: NotificationAction.cancel, title: NotificationWords.cancel)
         let marked = state.marked
@@ -178,7 +208,7 @@ enum NagChecklist {
             identifier: NotificationAction.completeChecked,
             title: NotificationWords.counted(verb, marked.count)
         )]
-        if let target = moveTarget(marked: marked.map(\.item), slots: slots, now: now, day: day) {
+        if let target {
             // The rows already in the target stay put (into the day's last
             // period, 2026-12-10), so the count is the ones that go.
             let going = marked.filter { $0.item.slot.id != target.id }.count
@@ -207,7 +237,11 @@ enum NagChecklist {
 
     enum Intent: Equatable {
         case commit
-        case move
+        /// The one-day move, to the period its row NAMED when it was pressed:
+        /// the destination is worked out once, for the title, so a period
+        /// that opened or was finished since can't send the rows anywhere
+        /// the button didn't say.
+        case move(to: TimeSlotDTO)
     }
 
     enum CommitOutcome {
@@ -216,8 +250,7 @@ enum NagChecklist {
         /// stands (it goes when the view closes, NCL-7).
         case sent(reminderIds: [Int], promptKeys: [String], removesOwnBanner: Bool)
         case nothingMarked
-        /// The re-check left nothing to send (or nowhere to move): reload
-        /// with `groups`, stay open.
+        /// The re-check left nothing to send: reload with `groups`, stay open.
         case nothingLeft(groups: [ReminderGroupDTO])
         /// A refused batch (4xx): reload, stay open.
         case refused
@@ -227,7 +260,7 @@ enum NagChecklist {
     /// in ONE request: the commit's `bulk/complete`, or the move.
     /// (restates RULE NCL-5, home: ios/Shared/PeriodChecklist.swift)
     static func commit(
-        _ intent: Intent, state: State, slots: [TimeSlotDTO], now: Date, day: OpenTaskDay, api: NagChecklistAPI
+        _ intent: Intent, state: State, now: Date, day: OpenTaskDay, api: NagChecklistAPI
     ) async throws -> CommitOutcome {
         let marked = state.marked
         guard !marked.isEmpty else { return .nothingMarked }
@@ -238,16 +271,14 @@ enum NagChecklist {
             )
             var send = marked.compactMap { entry in live[entry.item.checklistKey].map { ($0, entry.mark) } }
             guard !send.isEmpty else { return .nothingLeft(groups: groups) }
-            // The move: worked out from the rows as they are now. A row
-            // already in the target (the day's last period, 2026-12-10) stays
-            // where it is — the server refuses the whole move for it.
-            var target: TimeSlotDTO?
-            if intent == .move {
-                guard let to = moveTarget(marked: send.map(\.0), slots: slots, now: now, day: day) else {
-                    return .nothingLeft(groups: groups)
-                }
-                target = to
-                send = send.filter { $0.0.slot.id != to.id }
+            // A row already in the move's period (the day's last, 2026-12-10,
+            // or moved there elsewhere) stays where it is: the server refuses
+            // the whole move for it. So does one moved PAST it on another
+            // device: Next period never takes an item back.
+            if case .move(let target) = intent {
+                let into = { (slot: TimeSlotDTO) in slot.startMinutes.map(day.minutesIntoDay) ?? 0 }
+                send = send.filter { $0.0.slot.id != target.id && into($0.0.slot) < into(target) }
+                guard !send.isEmpty else { return .nothingLeft(groups: groups) }
             }
 
             var ids: [Int] = []
@@ -265,8 +296,7 @@ enum NagChecklist {
             case .commit:
                 let affected = try await api.completeChecklist(ids: ids, prompts: prompts)
                 guard affected > 0 else { return .nothingLeft(groups: groups) }
-            case .move:
-                guard let target else { return .nothingLeft(groups: groups) }
+            case .move(let target):
                 _ = try await api.moveForToday(ids: ids, promptKeys: keys, slotId: target.id)
             }
             return .sent(reminderIds: ids, promptKeys: keys, removesOwnBanner: own)

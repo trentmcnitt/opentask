@@ -29,6 +29,8 @@ final class PeriodChecklistModel: ObservableObject {
     /// "Try again" on a list that couldn't be refreshed.
     var onRetry: (() -> Void)?
     var reads = ChecklistReads()
+    /// The period the "→" row on screen names: what a press moves to.
+    var moveTo: TimeSlotDTO?
 
     init(slotId: Int, slotLabel: String, expectedCount: Int) {
         self.slotId = slotId
@@ -54,8 +56,8 @@ final class PeriodChecklistModel: ObservableObject {
 extension PeriodChecklistModel: LongPressChecklist {
     var list: PeriodChecklist.State { state }
     func edit(_ change: (inout PeriodChecklist.State) -> Void) { update(change) }
-    func fetch() async throws -> [PeriodChecklist.Item] {
-        PeriodChecklist.items(try await APIClient.shared.fetchSlotGroup(slotId: slotId))
+    func fetch() async throws -> ChecklistRead<PeriodChecklist.Item> {
+        PeriodChecklist.read(try await APIClient.shared.fetchReminderGroups(), slotId: slotId)
     }
 }
 

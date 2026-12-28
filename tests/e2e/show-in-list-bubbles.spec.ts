@@ -140,8 +140,8 @@ test("a quota prompt's bubble: Show in list lands on its chip on the Quotas tab"
   }
 })
 
-// Pinned before and after the day's last period opens: after, the actions
-// line's Next period names the last period (RULE RM-MOVE-SWEEP, 2026-12-10).
+// Pinned before and after the day's last period opens: into a period already
+// open the actions line's Next period names it (RULE RM-MOVE-SWEEP, 2026-12-27).
 for (const [when, hour, minute] of [
   ['10:00', 10, 0],
   ['21:30', 21, 30],

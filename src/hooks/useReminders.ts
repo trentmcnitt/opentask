@@ -1,13 +1,14 @@
 'use client'
 
 import type { SegmentKind, SegmentLeft, SegmentState, UpcomingSection } from '@/lib/task-segments'
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { groupBySlot, parseHHMM, type TimeSlot } from '@/lib/time-slot-assign'
 import type { Task } from '@/types'
 import { showToast } from '@/lib/toast'
 import { bulkSweep, NO_STAYS, staysForYou, type StayCounts } from '@/lib/bulk-consider'
 import { summarizeReminders, type RemindersSummary } from '@/lib/reminders-summary'
 import { useDayStart } from '@/components/PreferencesProvider'
+import { usePagerClock } from '@/hooks/usePagerClock'
 import { applyPromptMoves, groupWaiting, type QuotaPrompt } from '@/lib/quota-prompts'
 import { createLatestRequestGuard } from '@/lib/refresh-guards'
 import { PinnedUndone, SettlingConsiders, restoreInPlace } from '@/lib/reminder-undo'
@@ -15,7 +16,12 @@ import { applyPromptIntents, completionRequest, type PromptIntent } from '@/lib/
 import { REMINDERS_URL } from '@/lib/reminders-query'
 import { ghostRows } from '@/lib/row-ghost'
 import { AGED_OUT_ENABLED, AGED_OUT_QUERY } from '@/lib/aged-out'
-import { applyDayMoves, moveMessage } from '@/lib/reminder-move'
+import {
+  applyDayMoves,
+  moveMessage,
+  unfinishedPeriods,
+  type UnfinishedPeriods,
+} from '@/lib/reminder-move'
 import {
   activePending,
   addPending,
@@ -91,7 +97,7 @@ interface UseRemindersOptions {
    * server's next payload confirms it.
    */
   timeSlots?: TimeSlot[]
-  timezone?: string
+  timezone: string
   /**
    * A considered row's ghost fades where it was (`src/lib/row-ghost.ts`) —
    * the /reminders page. The dashboard's card has no leaving animation.
@@ -159,11 +165,19 @@ export interface UseRemindersReturn {
   remove: (tasks: Task[], quotas?: DeletedQuota[]) => Promise<void>
   /**
    * The one-day move (2026-11-21): reminders and quota prompts waiting today
-   * to a LATER period, for today only (`POST /api/reminders/move`, one undo
+   * to another period, for today only (`POST /api/reminders/move`, one undo
    * entry). The caller offers only `movePeriodsToday`'s periods
    * (`src/lib/reminder-move.ts`); see `useMoveForToday`.
    */
   moveForToday: (tasks: Task[], prompts: QuotaPrompt[], to: TimeSlot) => Promise<void>
+  /** The day's periods with something waiting, from every group: what Next period looks at (RULE RM-MOVE-NEXT). */
+  unfinished: UnfinishedPeriods
+  /**
+   * The surface's clock (`usePagerClock`): moves when a period opens, the day
+   * turns or the app comes back. Next period reads it, so its word, name and
+   * press follow a period opening with no change in the data.
+   */
+  now: Date
   refresh: () => Promise<void>
   /** Reminders with no occurrence today — reachable, never counted. */
   notToday: Task[]
@@ -901,6 +915,12 @@ export function useReminders({
     [completeMany],
   )
 
+  const unfinished = useMemo(() => unfinishedPeriods(groups), [groups])
+  const { now } = usePagerClock(
+    (timeSlots ?? []).map((s) => s.start_time),
+    timezone,
+    useDayStart(),
+  )
   const total = groups.reduce((sum, group) => sum + groupWaiting(group), 0)
 
   return {
@@ -922,6 +942,8 @@ export function useReminders({
     putBackPrompt,
     remove,
     moveForToday,
+    unfinished,
+    now,
     refresh,
     notToday,
     taskSegments,
@@ -936,7 +958,7 @@ interface OptimisticDeps {
   writeGroups: (next: ReminderGroup[]) => void
   groupsRef: React.MutableRefObject<ReminderGroup[]>
   refresh: () => Promise<void>
-  callbacksRef: React.MutableRefObject<UseRemindersOptions>
+  callbacksRef: React.MutableRefObject<Pick<UseRemindersOptions, 'onUndo' | 'onCompleted'>>
 }
 
 /** A put-back takes its row out of the settling considers (`SettlingConsiders`). */
@@ -1090,7 +1112,7 @@ function useRemove({
 
 /**
  * THE ONE-DAY MOVE (2026-11-21, `POST /api/reminders/move`): reminders and
- * quota prompts waiting today, to a later period for today only. Trent: a
+ * quota prompts waiting today, to another period for today only. Trent: a
  * reminder that couldn't be done yet nagged all morning, and "Considered"
  * was the only answer though it still needed doing that day.
  *
@@ -1105,8 +1127,7 @@ function useRemove({
  * the undo lands; it waits for the move's request first, so it can never
  * undo whatever came before. A failed move puts the rows back where they
  * were (not the snapshot: other rows may have changed since) and says why —
- * most often a period that started meanwhile ("Afternoon has already
- * started").
+ * most often an item handled or moved on another device meanwhile.
  */
 function useMoveForToday({
   dayMovesRef,

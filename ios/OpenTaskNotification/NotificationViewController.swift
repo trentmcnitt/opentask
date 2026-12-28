@@ -242,9 +242,9 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
         let read = model.reads.begin()
         Task {
             do {
-                let rows = try await model.fetch()
+                let fetched = try await model.fetch()
                 guard model.reads.isNewest(read) else { return }
-                model.edit { $0.apply(fetched: rows) }
+                model.edit { $0.apply(fetched: fetched.rows, unfinished: fetched.unfinished) }
                 // Not while a press is out: this read may be older than it.
                 if openList === model, let openId, !actionInFlight { setUnconfirmed(openId, false) }
             } catch {
@@ -260,15 +260,15 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
     private func reload<List: LongPressChecklist>(_ model: List) async -> ChecklistAfterSuccess.Next {
         let read = model.reads.begin()
         model.edit { $0.setRefreshing(true) }
-        var rows: [List.Item]?
+        var fetched: ChecklistRead<List.Item>?
         do {
-            rows = try await model.fetch()
+            fetched = try await model.fetch()
         } catch {
             print("[OpenTask] Checklist refresh error: \(error)")
         }
         guard model.reads.isNewest(read) else { return .stay }
         var next = ChecklistAfterSuccess.Next.stay
-        model.edit { next = ChecklistAfterSuccess.reloaded(&$0, with: rows) }
+        model.edit { next = ChecklistAfterSuccess.reloaded(&$0, with: fetched) }
         return next
     }
 
@@ -301,16 +301,21 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
     /// Consider / Did / Log (N), → <period> (N), Consider all, Cancel.
     private func setSlotActions() {
         guard let model = checklistModel else { return }
-        let target = PeriodChecklist.moveTarget(
-            slotId: model.slotId, slots: TimeSlotStore.cachedSlots, now: Date(), day: DayStartStore.current
+        let moveTo = PeriodChecklist.moveTarget(
+            for: model.state, slotId: model.slotId, slots: TimeSlotStore.cachedSlots,
+            now: Date(), day: DayStartStore.current
         )
-        offer(PeriodChecklist.actions(for: model.state, moveTo: target), for: model.list)
+        if offer(PeriodChecklist.actions(for: model.state, moveTo: moveTo), for: model.list) { model.moveTo = moveTo }
     }
 
-    /// The live menu for a list: only Cancel while it is stale
-    /// (`ChecklistAfterSuccess.offered`).
-    private func offer<Item>(_ rows: [TaskNotificationList.Row], for list: ChecklistState<Item>) {
-        extensionContext?.notificationActions = notificationActions(ChecklistAfterSuccess.offered(rows, for: list))
+    /// The live menu for a list (`ChecklistAfterSuccess.offered`: only Cancel
+    /// while it is stale, untouched while it is read again after a press).
+    /// Returns whether the menu was written.
+    @discardableResult
+    private func offer<Item>(_ rows: [TaskNotificationList.Row], for list: ChecklistState<Item>) -> Bool {
+        guard let offered = ChecklistAfterSuccess.offered(rows, for: list) else { return false }
+        extensionContext?.notificationActions = notificationActions(offered)
+        return true
     }
 
     /// Called when the user taps an action button while the extension is visible.
@@ -328,20 +333,17 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
         // sends nothing — the overdue checklist's unloaded-list shortcut
         // would otherwise send the same Done twice and step a repeating task
         // two occurrences.
-        //
-        // But not Cancel once the server has acted: it is the only button
-        // while the list is read again.
-        let cancelsRefresh = response.actionIdentifier == NotificationAction.cancel
-            && (openList as? any LongPressChecklist)?.isRefreshing == true
-        guard !actionInFlight || cancelsRefresh else {
+        // Cancel too: a quick second tap must not clear a banner with rows
+        // still waiting. ("Try again" is no action, so Cancel works then.)
+        guard !actionInFlight else {
             originalCompletion(.doNotDismiss)
             return
         }
-        if !cancelsRefresh { actionInFlight = true }
+        actionInFlight = true
         // The only place iOS is answered, once per press.
         Task {
             let option = await answer(response)
-            if !cancelsRefresh { actionInFlight = false }
+            actionInFlight = false
             originalCompletion(option)
         }
     }
@@ -352,11 +354,18 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
             // A body tap opens the app; forwarding is safe because nothing
             // was sent here (the push checklist and the Due page too).
             if bodyTap { return .dismissAndForwardAction }
-            return await settle(model, response) { try await self.pressPeriod(response.actionIdentifier, model) }
+            // The period the pressed row named, before anything redraws it.
+            let moveTo = model.moveTo
+            return await settle(model, response) {
+                try await self.pressPeriod(response.actionIdentifier, model, moveTo: moveTo)
+            }
         }
         if let model = nagModel {
             if bodyTap { return .dismissAndForwardAction }
-            return await settle(model, response) { try await self.pressNag(response.actionIdentifier, model) }
+            let moveTo = model.moveTo
+            return await settle(model, response) {
+                try await self.pressNag(response.actionIdentifier, model, moveTo: moveTo)
+            }
         }
         if deadlinesModel != nil {
             // Read-only (RULE DUE-LONGPRESS): no buttons, nothing to send. The
@@ -412,11 +421,11 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
         switch result {
         case .nothing:
             return .doNotDismiss
-        case .nothingLeft(let rows):
+        case .nothingLeft(let fetched):
             model.reads.discard()
             model.edit {
                 $0.say(ChecklistAfterSuccess.nothingSent)
-                next = ChecklistAfterSuccess.reloaded(&$0, with: rows)
+                next = ChecklistAfterSuccess.reloaded(&$0, with: fetched)
             }
         case .refused:
             model.edit { $0.say(ChecklistAfterSuccess.nothingSent) }
@@ -515,36 +524,35 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
     /// Consider / Did / Log (N), → <period> (N), Cancel (`NagChecklist.actions`).
     private func setNagActions() {
         guard let model = nagModel else { return }
-        offer(
-            NagChecklist.actions(
-                for: model.state, slots: TimeSlotStore.cachedSlots, now: Date(), day: DayStartStore.current
-            ),
-            for: model.list
+        let moveTo = NagChecklist.moveTarget(
+            for: model.state, slots: TimeSlotStore.cachedSlots, now: Date(), day: DayStartStore.current
         )
+        if offer(NagChecklist.actions(for: model.state, moveTo: moveTo), for: model.list) { model.moveTo = moveTo }
     }
 
     /// The push checklist's buttons: the commit or the move, re-checked and
     /// sent in one request. (Cancel is `settle`'s.)
     private func pressNag(
-        _ button: String, _ model: NagChecklistModel
+        _ button: String, _ model: NagChecklistModel, moveTo: TimeSlotDTO?
     ) async throws -> ChecklistPress<NagChecklist.Item> {
         let intent: NagChecklist.Intent
         switch button {
         case NotificationAction.completeChecked: intent = .commit
-        case NotificationAction.moveNextPeriod: intent = .move
+        case NotificationAction.moveNextPeriod:
+            guard let moveTo else { return .nothing }
+            intent = .move(to: moveTo)
         default: return .nothing
         }
         let marks = model.state.marks
         switch try await NagChecklist.commit(
-            intent, state: model.state, slots: TimeSlotStore.cachedSlots, now: Date(),
-            day: DayStartStore.current, api: APIClient.shared
+            intent, state: model.state, now: Date(), day: DayStartStore.current, api: APIClient.shared
         ) {
         case .sent(let reminderIds, let promptKeys, let spendsOwn):
             return .acted(.reminders(reminderIds, promptKeys, intent: intent, marks: marks, spendsOwnBanner: spendsOwn))
         case .nothingMarked:
             return .nothing
         case .nothingLeft(let groups):
-            return .nothingLeft(NagChecklist.items(groups, now: Date(), day: DayStartStore.current))
+            return .nothingLeft(NagChecklist.read(groups, now: Date(), day: DayStartStore.current))
         case .refused:
             return .refused
         }
@@ -553,15 +561,20 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
     /// The period checklist's buttons: the commit, the one-day move
     /// (2026-12-05), Consider all. (Cancel is `settle`'s.)
     private func pressPeriod(
-        _ button: String, _ model: PeriodChecklistModel
+        _ button: String, _ model: PeriodChecklistModel, moveTo: TimeSlotDTO?
     ) async throws -> ChecklistPress<PeriodChecklist.Item> {
         let state = model.state
         switch button {
         case NotificationAction.completeChecked, NagChecklist.moveIdentifier:
-            let intent: NagChecklist.Intent = button == NagChecklist.moveIdentifier ? .move : .commit
+            let intent: NagChecklist.Intent
+            if button == NagChecklist.moveIdentifier {
+                guard let moveTo else { return .nothing }
+                intent = .move(to: moveTo)
+            } else {
+                intent = .commit
+            }
             switch try await PeriodChecklist.commit(
-                intent, state: state, slotId: model.slotId, slots: TimeSlotStore.cachedSlots,
-                now: Date(), day: DayStartStore.current, api: APIClient.shared
+                intent, state: state, slotId: model.slotId, api: APIClient.shared
             ) {
             case .sent(let reminderIds, let promptKeys, let periodEmpty):
                 return .acted(.reminders(
@@ -569,8 +582,8 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
                 ))
             case .nothingMarked:
                 return .nothing
-            case .nothingLeft(let current):
-                return .nothingLeft(PeriodChecklist.items(current))
+            case .nothingLeft(let groups):
+                return .nothingLeft(PeriodChecklist.read(groups, slotId: model.slotId))
             case .refused:
                 return .refused
             }
@@ -751,7 +764,7 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
             // `settle`.
             switch try await OverdueChecklist.sweep(button, state: state, api: APIClient.shared) {
             case .swept(let result): return .acted(.sweep(result, heldId: state.heldId))
-            case .changed(let current): return .nothingLeft(OverdueChecklist.rows(current))
+            case .changed(let current): return .nothingLeft(ChecklistRead(rows: OverdueChecklist.rows(current)))
             case .none: return .nothing
             }
         case .complete, .snooze:
@@ -767,7 +780,7 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
             case .nothingChecked:
                 return .nothing
             case .nothingLeft(let current):
-                return .nothingLeft(OverdueChecklist.rows(current))
+                return .nothingLeft(ChecklistRead(rows: OverdueChecklist.rows(current)))
             case .refused:
                 return .refused
             }

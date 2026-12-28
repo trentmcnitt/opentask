@@ -13,6 +13,8 @@ final class ChecklistAfterSuccessTests: XCTestCase {
 
     private func items(_ numbers: some Sequence<Int>) -> [Plain] { numbers.map { Plain(n: $0) } }
 
+    private func read(_ numbers: some Sequence<Int>) -> ChecklistRead<Plain> { ChecklistRead(rows: items(numbers)) }
+
     private func list(_ count: Int, held: Int? = nil) -> ChecklistState<Plain> {
         var state = ChecklistState<Plain>(rows: [], load: .loading, heldKey: held.map { "k\($0)" })
         state.apply(fetched: items(1 ... count))
@@ -52,7 +54,7 @@ final class ChecklistAfterSuccessTests: XCTestCase {
         XCTAssertEqual(state.page, 2)
         ChecklistAfterSuccess.handled(&state, acted: acted([13, 14]))
         XCTAssertEqual(state.page, 1)
-        XCTAssertEqual(ChecklistAfterSuccess.reloaded(&state, with: items(1 ... 3)), .stay)
+        XCTAssertEqual(ChecklistAfterSuccess.reloaded(&state, with: read(1 ... 3)), .stay)
         XCTAssertEqual(state.page, 0)
     }
 
@@ -61,16 +63,16 @@ final class ChecklistAfterSuccessTests: XCTestCase {
     func testNCL7_staysWithWhatStillWaitsAndClosesWhenNothingDoes() {
         var state = list(2)
         ChecklistAfterSuccess.handled(&state, acted: acted([1]))
-        XCTAssertEqual(ChecklistAfterSuccess.reloaded(&state, with: items([2])), .stay)
+        XCTAssertEqual(ChecklistAfterSuccess.reloaded(&state, with: read([2])), .stay)
         XCTAssertEqual(state.rows.map(\.n), [2])
         ChecklistAfterSuccess.handled(&state, acted: acted([2]))
-        XCTAssertEqual(ChecklistAfterSuccess.reloaded(&state, with: []), .close)
+        XCTAssertEqual(ChecklistAfterSuccess.reloaded(&state, with: read([])), .close)
     }
 
     func testNCL7_aRowThatCameInMeanwhileKeepsItOpen() {
         var state = list(1)
         ChecklistAfterSuccess.handled(&state, acted: acted([1]))
-        XCTAssertEqual(ChecklistAfterSuccess.reloaded(&state, with: items([9])), .stay)
+        XCTAssertEqual(ChecklistAfterSuccess.reloaded(&state, with: read([9])), .stay)
     }
 
     /// Moved into a period that is already open, or a repeat whose next
@@ -79,7 +81,7 @@ final class ChecklistAfterSuccessTests: XCTestCase {
         var state = list(2, held: 1)
         state.toggle("k1")
         ChecklistAfterSuccess.handled(&state, acted: acted([1]))
-        XCTAssertEqual(ChecklistAfterSuccess.reloaded(&state, with: items([2, 1])), .stay)
+        XCTAssertEqual(ChecklistAfterSuccess.reloaded(&state, with: read([2, 1])), .stay)
         XCTAssertEqual(state.rows.map(\.n), [1, 2])
         XCTAssertNil(state.mark(of: "k1"))
     }
@@ -88,7 +90,7 @@ final class ChecklistAfterSuccessTests: XCTestCase {
         var state = list(3)
         ChecklistAfterSuccess.handled(&state, acted: acted([1]))
         state.toggle("k3")
-        _ = ChecklistAfterSuccess.reloaded(&state, with: items([2, 3]))
+        _ = ChecklistAfterSuccess.reloaded(&state, with: read([2, 3]))
         XCTAssertEqual(state.marked.map(\.item.n), [3])
     }
 
@@ -103,7 +105,7 @@ final class ChecklistAfterSuccessTests: XCTestCase {
         XCTAssertFalse(acted.spendsOwnBanner)
         ChecklistAfterSuccess.handled(&state, acted: acted)
         XCTAssertEqual(state.rows.map(\.checklistKey), ["r:3"])
-        XCTAssertEqual(ChecklistAfterSuccess.reloaded(&state, with: [.reminder(reminder(3, priority: 3))]), .stay)
+        XCTAssertEqual(ChecklistAfterSuccess.reloaded(&state, with: ChecklistRead(rows: [.reminder(reminder(3, priority: 3))])), .stay)
 
         // Pressed again from the banner's plain title: nothing to take.
         let none = ChecklistActed.considerAll(
@@ -129,11 +131,11 @@ final class ChecklistAfterSuccessTests: XCTestCase {
         XCTAssertNil(state.headerCount(noun: "waiting"))
         let done = TaskNotificationList.Row(identifier: NotificationAction.done, title: "Done")
         XCTAssertEqual(
-            ChecklistAfterSuccess.offered([done], for: state).map(\.identifier), [NotificationAction.cancel]
+            ChecklistAfterSuccess.offered([done], for: state)?.map(\.identifier), [NotificationAction.cancel]
         )
 
         // "Try again" lands: everything is back.
-        XCTAssertEqual(ChecklistAfterSuccess.reloaded(&state, with: items([3, 4])), .stay)
+        XCTAssertEqual(ChecklistAfterSuccess.reloaded(&state, with: read([3, 4])), .stay)
         XCTAssertFalse(state.isStale)
         XCTAssertEqual(ChecklistAfterSuccess.offered([done], for: state), [done])
     }
@@ -172,7 +174,7 @@ final class ChecklistAfterSuccessTests: XCTestCase {
         XCTAssertEqual(said([], ["qa"]), "Did 1")
         XCTAssertEqual(said([1], ["qa"]), "Logged 2")
         XCTAssertEqual(said([1], []), "Considered 1", "only what the re-check sent")
-        XCTAssertEqual(said([1, 2], ["qa"], .move), "Moved 3")
+        XCTAssertEqual(said([1, 2], ["qa"], .move(to: TimeSlotDTO(id: 5, label: "Afternoon", startTime: "16:00"))), "Moved 3")
         XCTAssertEqual(
             ChecklistActed.reminders([1], ["qa"], intent: .commit, marks: marks, spendsOwnBanner: true).keys,
             ["r:1", "qa"]
@@ -190,20 +192,23 @@ final class ChecklistAfterSuccessTests: XCTestCase {
 
     // MARK: - NCL-7 while the list is read again
 
-    func testNCL7_onlyCancelIsOfferedWhileTheListIsReadAgain() {
+    func testNCL7_theMenuIsLeftAloneWhileTheListIsReadAgain() {
         let done = TaskNotificationList.Row(identifier: NotificationAction.done, title: "Done")
-        func offered(_ state: ChecklistState<Plain>) -> [String] {
-            ChecklistAfterSuccess.offered([done], for: state).map(\.identifier)
+        func offered(_ state: ChecklistState<Plain>) -> [String]? {
+            ChecklistAfterSuccess.offered([done], for: state)?.map(\.identifier)
         }
         var state = list(3)
         XCTAssertEqual(offered(state), [NotificationAction.done])
         ChecklistAfterSuccess.handled(&state, acted: acted([1]))
-        XCTAssertEqual(offered(state), [NotificationAction.cancel])
-        _ = ChecklistAfterSuccess.reloaded(&state, with: items([2, 3]))
+        XCTAssertNil(offered(state), "Cancel must not move under a quick second tap")
+        _ = ChecklistAfterSuccess.reloaded(&state, with: read([2, 3]))
         XCTAssertEqual(offered(state), [NotificationAction.done])
         ChecklistAfterSuccess.handled(&state, acted: acted([2]))
         _ = ChecklistAfterSuccess.reloaded(&state, with: nil)
         XCTAssertFalse(state.isRefreshing, "Try again is offered, not a spinner")
+        XCTAssertEqual(offered(state), [NotificationAction.cancel])
+        state.setRefreshing(true)
+        XCTAssertEqual(offered(state), [NotificationAction.cancel], "during Try again too")
     }
 
     func testNCL7_onlyTheNewestReadOfItsOwnListCounts() {

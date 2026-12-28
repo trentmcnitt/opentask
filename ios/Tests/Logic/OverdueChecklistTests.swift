@@ -545,7 +545,7 @@ final class OverdueChecklistTests: XCTestCase {
         XCTAssertEqual(api.calls, [.fetch])
 
         var next = ChecklistAfterSuccess.Next.close
-        state.edit { next = ChecklistAfterSuccess.reloaded(&$0, with: OverdueChecklist.rows(current)) }
+        state.edit { next = ChecklistAfterSuccess.reloaded(&$0, with: ChecklistRead(rows: OverdueChecklist.rows(current))) }
         XCTAssertEqual(next, .stay)
         XCTAssertFalse(state.list.isUnconfirmed)
         XCTAssertTrue(state.checked.isEmpty, "he marks it again to act on it again")

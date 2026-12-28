@@ -393,6 +393,9 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
                 }
             } catch {
                 print("[OpenTask] Notification action error (\(categoryId)): \(error)")
+                if response.actionIdentifier == NotificationAction.moveNextPeriod {
+                    postLocalNotice(NotificationActionRunner.moveFailedMessage, identifier: "move-failed")
+                }
             }
             // The reconcile runs alongside the badge refresh, so the two
             // requests don't queue up inside iOS's background-action time.

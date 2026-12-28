@@ -663,10 +663,10 @@ final class APIClient {
         let slotLabel: String
     }
 
-    /// Move reminders and/or quota prompts waiting today to a later period,
+    /// Move reminders and/or quota prompts waiting today to another period,
     /// for today only (`POST /api/reminders/move`; RM-MOVE-* on the server).
-    /// One undo entry; a 400 when an item isn't waiting or the period isn't
-    /// one that opens later today than its own.
+    /// One undo entry; a 400 when an item isn't waiting today, is in
+    /// Anytime, or is already in that period.
     @discardableResult
     func moveForToday(ids: [Int], promptKeys: [String], slotId: Int) async throws -> MoveResult {
         let data = try await post(

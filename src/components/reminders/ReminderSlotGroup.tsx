@@ -14,6 +14,7 @@ import { ReminderRow, type ReminderRowHandlers } from '@/components/reminders/Re
 import type { Task } from '@/types'
 import type { TimeSlot } from '@/lib/time-slot-assign'
 import { NextPeriodSweep } from '@/components/reminders/NextPeriodMove'
+import type { UnfinishedPeriods } from '@/lib/reminder-move'
 import { CheckAllLine, CheckAllNote } from '@/components/QueueSelect'
 import { allChecked, checkedCount } from '@/lib/check-all'
 import { bulkSweep, checkAllIds, checkAllNote } from '@/lib/bulk-consider'
@@ -368,6 +369,10 @@ export interface SlotMove {
    *  `checkable` is what Check all takes (RULE REM-BULK-SKIPS-HIGH). */
   onCheckAll: (ids: (number | string)[], checkable: (number | string)[]) => void
   timeSlots: readonly TimeSlot[]
+  /** The whole day's unfinished periods (`useReminders().unfinished`). */
+  unfinished: UnfinishedPeriods
+  /** The clock those are read against (`useReminders().now`). */
+  now: Date
   timezone: string
 }
 
@@ -399,8 +404,8 @@ function SlotCheckAllNote({
 
 /**
  * A period header's sweeps while something waits: Next period (the period's
- * waiting items to the next period, a hold for the others; none with no
- * later period) and Consider all, icon-only below `sm`. While selecting:
+ * waiting items to the first unfinished period after it, a hold for the
+ * others; none with nowhere later to go) and Consider all, icon-only below `sm`. While selecting:
  * "2 of 7 · Check all" for this period instead (the bar has the verbs).
  */
 function SlotHeaderSweeps({
@@ -443,6 +448,8 @@ function SlotHeaderSweeps({
           group={group}
           label={label}
           timeSlots={move.timeSlots}
+          unfinished={move.unfinished}
+          now={move.now}
           timezone={move.timezone}
           onMove={move.onMove}
           className={SLOT_SWEEP_CLASS}

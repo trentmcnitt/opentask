@@ -58,8 +58,8 @@ struct ChecklistFrame<Item: ChecklistItem, RowView: View, SpacerRow: View>: View
                         .font(.caption.weight(.medium))
                         .foregroundColor(.primary)
                         .fixedSize(horizontal: false, vertical: true)
-                    // The list is being read again: the buttons come back
-                    // with it.
+                    // The list is being read again: presses are ignored
+                    // until it is back.
                     if state.isRefreshing, !state.isStale { ProgressView().controlSize(.mini) }
                 }
             }
@@ -233,7 +233,7 @@ protocol LongPressChecklist: AnyObject {
     /// menu, the size, the kept marks).
     func edit(_ change: (inout ChecklistState<Item>) -> Void)
     /// The list as the server has it now, in this kind's order.
-    func fetch() async throws -> [Item]
+    func fetch() async throws -> ChecklistRead<Item>
     var onChange: (() -> Void)? { get set }
     var onRetry: (() -> Void)? { get set }
     /// This list's own reads: never the controller's, which iOS reuses.
@@ -244,5 +244,4 @@ protocol LongPressChecklist: AnyObject {
 
 extension LongPressChecklist {
     func clearStaging() {}
-    var isRefreshing: Bool { list.isRefreshing }
 }

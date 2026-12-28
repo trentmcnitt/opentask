@@ -50,24 +50,31 @@ enum ChecklistAfterSuccess {
     /// waiting and listed. Failed: what is left of the old list stays drawn,
     /// marked stale, unless the list had loaded and every row of it was
     /// acted on, which leaves nothing known to wait.
-    static func reloaded<Item>(_ state: inout ChecklistState<Item>, with fetched: [Item]?) -> Next {
+    static func reloaded<Item>(_ state: inout ChecklistState<Item>, with fetched: ChecklistRead<Item>?) -> Next {
         state.setRefreshing(false)
         if let fetched {
-            state.apply(fetched: fetched)
+            state.apply(fetched: fetched.rows, unfinished: fetched.unfinished)
         } else if !state.isEmpty {
             state.refreshFailed()
         }
         return state.isEmpty ? .close : .stay
     }
 
-    /// The buttons for a list: its kind's own, but only Cancel while the list
-    /// is stale ("Try again" under the rows brings the rest back) or being
-    /// read again, when any other press would be ignored.
+    /// The buttons for a list, or nil to leave the menu as it is.
+    ///
+    /// Its kind's own; only Cancel while the list is stale ("Try again" under
+    /// the rows brings the rest back). While the list is read again after a
+    /// press, the menu isn't touched: presses are ignored until the read
+    /// lands, and with the marks gone Cancel would move up to where the
+    /// pressed button was, so a quick second tap would clear a banner with
+    /// rows still waiting.
     static func offered<Item>(
         _ rows: [TaskNotificationList.Row], for state: ChecklistState<Item>
-    ) -> [TaskNotificationList.Row] {
-        guard state.isStale || state.isRefreshing else { return rows }
-        return [TaskNotificationList.Row(identifier: NotificationAction.cancel, title: NotificationWords.cancel)]
+    ) -> [TaskNotificationList.Row]? {
+        if state.isStale {
+            return [TaskNotificationList.Row(identifier: NotificationAction.cancel, title: NotificationWords.cancel)]
+        }
+        return state.isRefreshing ? nil : rows
     }
 
     // MARK: - The line under the list
@@ -115,6 +122,15 @@ enum ChecklistAfterSuccess {
     }
 }
 
+/// One read of a list: its rows and, for a list of reminders, the day's
+/// unfinished periods from the same answer, so the "→ <period>" row is never
+/// worked out from an older day than the rows (RULE RM-MOVE-NEXT, home:
+/// src/lib/reminder-move.ts).
+struct ChecklistRead<Item: ChecklistItem> {
+    let rows: [Item]
+    var unfinished: NagChecklist.UnfinishedPeriods?
+}
+
 /// Which read of a list counts: only the newest. Each list has its own, so a
 /// press returning to a view that has closed can't discard the reads of the
 /// view opened after it (iOS reuses the controller, not the list).
@@ -157,9 +173,9 @@ extension ChecklistActed {
         let keys = ids.map(NagChecklist.reminderKey) + promptKeys
         return ChecklistActed(
             keys: Set(keys),
-            said: intent == .move
-                ? ChecklistAfterSuccess.moved(keys.count)
-                : ChecklistAfterSuccess.committed(keys.map { marks[$0] ?? .check }),
+            said: intent == .commit
+                ? ChecklistAfterSuccess.committed(keys.map { marks[$0] ?? .check })
+                : ChecklistAfterSuccess.moved(keys.count),
             taskIds: ids, promptKeys: promptKeys, spendsOwnBanner: spendsOwnBanner
         )
     }
@@ -195,7 +211,7 @@ extension ChecklistActed {
 enum ChecklistPress<Item: ChecklistItem> {
     case acted(ChecklistActed)
     /// Nothing was sent; the list as the re-check found it.
-    case nothingLeft([Item])
+    case nothingLeft(ChecklistRead<Item>)
     /// The server refused the batch (4xx), or acted on nothing: read again.
     case refused
     /// No request to make (nothing marked, an unknown button).

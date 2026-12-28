@@ -19,7 +19,13 @@
  */
 import { openTaskDayOf, periodOpensAt } from '@/lib/opentask-day'
 import { byPriorityRank } from '@/lib/priority'
-import { applyPromptMoves, promptWaiting, type PromptGroup } from '@/lib/quota-prompts'
+import {
+  applyPromptMoves,
+  groupWaiting,
+  promptWaiting,
+  type CountableGroup,
+  type PromptGroup,
+} from '@/lib/quota-prompts'
 import { parseHHMM, type TimeSlot } from '@/lib/time-slot-assign'
 
 /** When `slot` opens on the OpenTask day `date`; null for an unparseable start. */
@@ -78,14 +84,31 @@ export function movePeriodsForAll(
 }
 
 /**
- * Where a Next period press goes (RULE RM-MOVE-NEXT): `to`, and `last` when it
- * goes there only because the day's last period has OPENED and no period opens
- * later — the button then names it ("Next period · Bedtime",
- * `nextPeriodWord`). Before the last period opens `last` is always false.
+ * Where a Next period press goes (RULE RM-MOVE-NEXT): `to`, and `opened` when
+ * that period has already opened (an unfinished one, or the day's last): the
+ * button then names it ("Next period · Bedtime", `nextPeriodWord`). Plain
+ * "Next period" is always the next one to open.
  */
 export interface NextPeriodMove {
   to: TimeSlot
-  last: boolean
+  opened: boolean
+}
+
+declare const unfinishedBrand: unique symbol
+/** The ids of the periods with something waiting. Only `unfinishedPeriods` makes one, so no caller can pass a stand-in. */
+export type UnfinishedPeriods = ReadonlySet<number> & { readonly [unfinishedBrand]: true }
+
+/**
+ * The day's unfinished periods (RULE RM-MOVE-NEXT): those with any
+ * unconsidered reminder, High and Urgent included, or waiting quota prompt
+ * (`groupWaiting`, what every count reads). Pass the WHOLE day's groups, never
+ * a page or a search's.
+ */
+export function unfinishedPeriods(
+  groups: readonly (CountableGroup & { slot: TimeSlot | null })[],
+): UnfinishedPeriods {
+  const ids = groups.flatMap((g) => (g.slot && groupWaiting(g) > 0 ? [g.slot.id] : []))
+  return new Set(ids) as ReadonlySet<number> as UnfinishedPeriods
 }
 
 /** Today's periods with a start, in opening order (instants, so a 01:00 after a 03:00 day start is last). */
@@ -97,52 +120,73 @@ function dayPeriods(slots: readonly TimeSlot[], date: string, timezone: string, 
 }
 
 /**
- * RULE RM-MOVE-NEXT: "Next period" is the first period of today that opens
- *   after now AND after each item's own. Once the day's LAST period has
- *   opened and none opens later, it is that last period, named ("Next period
- *   · Bedtime"), never past it; items already in it stay put, and with all of
- *   them there the tap does nothing (`lastPeriodReached`). Before then, with
- *   none, the tap opens the "Today" menu, as a hold or right-click always does.
- * Why: after the last period opened a tap opened the menu instead of moving
- *   anything (Trent hit it 2026-12-10).
- * Ruling: Trent 2026-12-04: "If I just tap that clock with the arrow, it
- *   should go to the next period. If I press and hold it, that would let me
- *   choose which period it belongs in." Trent 2026-12-10: "You can't move
- *   things past the last period. Only up to the last period."
+ * RULE RM-MOVE-NEXT: "Next period" is the first UNFINISHED period after the
+ *   latest of the items' own: (1) the earliest already open with anything still
+ *   waiting (`unfinishedPeriods`); else (2) the next still to open; else (3)
+ *   the day's last period, once it has opened, never past it. One already open
+ *   is named on the button ("Next period · Midday").
+ * Why: skipping an open, unfinished period sent items further than "next".
+ * Ruling: Trent 2026-12-27: "it goes to the next unfinished period, not to the
+ *   next period that has not happened yet… If the second period was completed
+ *   and we're in the third period, then pressing Next Period on the items in
+ *   the first period would go to the third, the currently active one that's
+ *   unfinished". Trent 2026-12-10: "You can't move things past the last
+ *   period. Only up to the last period." Trent 2026-12-04: "If I just tap that
+ *   clock with the arrow, it should go to the next period. If I press and hold
+ *   it, that would let me choose which period it belongs in."
  *
- * Returns where a tap goes, `last` saying it is the last period because none
- * opens later. Null with nothing selected, one in Anytime (or a period with no
- * start), none later before the last period opens, or every one already in
- * the opened last period. Where: the reminders select bar (/reminders and the
- * dashboard's Reminders card) and RULE RM-MOVE-SWEEP; the native "→" rows are
- * the same rule (`NagChecklist.firstPeriod`). Items already in the last period
- * are left out of the request by `useMoveForToday` (the server refuses the
- * whole move for one already in its target).
+ * When every open period after the items' is finished, his words leave open
+ * whether they go to the current period or the next to open. (2) picks the
+ * next to open: Next period keeps meaning later, and the items come with that
+ * period's notification. Items already in the opened last period stay put, and
+ * with all of them there the tap does nothing (`lastPeriodReached`); with
+ * nowhere to go before it opens, the tap opens the "Today" menu, as a hold or
+ * right-click always does.
+ *
+ * Null with nothing selected, one in Anytime (or a period with no start), none
+ * later before the last period opens, or every one already in the opened last
+ * period. The moved items never count as waiting: they sit at or before the
+ * latest own period, and only later ones are looked at. Where: the reminders
+ * select bar (/reminders and the dashboard's Reminders card) and RULE
+ * RM-MOVE-SWEEP; the native "→" rows and the push button are the same rule
+ * (`NagChecklist.firstPeriod`). Items already in the last period are left out
+ * of the request by `useMoveForToday` (the server refuses the whole move for
+ * one already in its target).
  */
 export function nextPeriodMove(
   currents: readonly (TimeSlot | null)[],
   slots: readonly TimeSlot[],
+  unfinished: UnfinishedPeriods,
   now: Date,
   timezone: string,
   dayStart: string,
 ): NextPeriodMove | null {
   if (currents.length === 0) return null
   const date = openTaskDayOf(now, timezone, dayStart)
-  let floor = now.getTime()
+  let own = -Infinity
   for (const current of currents) {
-    const own = current ? opensAt(current, date, timezone, dayStart) : null
+    const at = current ? opensAt(current, date, timezone, dayStart) : null
     // Anytime (or a period with no start) has no period to move from.
-    if (!own) return null
-    floor = Math.max(floor, own.getTime())
+    if (!at) return null
+    own = Math.max(own, at.getTime())
   }
   const day = dayPeriods(slots, date, timezone, dayStart)
-  const next = day.find((x) => x.at.getTime() > floor)
-  if (next) return { to: next.slot, last: false }
-  // Only up to the last period, once it has opened (Trent, 2026-12-10).
+  const later = day.filter((x) => x.at.getTime() > own)
+  const opened = later.filter((x) => x.at.getTime() <= now.getTime())
+  // (1) The earliest opened one with something waiting.
+  // THE FLIP POINT: to prefer the current period over the next to open when
+  // every opened one is finished, add `?? opened.at(-1)` here (and in
+  // `NagChecklist.firstPeriod`).
+  const open = opened.find((x) => unfinished.has(x.slot.id))
+  if (open) return { to: open.slot, opened: true }
+  // (2) The next one still to open.
+  const next = later.find((x) => x.at.getTime() > now.getTime())
+  if (next) return { to: next.slot, opened: false }
+  // (3) Only up to the last period, once it has opened (Trent, 2026-12-10).
   const last = day.at(-1)
   if (!last || now.getTime() < last.at.getTime()) return null
   if (currents.every((current) => current?.id === last.slot.id)) return null
-  return { to: last.slot, last: true }
+  return { to: last.slot, opened: true }
 }
 
 /**
@@ -181,9 +225,9 @@ export function lastOpenedPeriod(
   return last.slot
 }
 
-/** The verb's word: "Next period", or "Next period · Bedtime" when it goes to the day's last period because none opens later. */
+/** The verb's word: "Next period", or "Next period · Midday" when it goes into a period that has already opened. */
 export function nextPeriodWord(move: NextPeriodMove | null): string {
-  return move?.last ? `Next period \u00b7 ${move.to.label}` : 'Next period'
+  return move?.opened ? `Next period \u00b7 ${move.to.label}` : 'Next period'
 }
 
 /**
@@ -191,26 +235,29 @@ export function nextPeriodWord(move: NextPeriodMove | null): string {
  *   card's actions line, left of Consider all; each /reminders period header)
  *   moves every reminder and quota prompt waiting in that period to RULE
  *   RM-MOVE-NEXT's target, in one request and one Undo; a hold (right-click)
- *   opens the period menu for them all. Once the day's last period has opened
- *   an earlier period's sweep goes into it, named ("→ Bedtime" on a phone's
- *   line, "Next period · Bedtime" where it fits); the last period's own sweep
- *   is not shown. Never past the last period.
+ *   opens the period menu for them all. Into a period that has already opened
+ *   (the first unfinished one after it, or the day's last) it is named ("→
+ *   Midday" on a phone's line, "Next period · Midday" where it fits); the last
+ *   period's own sweep is not shown. Never past the last period.
  * Why: moving leftovers meant Select, each row, then a period; after the last
  *   period opened the card hid the sweep, leftovers and all (2026-12-10).
  * Ruling: Trent 2026-12-04 ("Any thoughts about moving all the items, maybe a
  *   button or something?"), mockup approved that day. Trent 2026-12-10: "You
- *   can't move things past the last period. Only up to the last period."
+ *   can't move things past the last period. Only up to the last period." Trent
+ *   2026-12-27: "The first period items should go to the second period because
+ *   the second period is not done yet."
  */
 export function periodSweep<T, P extends { considered: boolean; done: boolean }>(
   group: { slot: TimeSlot | null; reminders: readonly T[]; prompts?: readonly P[] },
   slots: readonly TimeSlot[],
+  unfinished: UnfinishedPeriods,
   now: Date,
   timezone: string,
   dayStart: string,
-): { to: TimeSlot; last: boolean; reminders: T[]; prompts: P[] } | null {
+): { to: TimeSlot; opened: boolean; reminders: T[]; prompts: P[] } | null {
   const prompts = (group.prompts ?? []).filter(promptWaiting)
   if (group.reminders.length + prompts.length === 0) return null
-  const move = nextPeriodMove([group.slot], slots, now, timezone, dayStart)
+  const move = nextPeriodMove([group.slot], slots, unfinished, now, timezone, dayStart)
   return move ? { ...move, reminders: [...group.reminders], prompts } : null
 }
 

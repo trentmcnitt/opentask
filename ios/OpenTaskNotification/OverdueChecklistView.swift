@@ -63,8 +63,8 @@ final class OverdueChecklistModel: ObservableObject {
 extension OverdueChecklistModel: LongPressChecklist {
     var list: ChecklistState<OverdueChecklist.Row> { state.list }
     func edit(_ change: (inout ChecklistState<OverdueChecklist.Row>) -> Void) { update { $0.edit(change) } }
-    func fetch() async throws -> [OverdueChecklist.Row] {
-        OverdueChecklist.rows(try await APIClient.shared.fetchOverdueTasks())
+    func fetch() async throws -> ChecklistRead<OverdueChecklist.Row> {
+        ChecklistRead(rows: OverdueChecklist.rows(try await APIClient.shared.fetchOverdueTasks()))
     }
 }
 

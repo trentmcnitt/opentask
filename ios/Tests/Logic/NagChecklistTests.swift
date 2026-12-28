@@ -38,11 +38,21 @@ final class NagChecklistTests: XCTestCase {
 
     private func loaded(held: String, at now: Date) -> NagChecklist.State {
         var state = NagChecklist.opening(heldKey: held)
-        state.apply(fetched: NagChecklist.items(groups(), now: now, day: day))
+        state.apply(fetched: NagChecklist.items(groups(), now: now, day: day), unfinished: unfinished)
         return state
     }
 
     private func titles(_ rows: [TaskNotificationList.Row]) -> [String] { rows.map(\.title) }
+
+    private var unfinished: NagChecklist.UnfinishedPeriods { NagChecklist.UnfinishedPeriods(groups()) }
+
+    /// The buttons as the content extension builds them.
+    private func rows(_ state: NagChecklist.State, at now: Date) -> [TaskNotificationList.Row] {
+        NagChecklist.actions(
+            for: state,
+            moveTo: NagChecklist.moveTarget(for: state, slots: slots, now: now, day: day)
+        )
+    }
 
     // MARK: - Check all leaves High and Urgent reminders (REM-BULK-SKIPS-HIGH)
 
@@ -58,7 +68,7 @@ final class NagChecklistTests: XCTestCase {
         XCTAssertEqual(state.mark(of: "r:12"), .check)
         XCTAssertEqual(state.mark(of: "qm"), .check)
         XCTAssertEqual(state.checkAllNote, "1 Urgent left for you")
-        XCTAssertEqual(titles(NagChecklist.actions(for: state, slots: slots, now: today(10), day: day)).first, "Consider (3)")
+        XCTAssertEqual(titles(rows(state, at: today(10))).first, "Consider (3)")
     }
 
     // MARK: - Rows (NCL-3 held first, NCL-8 period names)
@@ -84,38 +94,136 @@ final class NagChecklistTests: XCTestCase {
 
     // MARK: - The move's period
 
-    func testTheMoveGoesAfterNowAndAfterEveryCheckedRowsPeriod() {
+    /// A Morning row at 13:00 with Midday still waiting goes to Midday
+    /// (Trent, 2026-12-27); with a Midday row checked too, on to Bedtime.
+    func testTheMoveGoesToTheFirstUnfinishedPeriodAfterEveryCheckedRows() {
         var state = loaded(held: "r:10", at: today(13))
-        XCTAssertEqual(titles(NagChecklist.actions(for: state, slots: slots, now: today(13), day: day)), [
-            "Consider", "\u{2192} Bedtime \u{00B7} \(NagChecklist.clock(bedtime))", "Cancel",
+        XCTAssertEqual(titles(rows(state, at: today(13))), [
+            "Consider", "\u{2192} Midday \u{00B7} \(NagChecklist.clock(midday))", "Cancel",
         ])
         state.toggle("r:20")
         state.choose("qm", .did)
-        XCTAssertEqual(titles(NagChecklist.actions(for: state, slots: slots, now: today(13), day: day)), [
+        XCTAssertEqual(titles(rows(state, at: today(13))), [
             "Log (3)", "\u{2192} Bedtime \u{00B7} \(NagChecklist.clock(bedtime)) (3)", "Cancel",
         ])
         let early = loaded(held: "r:10", at: today(10))
+        XCTAssertEqual(NagChecklist.moveTarget(for: early, slots: slots, now: today(10), day: day)?.label, "Midday")
+    }
+
+    /// The view stays open after an action: once Midday is finished, the next
+    /// read sends a Morning row on to Bedtime.
+    func testTheDestinationAdvancesWhenTheNextPeriodIsFinished() {
+        let now = today(13)
+        var state = loaded(held: "r:10", at: now)
+        XCTAssertEqual(NagChecklist.moveTarget(for: state, slots: slots, now: now, day: day)?.label, "Midday")
+        ChecklistAfterSuccess.handled(
+            &state, acted: ChecklistActed(keys: ["r:10", "r:20", "qm"], said: "Considered 3", spendsOwnBanner: true)
+        )
+        let left = [
+            ReminderGroupDTO(slot: morning, reminders: [reminder(11)], prompts: []),
+            ReminderGroupDTO(slot: midday, reminders: [], prompts: []),
+        ]
+        XCTAssertEqual(ChecklistAfterSuccess.reloaded(&state, with: NagChecklist.read(left, now: now, day: day)), .stay)
+        state.toggle("r:11")
+        XCTAssertEqual(titles(rows(state, at: now)), [
+            "Consider", "\u{2192} Bedtime \u{00B7} \(NagChecklist.clock(bedtime))", "Cancel",
+        ])
+    }
+
+    // MARK: - RM-MOVE-NEXT: the first unfinished period (Trent, 2026-12-27)
+
+    /// Early 07:00, Morning 09:00, Midday 12:00, Bedtime 21:00, and Late
+    /// 01:00, the last of a day that starts at 03:00.
+    private let early = TimeSlotDTO(id: 7, label: "Early", startTime: "07:00")
+    private let late = TimeSlotDTO(id: 8, label: "Late", startTime: "01:00")
+
+    private func waiting(_ periods: TimeSlotDTO..., priority: Int = 0) -> [ReminderGroupDTO] {
+        periods.map { slot in
+            ReminderGroupDTO(
+                slot: slot,
+                reminders: [TaskDTO(id: 900 + slot.id, title: "Invented reminder", priority: priority, isReminder: true)],
+                prompts: []
+            )
+        }
+    }
+
+    private func next(
+        after own: TimeSlotDTO..., waiting groups: [ReminderGroupDTO], at now: Date, late lateToo: Bool = false
+    ) -> String? {
+        NagChecklist.firstPeriod(
+            after: own, slots: [bedtime, early, midday, morning] + (lateToo ? [late] : []),
+            unfinished: NagChecklist.UnfinishedPeriods(groups), now: now, day: day
+        )?.label
+    }
+
+    func testNextIsTheFirstUnfinishedOpenPeriodThenTheNextToOpen() {
+        let now = today(13)
+        XCTAssertEqual(next(after: early, waiting: waiting(early, morning, midday), at: now), "Morning", "(a)")
+        XCTAssertEqual(next(after: early, waiting: waiting(early, midday), at: now), "Midday", "(b) Morning finished")
+        XCTAssertEqual(next(after: early, waiting: waiting(early, bedtime), at: now), "Bedtime", "(c) both finished")
+        XCTAssertEqual(next(after: midday, waiting: waiting(early, morning, midday), at: now), "Bedtime", "never earlier")
+    }
+
+    /// Loaded at 11:58, evaluated at 12:01: Midday opened while the view was
+    /// up. Its items were fetched but are not rows, and it is not finished.
+    func testAPeriodThatOpensWhileTheViewIsUpIsNotFinished() {
+        let state = loaded(held: "r:10", at: today(11, 58))
+        XCTAssertFalse(state.rows.contains { $0.slot == midday })
         XCTAssertEqual(
-            NagChecklist.moveTarget(marked: early.marked.map(\.item), slots: slots, now: today(10), day: day)?.label,
+            NagChecklist.moveTarget(for: state, slots: slots, now: today(12, 1), day: day)?.label,
             "Midday"
         )
+    }
+
+    func testNextOnceTheLastPeriodHasOpened() {
+        let now = today(21, 30)
+        XCTAssertEqual(next(after: early, waiting: waiting(early, midday, bedtime), at: now), "Midday")
+        XCTAssertEqual(next(after: early, waiting: waiting(early), at: now), "Bedtime", "all finished: the last period")
+        XCTAssertNil(next(after: bedtime, waiting: waiting(early, bedtime), at: now), "never past it")
+    }
+
+    func testNextGoesOnFromTheLatestOfSeveralAndIgnoresTheMovedItems() {
+        let now = today(13)
+        XCTAssertEqual(next(after: early, morning, waiting: waiting(early, morning, midday), at: now), "Midday")
+        XCTAssertEqual(next(after: early, morning, waiting: waiting(early, morning), at: now), "Bedtime")
+    }
+
+    func testAHighOnlyOrPromptOnlyPeriodIsUnfinished() {
+        let now = today(13)
+        XCTAssertEqual(next(after: early, waiting: waiting(morning, priority: 3), at: now), "Morning")
+        XCTAssertEqual(
+            next(after: early, waiting: [ReminderGroupDTO(slot: morning, reminders: [], prompts: [prompt("qa")])], at: now),
+            "Morning"
+        )
+        XCTAssertEqual(
+            next(after: early, waiting: [ReminderGroupDTO(slot: morning, reminders: [], prompts: [])], at: now), "Bedtime"
+        )
+    }
+
+    func testAPeriodPastMidnightIsTheLastOfTheDay() {
+        let both = waiting(bedtime, late)
+        XCTAssertEqual(next(after: midday, waiting: both, at: today(22), late: true), "Bedtime")
+        XCTAssertEqual(next(after: midday, waiting: waiting(late), at: today(22), late: true), "Late")
+        XCTAssertEqual(next(after: midday, waiting: both, at: today(1, 30), late: true), "Bedtime")
+        XCTAssertEqual(next(after: midday, waiting: waiting(late), at: today(1, 30), late: true), "Late")
+        XCTAssertNil(next(after: late, waiting: both, at: today(1, 30), late: true))
     }
 
     /// The designer's check: a held Bedtime reminder (the last period) shows
     /// the commit and Cancel only.
     func testABedtimeReminderHasNoMoveRow() {
         let state = loaded(held: "r:30", at: today(21, 30))
-        XCTAssertEqual(titles(NagChecklist.actions(for: state, slots: slots, now: today(21, 30), day: day)), [
+        XCTAssertEqual(titles(rows(state, at: today(21, 30))), [
             "Consider", "Cancel",
         ])
     }
 
-    /// After Bedtime (the last period) opened, a leftover's move row goes
+    /// After Bedtime (the last period) opened, a Midday leftover's move row goes
     /// into Bedtime, named; never past it (Trent, 2026-12-10: "Only up to the
     /// last period").
     func testAfterTheLastPeriodOpensTheMoveGoesIntoIt() {
         let state = loaded(held: "r:20", at: today(21, 30))
-        XCTAssertEqual(titles(NagChecklist.actions(for: state, slots: slots, now: today(21, 30), day: day)), [
+        XCTAssertEqual(titles(rows(state, at: today(21, 30))), [
             "Consider", "\u{2192} Bedtime \u{00B7} \(NagChecklist.clock(bedtime))", "Cancel",
         ])
         XCTAssertEqual(NagChecklist.lastPeriod(slots: slots, day: day)?.label, "Bedtime")
@@ -127,13 +235,13 @@ final class NagChecklistTests: XCTestCase {
         var state = loaded(held: "r:20", at: today(21, 30))
         state.toggle("r:10")
         state.toggle("r:30")
-        XCTAssertEqual(titles(NagChecklist.actions(for: state, slots: slots, now: today(21, 30), day: day)), [
+        XCTAssertEqual(titles(rows(state, at: today(21, 30))), [
             "Consider (3)", "\u{2192} Bedtime \u{00B7} \(NagChecklist.clock(bedtime)) (2)", "Cancel",
         ])
         let api = StubAPI()
         api.groups = groups()
         let outcome = try await NagChecklist.commit(
-            .move, state: state, slots: slots, now: today(21, 30), day: day, api: api
+            .move(to: bedtime), state: state, now: today(21, 30), day: day, api: api
         )
         XCTAssertEqual(api.calls, [.fetch, .move([20, 10], [], bedtime.id)])
         guard case let .sent(ids, _, own) = outcome else { return XCTFail("\(outcome)") }
@@ -146,26 +254,21 @@ final class NagChecklistTests: XCTestCase {
     /// rather than skipping Midday into Bedtime. Once Bedtime has opened the
     /// Morning row goes there.
     func testTheLastPeriodFallbackWaitsForTheLastPeriodToOpen() {
-        let bedtimeRow = NagChecklist.Item(item: .reminder(reminder(30)), slot: bedtime)
-        let morningRow = NagChecklist.Item(item: .reminder(reminder(10)), slot: morning)
-        XCTAssertNil(NagChecklist.moveTarget(marked: [morningRow, bedtimeRow], slots: slots, now: today(10), day: day))
-        XCTAssertNil(NagChecklist.moveTarget(marked: [bedtimeRow], slots: slots, now: today(10), day: day))
-        XCTAssertEqual(
-            NagChecklist.moveTarget(marked: [morningRow, bedtimeRow], slots: slots, now: today(21), day: day)?.label,
-            "Bedtime"
-        )
+        XCTAssertNil(next(after: morning, bedtime, waiting: [], at: today(10)))
+        XCTAssertNil(next(after: bedtime, waiting: [], at: today(10)))
+        XCTAssertEqual(next(after: morning, bedtime, waiting: [], at: today(21)), "Bedtime")
     }
 
     func testNothingCheckedLeavesOnlyCancel() {
         var state = loaded(held: "r:10", at: today(10))
         state.toggle("r:10")
-        XCTAssertEqual(titles(NagChecklist.actions(for: state, slots: slots, now: today(10), day: day)), ["Cancel"])
+        XCTAssertEqual(titles(rows(state, at: today(10))), ["Cancel"])
     }
 
     func testAllSquaresSayDid() {
         var state = loaded(held: "qm", at: today(13))
         state.choose("qm", .did)
-        XCTAssertEqual(titles(NagChecklist.actions(for: state, slots: slots, now: today(13), day: day)).first, "Did")
+        XCTAssertEqual(titles(rows(state, at: today(13))).first, "Did")
     }
 
     // MARK: - The commit, with a stub
@@ -203,7 +306,7 @@ final class NagChecklistTests: XCTestCase {
         state.toggle("r:11")
         state.choose("qm", .did)
         let outcome = try await NagChecklist.commit(
-            .commit, state: state, slots: slots, now: today(13), day: day, api: api
+            .commit, state: state, now: today(13), day: day, api: api
         )
         XCTAssertEqual(api.calls, [.fetch, .complete([20, 11], [APIClient.PromptCommit(key: "qm", did: true)])])
         guard case let .sent(ids, keys, own) = outcome else { return XCTFail("\(outcome)") }
@@ -217,8 +320,44 @@ final class NagChecklistTests: XCTestCase {
         api.groups = groups()
         var state = loaded(held: "r:10", at: today(10))
         state.toggle("r:11")
-        _ = try await NagChecklist.commit(.move, state: state, slots: slots, now: today(10), day: day, api: api)
+        _ = try await NagChecklist.commit(.move(to: midday), state: state, now: today(10), day: day, api: api)
         XCTAssertEqual(api.calls, [.fetch, .move([10, 11], [], midday.id)])
+    }
+
+    /// The press goes where its row said, even with that period opened and
+    /// finished since the row was drawn; a row someone moved there stays.
+    func testTheMoveGoesToThePeriodItsRowNamed() async throws {
+        let api = StubAPI()
+        api.groups = [
+            ReminderGroupDTO(slot: morning, reminders: [reminder(10)], prompts: []),
+            ReminderGroupDTO(slot: midday, reminders: [reminder(11)], prompts: []),
+        ]
+        var state = loaded(held: "r:10", at: today(10))
+        state.toggle("r:11")
+        _ = try await NagChecklist.commit(.move(to: midday), state: state, now: today(12, 5), day: day, api: api)
+        XCTAssertEqual(api.calls, [.fetch, .move([10], [], midday.id)])
+    }
+
+    /// A row moved past the named period on another device stays there: Next
+    /// period never takes an item back.
+    func testTheMoveNeverTakesARowBack() async throws {
+        let api = StubAPI()
+        api.groups = [
+            ReminderGroupDTO(slot: morning, reminders: [reminder(10)], prompts: []),
+            ReminderGroupDTO(slot: bedtime, reminders: [reminder(11)], prompts: []),
+        ]
+        var state = loaded(held: "r:10", at: today(10))
+        state.toggle("r:11")
+        _ = try await NagChecklist.commit(.move(to: midday), state: state, now: today(21, 30), day: day, api: api)
+        XCTAssertEqual(api.calls, [.fetch, .move([10], [], midday.id)])
+
+        api.calls = []
+        api.groups.removeFirst()
+        let outcome = try await NagChecklist.commit(
+            .move(to: midday), state: state, now: today(21, 30), day: day, api: api
+        )
+        XCTAssertEqual(api.calls, [.fetch], "only the moved-on row is left: nothing to send")
+        guard case .nothingLeft = outcome else { return XCTFail("\(outcome)") }
     }
 
     func testTheRecheckDropsRowsHandledElsewhere() async throws {
@@ -226,7 +365,7 @@ final class NagChecklistTests: XCTestCase {
         api.groups = [ReminderGroupDTO(slot: morning, reminders: [reminder(11)], prompts: [])]
         var state = loaded(held: "r:10", at: today(10))
         state.toggle("r:11")
-        _ = try await NagChecklist.commit(.commit, state: state, slots: slots, now: today(10), day: day, api: api)
+        _ = try await NagChecklist.commit(.commit, state: state, now: today(10), day: day, api: api)
         XCTAssertEqual(api.calls, [.fetch, .complete([11], [])])
     }
 
@@ -235,7 +374,7 @@ final class NagChecklistTests: XCTestCase {
         api.groups = groups()
         api.error = APIError.serverError(statusCode: 400)
         let outcome = try await NagChecklist.commit(
-            .move, state: loaded(held: "r:10", at: today(10)), slots: slots, now: today(10), day: day, api: api
+            .move(to: midday), state: loaded(held: "r:10", at: today(10)), now: today(10), day: day, api: api
         )
         guard case .refused = outcome else { return XCTFail("\(outcome)") }
     }

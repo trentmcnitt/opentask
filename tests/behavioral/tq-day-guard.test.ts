@@ -719,6 +719,10 @@ describe('TQ-G04: a type with now + timezone carries the day start', () => {
       'component props: the component reads the user’s day itself (`useDayStart`) for its buckets',
     'src/components/ProjectFilterBar.tsx: ProjectFilterBarProps':
       'component props: the component reads the user’s day itself (`useDayStart`) for its counts',
+    'src/components/ReminderSelectionBar.tsx: ReminderSelectionBarProps':
+      'component props: the bar reads the user’s day itself (`useDayStart`) for Next period',
+    'src/components/reminders/ReminderSlotGroup.tsx: SlotMove':
+      'handed to `NextPeriodSweep`, which reads the user’s day itself (`useDayStart`)',
     'src/hooks/useFilterState.ts: UseFilterStateOptions':
       'a hook’s options: the hook reads the user’s day itself (`useDayStart`) and passes it to `applyTaskFilters`',
     'src/core/tasks/deck.ts: DeckTasksOptions':

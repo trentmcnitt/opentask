@@ -92,13 +92,17 @@ struct ChecklistState<Item: ChecklistItem>: Equatable {
     /// `ChecklistAfterSuccess`): the rows are what was left of the old one.
     /// Nothing can be marked and only Cancel is offered until it is read.
     private(set) var isStale = false
-    /// A read is out after a success or "Try again": only Cancel is offered
-    /// until it lands (`ChecklistAfterSuccess.offered`).
+    /// A read is out after a press or "Try again"; the menu waits for it
+    /// (`ChecklistAfterSuccess.offered`).
     private(set) var isRefreshing = false
     /// A press may have reached the server without an answer, or one from an
     /// earlier view is still out: the pressed row can't be sent on the
     /// notification's word alone until the list has been read (TNC-6).
     private(set) var isUnconfirmed = false
+    /// The day's unfinished periods, from the same read as the rows, for the
+    /// "→ <period>" row (RULE RM-MOVE-NEXT); nil before the first read, and
+    /// on a list of tasks.
+    private(set) var unfinished: NagChecklist.UnfinishedPeriods?
     /// The line under the list: what the last press did ("Considered 3"),
     /// or why it didn't. The next press clears it.
     private(set) var notice: String?
@@ -126,7 +130,8 @@ struct ChecklistState<Item: ChecklistItem>: Equatable {
     /// The fetched list landed, in its kind's order. The held row goes
     /// first while listed and drops off once it isn't; marks stay on rows
     /// still listed.
-    mutating func apply(fetched ordered: [Item]) {
+    mutating func apply(fetched ordered: [Item], unfinished: NagChecklist.UnfinishedPeriods? = nil) {
+        self.unfinished = unfinished
         let held = heldKey.flatMap { key in ordered.first { $0.checklistKey == key } }
         rows = (held.map { [$0] } ?? []) + ordered.filter { $0.checklistKey != heldKey }
         let live = Set(rows.map(\.checklistKey))

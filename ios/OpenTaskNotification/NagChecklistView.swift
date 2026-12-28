@@ -16,6 +16,8 @@ final class NagChecklistModel: ObservableObject {
     /// "Try again" on a list that couldn't be refreshed.
     var onRetry: (() -> Void)?
     var reads = ChecklistReads()
+    /// The period the "→" row on screen names: what a press moves to.
+    var moveTo: TimeSlotDTO?
 
     init(heldKey: String) {
         self.state = NagChecklist.opening(heldKey: heldKey)
@@ -30,9 +32,8 @@ final class NagChecklistModel: ObservableObject {
 extension NagChecklistModel: LongPressChecklist {
     var list: NagChecklist.State { state }
     func edit(_ change: (inout NagChecklist.State) -> Void) { update(change) }
-    func fetch() async throws -> [NagChecklist.Item] {
-        let groups = try await APIClient.shared.fetchReminderGroups()
-        return NagChecklist.items(groups, now: Date(), day: DayStartStore.current)
+    func fetch() async throws -> ChecklistRead<NagChecklist.Item> {
+        NagChecklist.read(try await APIClient.shared.fetchReminderGroups(), now: Date(), day: DayStartStore.current)
     }
 }
 

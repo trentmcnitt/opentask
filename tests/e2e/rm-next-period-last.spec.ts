@@ -14,6 +14,9 @@
  * - The dashboard's Reminders card: an earlier period's page shows the sweep,
  *   "Next period · Evening", and it moves the page into Evening; Evening's own
  *   page has none.
+ * - An open, UNFINISHED period comes first (Trent, 2026-12-27: "it goes to the
+ *   next unfinished period, not to the next period that has not happened
+ *   yet"): at 21:30, and at 17:00 with Evening still to open.
  *
  * Every reminder is made here and trashed by id after each test (moved ones
  * included). The card's sweep also moves whatever else waits on its page, so
@@ -77,7 +80,7 @@ async function reminder(page: Page, title: string, hour: number, minute = 30): P
 interface Group {
   slot: { id: number; label: string } | null
   reminders: { id: number }[]
-  prompts: { considered: boolean; done: boolean }[]
+  prompts: { prompt_key: string; considered: boolean; done: boolean }[]
 }
 
 async function groups(page: Page): Promise<Group[]> {
@@ -95,6 +98,32 @@ async function periodOf(page: Page, id: number): Promise<string | null> {
 const toast = (page: Page, text: string | RegExp) =>
   page.locator('[data-sonner-toast]').filter({ hasText: text })
 const bar = (page: Page) => page.locator('[data-selection-sheet]')
+
+/** Consider everything waiting in `label`'s period; the undo entry, null with nothing waiting. */
+async function finish(page: Page, label: string): Promise<number | null> {
+  const g = (await groups(page)).find((x) => x.slot?.label === label)!
+  const ids = g.reminders.map((r) => r.id)
+  const prompts = g.prompts.filter((p) => !p.considered && !p.done).map((p) => p.prompt_key)
+  if (ids.length + prompts.length === 0) return null
+  const res = await page.request.post('/api/tasks/bulk/complete', { data: { ids, prompts } })
+  expect(res.ok(), await res.text()).toBeTruthy()
+  return (await res.json()).data.undo_id as number
+}
+
+/**
+ * Undo `finish`es, newest first. Soft, and never throwing: this runs in a
+ * `finally`, where a throw would replace the test's own error.
+ */
+async function putBack(page: Page, undos: (number | null)[]) {
+  for (const id of [...undos].reverse()) {
+    if (id === null) continue
+    const status = await page.request
+      .post('/api/undo', { data: { id } })
+      .then((res) => res.status())
+      .catch((err: unknown) => String(err))
+    expect.soft(status, `put back undo entry ${id}`).toBe(200)
+  }
+}
 
 /** On /reminders, select `ids` (a hold on the first, then clicks). */
 async function select(page: Page, ids: number[]) {
@@ -191,8 +220,156 @@ test.describe('the select bar on /reminders', () => {
   })
 })
 
+/**
+ * Trent, 2026-12-27: in the third period, the first period's items go to the
+ * second while it is unfinished, then to the third, then to the next to open.
+ * At 17:00 Morning, Midday and Afternoon are open and Evening is not. Whatever
+ * the seed has waiting there is considered and put back by its own undo entry.
+ */
+test('the first unfinished period: Midday, then Afternoon once it is done, then Evening', async ({
+  page,
+}) => {
+  const day = mostRecent(17, 0, TZ)
+  await pinClocks(page, day)
+  const due = (hour: number) => day.set({ hour, minute: 30 }).toUTC().toISO() as string
+  const make = async (title: string, hour: number, priority = 0) => {
+    const res = await page.request.post('/api/tasks', {
+      data: { title: uniqueTitle(title), is_reminder: true, due_at: due(hour), priority },
+    })
+    expect(res.ok()).toBeTruthy()
+    const id = (await res.json()).data.id as number
+    made.push(id)
+    return id
+  }
+  const a = await make('Oil the hinges', 9)
+  // High only: it counts as unfinished too.
+  const b = await make('Descale the kettle', 12, 3)
+  const c = await make('Label the jars', 16)
+  expect(await Promise.all([a, b, c].map((id) => periodOf(page, id)))).toEqual([
+    'Morning',
+    'Midday',
+    'Afternoon',
+  ])
+  const undos: (number | null)[] = []
+  const verb = bar(page).locator('[data-bar-later]')
+  try {
+    await page.goto('/reminders')
+    await select(page, [a])
+    await expect(verb).toHaveText('Next period · Midday')
+    await expect(verb).toHaveAccessibleName('Move to Midday for today (hold for other periods)')
+
+    undos.push(await finish(page, 'Midday'))
+    await page.reload()
+    await select(page, [a])
+    await expect(verb).toHaveText('Next period · Afternoon')
+
+    undos.push(await finish(page, 'Afternoon'))
+    await page.reload()
+    await select(page, [a])
+    // Everything open after it is finished: the next to open, unnamed.
+    await expect(verb).toHaveText('Next period')
+    await expect(verb).toHaveAccessibleName('Move to Evening for today (hold for other periods)')
+    await verb.click()
+    const t = toast(page, /to Evening for today/)
+    await expect(t).toBeVisible()
+    await expect.poll(() => periodOf(page, a)).toBe('Evening')
+    await t.getByRole('button', { name: 'Undo' }).click()
+    await expect.poll(() => periodOf(page, a)).toBe('Morning')
+  } finally {
+    await putBack(page, undos)
+  }
+})
+
+/**
+ * A PERIOD OPENING MOVES THE BUTTON, with no change in the data. /reminders is
+ * open from 11:50 with Midday finished and an Afternoon reminder waiting: a
+ * Morning item's next is Midday, still to open. At 16:30, two openings later,
+ * Midday is open and finished and Afternoon open and unfinished: the word, the
+ * accessible name and the press all go to Afternoon. No reminders refetch gets
+ * through in between, so only the surface's clock can have changed them.
+ */
+for (const [surface, name] of [
+  ['the select bar', (to: string) => `Move to ${to} for today (hold for other periods)`],
+  [
+    'the Morning header’s sweep',
+    (to: string) => new RegExp(`^Move (all \\d+|the one) in Morning to ${to} for today`),
+  ],
+] as const)
+  test(`two periods open while the page sits: ${surface} follows, and the press lands there`, async ({
+    page,
+  }) => {
+    const start = mostRecent(11, 50, TZ)
+    await pinClocks(page, start)
+    const make = async (title: string, hour: number) => {
+      const due_at = start.set({ hour, minute: 30 }).toUTC().toISO()
+      const res = await page.request.post('/api/tasks', {
+        data: { title: uniqueTitle(title), is_reminder: true, due_at },
+      })
+      expect(res.ok()).toBeTruthy()
+      const id = (await res.json()).data.id as number
+      made.push(id)
+      return id
+    }
+    const a = await make('Tighten the shelf', 9)
+    await make('Wax the drawer runners', 16)
+    const undos: (number | null)[] = []
+    try {
+      undos.push(await finish(page, 'Midday'))
+      const s = await slots(page)
+      let lastAnswer = Date.now()
+      page.on('response', (r) => {
+        if (r.url().includes('/api/')) lastAnswer = Date.now()
+      })
+      await page.goto('/reminders')
+      const bySelectBar = surface === 'the select bar'
+      if (bySelectBar) await select(page, [a])
+      const button = bySelectBar
+        ? bar(page).locator('[data-bar-later]')
+        : page.locator(`[data-slot-key="${s.Morning.id}"] [data-next-period-sweep]:visible`)
+      await expect(button).toHaveAccessibleName(name('Midday'))
+      await expect(button).toHaveText('Next period')
+
+      // The page refetches as its sync stream connects, and each answer redraws
+      // the button whatever the clock says: jump only once it has gone quiet.
+      await expect.poll(() => Date.now() - lastAnswer).toBeGreaterThan(1500)
+      // Left unanswered, not aborted: a failed refetch would redraw the page.
+      await page.route(/\/api\/reminders\?/, () => {})
+      await page.clock.fastForward('04:40:00')
+      await expect(button).toHaveAccessibleName(name('Afternoon'))
+      await expect(button).toContainText('Afternoon', { useInnerText: true })
+      await button.click()
+      await expect(toast(page, /to Afternoon for today/)).toBeVisible()
+      await expect.poll(() => periodOf(page, a)).toBe('Afternoon')
+      // Everything the press moved, put back.
+      const status = await page.request.get('/api/undo/status')
+      undos.push((await status.json()).data.newest_undoable_id as number)
+    } finally {
+      await putBack(page, undos)
+    }
+  })
+
 test.describe('the dashboard’s Reminders card', () => {
   test.use({ viewport: { width: 375, height: 812 } })
+
+  test('an unfinished period after it comes before Evening: Midday’s sweep goes to Afternoon', async ({
+    page,
+  }) => {
+    const s = await slots(page)
+    const a = await reminder(page, uniqueTitle('Polish the brass'), 12)
+    const b = await reminder(page, uniqueTitle('Restring the blinds'), 16)
+    await page.goto('/')
+    const card = await remindersCardOn(page, s.Midday.id, { showMore: false })
+    const sweep = card.locator('[data-next-period-sweep]:visible')
+    await expect(sweep).toHaveText('→ Afternoon', { useInnerText: true })
+    await expect(sweep).toHaveAttribute('title', 'Next period · Afternoon · hold for other periods')
+    await sweep.click()
+    const t = toast(page, /to Afternoon for today/)
+    await expect(t).toBeVisible()
+    await expect.poll(() => periodOf(page, a)).toBe('Afternoon')
+    expect(await periodOf(page, b)).toBe('Afternoon')
+    await t.getByRole('button', { name: 'Undo' }).click()
+    await expect.poll(() => periodOf(page, a)).toBe('Midday')
+  })
 
   test('an earlier page’s sweep: "Next period · Evening" moves it into Evening; Evening’s own page has none', async ({
     page,
