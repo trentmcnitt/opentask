@@ -166,6 +166,7 @@ export function RemindersView({
     applyUndone,
     moveForToday,
     unfinished,
+    now,
   } = useReminders({ onUndo, onCompleted, timeSlots, timezone, ghostLeavingRows: true })
   // Every reminder the surface holds — waiting, considered today, not today —
   // for the Just now card (`SurfaceJustAdded`): a just-added one is in exactly
@@ -205,6 +206,7 @@ export function RemindersView({
       selection.selectAll([...checkAllNext(selection.selectedIds, ids, checkable)]),
     timeSlots,
     unfinished,
+    now,
     timezone,
   }
   const { selectedIds, clear } = selection
@@ -819,6 +821,7 @@ export function RemindersView({
         currents={selectedPeriods}
         timeSlots={timeSlots}
         unfinished={unfinished}
+        now={now}
         timezone={timezone}
         onMoveForToday={(to) => {
           // One action, then the selection is done — as Consider and Delete.

@@ -92,6 +92,7 @@ export function useReminderCardSelection({
     | 'remove'
     | 'moveForToday'
     | 'unfinished'
+    | 'now'
   >
   timeSlots: TimeSlot[]
   timezone: string
@@ -160,6 +161,7 @@ export function useReminderCardSelection({
         timeSlots={timeSlots}
         // The whole day's, not this page's: Next period looks past it.
         unfinished={reminders.unfinished}
+        now={reminders.now}
         timezone={timezone}
         onMoveForToday={(to) => {
           clear()

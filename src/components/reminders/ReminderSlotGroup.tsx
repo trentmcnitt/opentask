@@ -371,6 +371,8 @@ export interface SlotMove {
   timeSlots: readonly TimeSlot[]
   /** The whole day's unfinished periods (`useReminders().unfinished`). */
   unfinished: UnfinishedPeriods
+  /** The clock those are read against (`useReminders().now`). */
+  now: Date
   timezone: string
 }
 
@@ -447,6 +449,7 @@ function SlotHeaderSweeps({
           label={label}
           timeSlots={move.timeSlots}
           unfinished={move.unfinished}
+          now={move.now}
           timezone={move.timezone}
           onMove={move.onMove}
           className={SLOT_SWEEP_CLASS}

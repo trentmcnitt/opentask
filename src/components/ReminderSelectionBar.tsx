@@ -68,6 +68,8 @@ interface ReminderSelectionBarProps {
   timeSlots: TimeSlot[]
   /** The whole day's unfinished periods (`useReminders().unfinished`). */
   unfinished: UnfinishedPeriods
+  /** The clock those are read against (`useReminders().now`). */
+  now: Date
   timezone: string
   /** Today's pick: move the whole selection to `to` for today. */
   onMoveForToday: (to: TimeSlot) => void
@@ -107,6 +109,7 @@ export function ReminderSelectionBar({
   currents,
   timeSlots,
   unfinished,
+  now,
   timezone,
   onMoveForToday,
   onShare,
@@ -117,10 +120,9 @@ export function ReminderSelectionBar({
   const mixed = reminderCount > 0 && promptCount > 0
   const canDetails = !mixed && reminderCount + promptCount > 0
   const dayStart = useDayStart()
-  // As of the selection's last change (`currents` is memoised on it and the
-  // payload); Today's menu works its list out again when it opens.
+  // As of the surface's clock, like the verb's own word and press; Today's
+  // menu works its list out again when it opens.
   const { later, canTap, laterBlocked, atLast } = useMemo(() => {
-    const now = new Date()
     const common = movePeriodsForAll(currents, timeSlots, now, timezone, dayStart)
     const next = nextPeriodMove(currents, timeSlots, unfinished, now, timezone, dayStart)
     // Every one already in the opened last period: nowhere further to go.
@@ -135,7 +137,7 @@ export function ReminderSelectionBar({
         currents.some((c) => movePeriodsToday(c, timeSlots, now, timezone, dayStart).length > 0),
       atLast: reached ? reached.label : null,
     }
-  }, [currents, timeSlots, unfinished, timezone, dayStart])
+  }, [currents, timeSlots, unfinished, now, timezone, dayStart])
   const hints = [
     mixed && MIXED_DETAILS_HINT,
     laterBlocked && LATER_NONE_HINT,
@@ -163,6 +165,7 @@ export function ReminderSelectionBar({
         currents={currents}
         timeSlots={timeSlots}
         unfinished={unfinished}
+        now={now}
         timezone={timezone}
         // Off with nowhere to go at all (one in Anytime); a selection spanning
         // every period still taps into the day's last one.
@@ -197,6 +200,7 @@ function NextPeriodVerb({
   currents,
   timeSlots,
   unfinished,
+  now,
   timezone,
   disabled,
   dimmed,
@@ -207,6 +211,7 @@ function NextPeriodVerb({
   currents: (TimeSlot | null)[]
   timeSlots: TimeSlot[]
   unfinished: UnfinishedPeriods
+  now: Date
   timezone: string
   disabled: boolean
   /** Every one already in the day's last period: the tap does nothing, the hold still works. */
@@ -214,7 +219,7 @@ function NextPeriodVerb({
   describedBy?: string
   onPick: (to: TimeSlot) => void
 }) {
-  const move = useNextPeriodMove({ currents, timeSlots, unfinished, timezone, onMove: onPick })
+  const move = useNextPeriodMove({ currents, timeSlots, unfinished, now, timezone, onMove: onPick })
   return (
     <NextPeriodMenu
       menu={move.menu}

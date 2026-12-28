@@ -285,8 +285,8 @@ function CardSweepLine({
   page: SlotPage
   timeSlots: TimeSlot[]
   timezone: string
-  /** The day's data: Next period's move, and the unfinished periods it looks at. */
-  reminders: Pick<UseRemindersReturn, 'moveForToday' | 'unfinished'>
+  /** The day's data: Next period's move, and the unfinished periods and clock it looks at. */
+  reminders: Pick<UseRemindersReturn, 'moveForToday' | 'unfinished' | 'now'>
   onConsiderAll: () => void
 }) {
   if (select.selecting) {
@@ -322,6 +322,7 @@ function CardSweepLine({
         label={page.label}
         timeSlots={timeSlots}
         unfinished={reminders.unfinished}
+        now={reminders.now}
         timezone={timezone}
         onMove={(tasks, prompts, to) => void reminders.moveForToday(tasks, prompts, to)}
       />
