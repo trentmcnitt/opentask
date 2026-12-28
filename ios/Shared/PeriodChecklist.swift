@@ -14,12 +14,12 @@ import Foundation
 /// what is marked: "Consider (N)", "Did (N)" or "Log (N)" for a mix
 /// (`NotificationWords.commitVerb`). Under it, while something is marked,
 /// the one-day move — "→ Afternoon · 4:00 PM (N)", the push checklist's row
-/// (`NagChecklist`), to the first period that opens after now and after this
-/// one (RM-MOVE-TARGET on the server), or once none opens later the day's last
-/// period; absent only for the last period's own push (2026-12-05: Trent's
-/// 11-21 "anything that's currently not done or nagging has the ability to
-/// defer", applied to the period push; 2026-12-10: "Only up to the last
-/// period"). "Consider all"
+/// (`NagChecklist`), to the first unfinished period after this one — an open
+/// one that still has something waiting, else the next to open (Trent,
+/// 2026-12-27) — or once none opens later the day's last period; absent only
+/// for the last period's own push (2026-12-05: Trent's 11-21 "anything that's
+/// currently not done or nagging has the ability to defer", applied to the
+/// period push; 2026-12-10: "Only up to the last period"). "Consider all"
 /// takes the whole period; Cancel is last.
 ///
 /// Since 2026-11-21 the view CLOSES after a commit, like every checklist
@@ -65,17 +65,20 @@ enum PeriodChecklist {
     /// The list before the fetch lands: nothing marked, nothing listed.
     static func opening() -> State { State(rows: [], load: .loading) }
 
-    // MARK: - The move's period (RM-MOVE-TARGET)
+    // MARK: - The move's period (RM-MOVE-NEXT)
 
-    /// Where the move row sends the marked rows: the first period that opens
-    /// after now and after this one, else the day's last period
-    /// (`NagChecklist.firstPeriod`, the push checklist's rule — every row here
-    /// shares the period). Nil when this is the last period. A period missing
-    /// from the cache counts as opened (its push came, so it has), and gets
-    /// no last-period fallback (where it sits is unknown).
-    static func moveTarget(slotId: Int, slots: [TimeSlotDTO], now: Date, day: OpenTaskDay) -> TimeSlotDTO? {
+    /// Where the move row sends the marked rows: the first unfinished period
+    /// after this one, else the day's last period (`NagChecklist.firstPeriod`,
+    /// the push checklist's rule — every row here shares the period).
+    /// `unfinished` is the whole day's, from the same fetch as the rows.
+    /// Nil when this is the last period. A period missing from the cache
+    /// counts as opened (its push came, so it has), and gets no last-period
+    /// fallback (where it sits is unknown).
+    static func moveTarget(
+        slotId: Int, slots: [TimeSlotDTO], unfinished: NagChecklist.UnfinishedPeriods, now: Date, day: OpenTaskDay
+    ) -> TimeSlotDTO? {
         let own = slots.filter { $0.id == slotId }
-        return NagChecklist.firstPeriod(after: own, slots: slots, now: now, day: day)
+        return NagChecklist.firstPeriod(after: own, slots: slots, unfinished: unfinished, now: now, day: day)
     }
 
     // MARK: - The action rows (NCL-4, NCL-6)
@@ -173,13 +176,12 @@ enum PeriodChecklist {
     ///
     /// The marked rows, re-checked against the period as it is now, in ONE
     /// request: the commit's `bulk/complete`, or the move's
-    /// `POST /api/reminders/move` to `moveTarget`. A row that left the period
+    /// `POST /api/reminders/move` to the period its row named. A row that left the period
     /// (considered elsewhere, a yesterday's prompt) is dropped rather than
     /// refusing the batch. Either way the period's banner goes only when the
     /// period is left empty (NCL-7).
     static func commit(
-        _ intent: NagChecklist.Intent, state: State, slotId: Int,
-        slots: [TimeSlotDTO], now: Date, day: OpenTaskDay, api: PeriodChecklistAPI
+        _ intent: NagChecklist.Intent, state: State, slotId: Int, api: PeriodChecklistAPI
     ) async throws -> CommitOutcome {
         let marked = state.marked
         guard !marked.isEmpty else { return .nothingMarked }
@@ -201,10 +203,7 @@ enum PeriodChecklist {
             case .commit:
                 let affected = try await api.completeChecklist(ids: ids, prompts: prompts)
                 guard affected > 0 else { return .nothingLeft(current: group) }
-            case .move:
-                guard let target = moveTarget(slotId: slotId, slots: slots, now: now, day: day) else {
-                    return .nothingLeft(current: group)
-                }
+            case .move(let target):
                 _ = try await api.moveForToday(ids: ids, promptKeys: prompts.map(\.key), slotId: target.id)
             }
             return .sent(periodEmpty: live.count == send.count)

@@ -539,8 +539,8 @@ export function BarAction({
    */
   dimmed?: boolean
   /**
-   * A label that may run long (the Next period verb naming the day's last
-   * period, "Next period · After Dinner Wind-down", 2026-12-10): it wraps,
+   * A label that may run long (the Next period verb naming a period
+   * already open, "Next period · After Dinner Wind-down", 2026-12-10): it wraps,
    * centred, at a width a phone's bar can spare, instead of squeezing the
    * other verbs. A short one still reads on one line.
    */

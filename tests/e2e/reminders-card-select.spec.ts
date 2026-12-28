@@ -163,8 +163,8 @@ test('Select turns off when the card changes period; a quota prompt in the pick 
 
 /**
  * The actions line's Next period reads differently by the time of day: "Next
- * period" while a period is still to open, "→ Evening" once the day's last
- * period has opened (RULE RM-MOVE-SWEEP, 2026-12-10). Both clocks are pinned
+ * period" to one still to open, "→ Morning" into one already open: the first
+ * unfinished, or the day's last (RULE RM-MOVE-SWEEP, 2026-12-27). Both clocks are pinned
  * to one of each — 10:00 and 21:30, the most recent at or before real now —
  * so the layout is checked in both and CI can't flip by the hour it runs.
  */

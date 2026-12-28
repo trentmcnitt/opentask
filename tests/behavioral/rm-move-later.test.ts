@@ -33,6 +33,7 @@ import {
   nextPeriodMove,
   nextPeriodWord,
   periodSweep,
+  unfinishedPeriods,
 } from '@/lib/reminder-move'
 import type { TimeSlot } from '@/lib/time-slot-assign'
 import type { QuotaPrompt } from '@/lib/quota-prompts'
@@ -130,46 +131,52 @@ describe('RM-ML-02 movePeriodsForAll: the periods every selected item can go to'
   })
 })
 
+/** The day's unfinished periods: these, each with one reminder waiting. */
+const waitingIn = (...slots: TimeSlot[]) =>
+  unfinishedPeriods(slots.map((s) => ({ slot: s, reminders: [{ priority: 0 }] })))
+/** Every period finished: no opened period to stop at. */
+const NONE = waitingIn()
+
 /** Where a Next period tap goes (`nextPeriodMove`'s period), or null. */
 const nextTo = (...args: Parameters<typeof nextPeriodMove>) => nextPeriodMove(...args)?.to ?? null
 
 describe('RM-ML-06 nextPeriodMove: the select bar’s tap (RULE RM-MOVE-NEXT)', () => {
   test('after now and after every item’s own period', () => {
-    expect(nextTo([MORNING], SLOTS, at(10), tz, '00:00')?.label).toBe('Midday')
+    expect(nextTo([MORNING], SLOTS, NONE, at(10), tz, '00:00')?.label).toBe('Midday')
     // Before Morning opens, an item already in Morning still goes forward from it.
-    expect(nextTo([MORNING], SLOTS, at(8), tz, '00:00')?.label).toBe('Midday')
+    expect(nextTo([MORNING], SLOTS, NONE, at(8), tz, '00:00')?.label).toBe('Midday')
     // A selection spanning periods: after the latest one, never into either.
-    expect(nextTo([MORNING, MIDDAY], SLOTS, at(10), tz, '00:00')?.label).toBe('Afternoon')
-    // Now past Midday's start: Afternoon, even for a Morning item.
-    expect(nextTo([MORNING], SLOTS, at(13), tz, '00:00')?.label).toBe('Afternoon')
+    expect(nextTo([MORNING, MIDDAY], SLOTS, NONE, at(10), tz, '00:00')?.label).toBe('Afternoon')
+    // Now past Midday's start, and Midday finished: Afternoon, for a Morning item.
+    expect(nextTo([MORNING], SLOTS, NONE, at(13), tz, '00:00')?.label).toBe('Afternoon')
   })
 
-  test('earlier in the day it is the next period to open, unnamed (unchanged by 2026-12-10)', () => {
+  test('earlier in the day it is the next period to open, unnamed', () => {
     // At 19:00 the next to open is Evening, the day's last: a plain next period.
-    const move = nextPeriodMove([AFTERNOON], SLOTS, at(19), tz, '00:00')
-    expect(move).toEqual({ to: EVENING, last: false })
+    const move = nextPeriodMove([AFTERNOON], SLOTS, NONE, at(19), tz, '00:00')
+    expect(move).toEqual({ to: EVENING, opened: false })
     expect(nextPeriodWord(move)).toBe('Next period')
-    expect(nextPeriodWord(nextPeriodMove([MORNING], SLOTS, at(10), tz, '00:00'))).toBe(
+    expect(nextPeriodWord(nextPeriodMove([MORNING], SLOTS, NONE, at(10), tz, '00:00'))).toBe(
       'Next period',
     )
   })
 
-  test('none before the last period opens: null, the tap opens the menu (unchanged by 2026-12-10)', () => {
+  test('none before the last period opens: null, the tap opens the menu', () => {
     // Moved into Evening at 10:00: nothing opens after it, and Evening hasn't opened.
-    expect(nextTo([EVENING], SLOTS, at(10), tz, '00:00')).toBeNull()
+    expect(nextTo([EVENING], SLOTS, NONE, at(10), tz, '00:00')).toBeNull()
     // A Morning item with one moved into Evening: no skipping Midday and
     // Afternoon into Evening before Evening opens.
-    expect(nextTo([MORNING, EVENING], SLOTS, at(10), tz, '00:00')).toBeNull()
+    expect(nextTo([MORNING, EVENING], SLOTS, NONE, at(10), tz, '00:00')).toBeNull()
     expect(lastPeriodReached([MORNING, EVENING], SLOTS, at(10), tz, '00:00')).toBeNull()
     expect(lastPeriodReached([EVENING], SLOTS, at(10), tz, '00:00')).toBeNull()
   })
 
   test('all in the opened last period, or one in Anytime: null', () => {
-    expect(nextTo([EVENING], SLOTS, at(21), tz, '00:00')).toBeNull()
-    expect(nextTo([EVENING, EVENING], SLOTS, at(21), tz, '00:00')).toBeNull()
-    expect(nextTo([MORNING, null], SLOTS, at(10), tz, '00:00')).toBeNull()
-    expect(nextTo([AFTERNOON, null], SLOTS, at(21), tz, '00:00')).toBeNull()
-    expect(nextTo([], SLOTS, at(10), tz, '00:00')).toBeNull()
+    expect(nextTo([EVENING], SLOTS, NONE, at(21), tz, '00:00')).toBeNull()
+    expect(nextTo([EVENING, EVENING], SLOTS, NONE, at(21), tz, '00:00')).toBeNull()
+    expect(nextTo([MORNING, null], SLOTS, NONE, at(10), tz, '00:00')).toBeNull()
+    expect(nextTo([AFTERNOON, null], SLOTS, NONE, at(21), tz, '00:00')).toBeNull()
+    expect(nextTo([], SLOTS, NONE, at(10), tz, '00:00')).toBeNull()
   })
 })
 
@@ -180,16 +187,16 @@ describe('RM-ML-06 nextPeriodMove: the select bar’s tap (RULE RM-MOVE-NEXT)', 
  */
 describe('RM-ML-08 after the last period opens: into the last period, named (RULE RM-MOVE-NEXT, RULE RM-MOVE-SWEEP)', () => {
   test('the select bar’s tap: into Evening, "Next period · Evening"', () => {
-    const move = nextPeriodMove([AFTERNOON], SLOTS, at(21), tz, '00:00')
-    expect(move).toEqual({ to: EVENING, last: true })
+    const move = nextPeriodMove([AFTERNOON], SLOTS, NONE, at(21), tz, '00:00')
+    expect(move).toEqual({ to: EVENING, opened: true })
     expect(nextPeriodWord(move)).toBe('Next period \u00b7 Evening')
-    expect(nextTo([MORNING, AFTERNOON], SLOTS, at(23, 59), tz, '00:00')).toBe(EVENING)
+    expect(nextTo([MORNING, AFTERNOON], SLOTS, NONE, at(23, 59), tz, '00:00')).toBe(EVENING)
   })
 
   test('some already in Evening: still Evening (the others go; those stay)', () => {
-    expect(nextPeriodMove([AFTERNOON, EVENING], SLOTS, at(21), tz, '00:00')).toEqual({
+    expect(nextPeriodMove([AFTERNOON, EVENING], SLOTS, NONE, at(21), tz, '00:00')).toEqual({
       to: EVENING,
-      last: true,
+      opened: true,
     })
   })
 
@@ -205,16 +212,16 @@ describe('RM-ML-08 after the last period opens: into the last period, named (RUL
     const late = slot(6, 'Late night', '01:00')
     const slots = [...SLOTS, late]
     // 22:00: Late night opens at 01:00 tomorrow, still today's OpenTask day.
-    expect(nextPeriodMove([EVENING], slots, at(22), tz, '03:00')).toEqual({
+    expect(nextPeriodMove([EVENING], slots, NONE, at(22), tz, '03:00')).toEqual({
       to: late,
-      last: false,
+      opened: false,
     })
     // 01:30 (still the 15th's OpenTask day): Late night is open and the last.
-    expect(nextPeriodMove([EVENING], slots, at(1, 30, 16), tz, '03:00')).toEqual({
+    expect(nextPeriodMove([EVENING], slots, NONE, at(1, 30, 16), tz, '03:00')).toEqual({
       to: late,
-      last: true,
+      opened: true,
     })
-    expect(nextPeriodMove([late], slots, at(1, 30, 16), tz, '03:00')).toBeNull()
+    expect(nextPeriodMove([late], slots, NONE, at(1, 30, 16), tz, '03:00')).toBeNull()
   })
 
   test('the sweep: an earlier period’s leftovers into Evening; Evening’s own has none', () => {
@@ -222,15 +229,16 @@ describe('RM-ML-08 after the last period opens: into the last period, named (RUL
     const sweep = periodSweep(
       { slot: MIDDAY, reminders: [{ id: 1 }], prompts: [waiting] },
       SLOTS,
+      NONE,
       at(21),
       tz,
       '00:00',
     )
     expect(sweep?.to).toBe(EVENING)
-    expect(sweep?.last).toBe(true)
+    expect(sweep?.opened).toBe(true)
     expect(nextPeriodWord(sweep)).toBe('Next period \u00b7 Evening')
     expect(
-      periodSweep({ slot: EVENING, reminders: [{ id: 1 }] }, SLOTS, at(21), tz, '00:00'),
+      periodSweep({ slot: EVENING, reminders: [{ id: 1 }] }, SLOTS, NONE, at(21), tz, '00:00'),
     ).toBeNull()
   })
 })
@@ -242,26 +250,134 @@ describe('RM-ML-07 periodSweep: a period’s waiting items, to the next period (
     const sweep = periodSweep(
       { slot: MORNING, reminders: [{ id: 1 }, { id: 2 }], prompts: [waiting, handled] },
       SLOTS,
+      NONE,
       at(10),
       tz,
       '00:00',
     )
     expect(sweep?.to.label).toBe('Midday')
-    expect(sweep?.last).toBe(false)
+    expect(sweep?.opened).toBe(false)
     expect(sweep?.reminders).toHaveLength(2)
     expect(sweep?.prompts).toEqual([waiting])
   })
 
   test('none: nothing waiting, already in the last period, or Anytime', () => {
     expect(
-      periodSweep({ slot: MORNING, reminders: [], prompts: [handled] }, SLOTS, at(10), tz, '00:00'),
+      periodSweep(
+        { slot: MORNING, reminders: [], prompts: [handled] },
+        SLOTS,
+        NONE,
+        at(10),
+        tz,
+        '00:00',
+      ),
     ).toBeNull()
     expect(
-      periodSweep({ slot: EVENING, reminders: [{ id: 1 }] }, SLOTS, at(21), tz, '00:00'),
+      periodSweep({ slot: EVENING, reminders: [{ id: 1 }] }, SLOTS, NONE, at(21), tz, '00:00'),
     ).toBeNull()
     expect(
-      periodSweep({ slot: null, reminders: [{ id: 1 }] }, SLOTS, at(10), tz, '00:00'),
+      periodSweep({ slot: null, reminders: [{ id: 1 }] }, SLOTS, NONE, at(10), tz, '00:00'),
     ).toBeNull()
+  })
+})
+
+/**
+ * Trent 2026-12-27: "it goes to the next unfinished period, not to the next
+ * period that has not happened yet". First period's items, in the third
+ * period (Midday 12:00 to 16:00, after Early morning and Morning).
+ */
+describe('RM-ML-09 the first unfinished period after the items (RULE RM-MOVE-NEXT, RULE RM-MOVE-SWEEP)', () => {
+  const waiting = { considered: false, done: false }
+  const go = (
+    currents: (TimeSlot | null)[],
+    unfinished: ReturnType<typeof unfinishedPeriods>,
+    now = at(13),
+  ) => nextPeriodMove(currents, SLOTS, unfinished, now, tz, '03:00')
+
+  test('(a) in the third period, the second unfinished: the second, named', () => {
+    const move = go([EARLY], waitingIn(EARLY, MORNING, MIDDAY))
+    expect(move).toEqual({ to: MORNING, opened: true })
+    expect(nextPeriodWord(move)).toBe('Next period \u00b7 Morning')
+  })
+
+  test('(b) the second finished: the third, the active one', () => {
+    expect(go([EARLY], waitingIn(EARLY, MIDDAY))).toEqual({ to: MIDDAY, opened: true })
+  })
+
+  test('(c) every opened period after it finished: the next to open, unnamed', () => {
+    const move = go([EARLY], waitingIn(EARLY, AFTERNOON))
+    expect(move).toEqual({ to: AFTERNOON, opened: false })
+    expect(nextPeriodWord(move)).toBe('Next period')
+    // One still to open is no "unfinished" one, whatever waits in it.
+    expect(go([EARLY], waitingIn(EARLY, EVENING))?.to).toBe(AFTERNOON)
+  })
+
+  test('after the last period opened: an unfinished one first, else the last', () => {
+    expect(go([EARLY], waitingIn(EARLY, AFTERNOON, EVENING), at(21))?.to).toBe(AFTERNOON)
+    expect(go([EARLY], waitingIn(EARLY, EVENING), at(21))?.to).toBe(EVENING)
+    expect(go([EARLY], waitingIn(EARLY), at(21))).toEqual({ to: EVENING, opened: true })
+    expect(go([EVENING], waitingIn(EARLY, EVENING), at(21))).toBeNull()
+  })
+
+  test('never an earlier period, however unfinished', () => {
+    expect(go([MIDDAY], waitingIn(EARLY, MORNING, MIDDAY))?.to).toBe(AFTERNOON)
+  })
+
+  test('a selection of several periods goes on from the latest of them', () => {
+    expect(go([EARLY, MORNING], waitingIn(EARLY, MORNING, MIDDAY))?.to).toBe(MIDDAY)
+    expect(go([EARLY, MIDDAY], waitingIn(EARLY, MORNING, MIDDAY))?.to).toBe(AFTERNOON)
+  })
+
+  test('the moved items don’t count: a period with only them waiting is no destination', () => {
+    expect(go([EARLY, MORNING], waitingIn(EARLY, MORNING))?.to).toBe(AFTERNOON)
+  })
+
+  test('a period opens at its minute', () => {
+    expect(go([MORNING], waitingIn(MIDDAY), at(11, 59))).toEqual({ to: MIDDAY, opened: false })
+    expect(go([MORNING], waitingIn(MIDDAY), at(12))).toEqual({ to: MIDDAY, opened: true })
+  })
+
+  test('unfinishedPeriods: any reminder, High and Urgent too, or a waiting prompt; never Anytime', () => {
+    const ids = unfinishedPeriods([
+      { slot: EARLY, reminders: [{ id: 1, priority: 4 }] },
+      { slot: MORNING, reminders: [], prompts: [waiting] },
+      { slot: MIDDAY, reminders: [], prompts: [{ considered: true, done: false }] },
+      { slot: AFTERNOON, reminders: [], prompts: [{ considered: false, done: true }] },
+      { slot: EVENING, reminders: [], considered: 3 },
+      { slot: null, reminders: [{ id: 2 }] },
+    ])
+    expect([...ids]).toEqual([EARLY.id, MORNING.id])
+    // High only, then prompt only: each stops the move.
+    expect(
+      go([EARLY], unfinishedPeriods([{ slot: MORNING, reminders: [{ priority: 3 }] }]))?.to,
+    ).toBe(MORNING)
+    expect(
+      go([EARLY], unfinishedPeriods([{ slot: MORNING, reminders: [], prompts: [waiting] }]))?.to,
+    ).toBe(MORNING)
+  })
+
+  test('a 01:00 period after a 03:00 day start is the latest: opened and unfinished only past midnight', () => {
+    const late = slot(6, 'Late night', '01:00')
+    const slots = [...SLOTS, late]
+    const all = waitingIn(EVENING, late)
+    const to = (now: Date, unfinished = all) =>
+      nextPeriodMove([AFTERNOON], slots, unfinished, now, tz, '03:00')
+    expect(to(at(21))).toEqual({ to: EVENING, opened: true })
+    expect(to(at(21), waitingIn(late))).toEqual({ to: late, opened: false })
+    expect(to(at(1, 30, 16))).toEqual({ to: EVENING, opened: true })
+    expect(to(at(1, 30, 16), waitingIn(late))).toEqual({ to: late, opened: true })
+  })
+
+  test('the sweep goes there too: the first period’s waiting rows into the second', () => {
+    const sweep = periodSweep(
+      { slot: EARLY, reminders: [{ id: 1 }], prompts: [waiting] },
+      SLOTS,
+      waitingIn(EARLY, MORNING, MIDDAY),
+      at(13),
+      tz,
+      '03:00',
+    )
+    expect(sweep).toEqual({ to: MORNING, opened: true, reminders: [{ id: 1 }], prompts: [waiting] })
   })
 })
 
